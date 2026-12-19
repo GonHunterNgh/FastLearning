@@ -223,8 +223,19 @@ export function extractWordFamily(entry) {
 }
 
 function normalizeIpaString(raw) {
-  const s = String(raw || '').trim();
-  return s || '';
+  let s = String(raw || '').trim();
+  if (!s) return '';
+  const startsWithSlash = s.startsWith('/');
+  const endsWithSlash = s.endsWith('/');
+  if ((startsWithSlash && !endsWithSlash) || (!startsWithSlash && endsWithSlash)) {
+    const inner = s.replace(/^\/+|\/+$/g, '').trim();
+    if (!inner) return '';
+    s = `/${inner}/`;
+  }
+  if (s === '/ˈðə/' || s === '/ðˈə/') {
+    s = '/ðə/';
+  }
+  return s;
 }
 
 /**

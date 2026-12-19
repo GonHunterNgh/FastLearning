@@ -15,23 +15,18 @@ import { cleanTextForTTS } from '../services/termParser';
 import { IPA_SECTIONS, MINIMAL_PAIRS } from '../services/ipaPhonemeData';
 import { CHUNKING_TOPICS } from '../services/chunkingCatalogData';
 
-const UK_IPA_VOICE_OPTIONS = {
-  voice: 'en-GB-SoniaNeural',
-  kokoroVoice: 'bf_emma',
-};
-
-function speakText(text, options) {
+function speakText(text) {
   const cleaned = cleanTextForTTS(text);
   if (!cleaned) return;
-  if (options) {
-    playAudio(cleaned, options);
-  } else {
-    playAudio(cleaned);
-  }
+  playAudio(cleaned).catch(() => {});
 }
 
 function speakIpaText(text) {
-  speakText(text, UK_IPA_VOICE_OPTIONS);
+  const cleaned = cleanTextForTTS(text);
+  if (!cleaned) return;
+  playAudio(cleaned, { forceAzure: true, voice: 'en-GB-SoniaNeural' }).catch(() => {
+    playAudio(cleaned, { voice: 'en-GB-SoniaNeural' }).catch(() => {});
+  });
 }
 
 function pickRandomTargetSide() {
@@ -361,7 +356,7 @@ function ChunkDrillCard({ item, onNext }) {
           <p className="plab-feedback-title">
             {isCorrect ? 'Chính xác! Bạn đã ghép đúng nhịp cụm từ.' : 'Thứ tự chưa khớp. Thử nghe lại và xếp lại nhé.'}
           </p>
-          <p className="plab-feedback-diff">{item.exampleEn} — {item.exampleVi}</p>
+          <p className="plab-feedback-diff">{item.exampleEn} · {item.exampleVi}</p>
         </div>
       )}
 
@@ -538,7 +533,7 @@ function ChunkingStudioPanel({ sets = [], onAddCardToSet, onSaveChunkBatch }) {
                 </div>
 
                 <p className="plab-chunk-meaning">
-                  <strong>{item.phrase}</strong> — {item.meaningVi}
+                  <strong>{item.phrase}</strong> · {item.meaningVi}
                 </p>
                 <p className="plab-chunk-example-vi">{item.exampleVi}</p>
                 <p className="plab-chunk-note">{item.usageNoteVi}</p>

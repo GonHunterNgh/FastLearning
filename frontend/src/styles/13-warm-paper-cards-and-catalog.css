@@ -9,15 +9,24 @@
   border: 1px solid var(--paper-border);
   border-radius: var(--radius-lg, 16px);
   box-shadow: var(--shadow-card);
-  padding: 20px 26px 18px;
+  padding: 16px 22px 14px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
+  position: relative;
+  inset: auto;
+  height: auto;
+  overflow: visible;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
+}
+
+.card-perspective-box .card-face.card-front.qf-paper-card {
+  min-height: 250px;
+}
+
+.card-perspective-box.is-single-glance .flashcard-inner {
+  transform: none;
 }
 
 /* Top action strip — minimal utility icons at top-right */
@@ -45,18 +54,17 @@
   background: var(--bg-paper-elevated);
 }
 
-/* Scrollable body inside card — prevents overflow on 393px mobile */
+/* Non-clipping card body — shows full content without inner scrollbar or fade */
 .qf-paper-body {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
+  max-height: none;
+  overflow: visible;
   display: flex;
   flex-direction: column;
   justify-content: center;
   text-align: left;
-  padding: 2px 2px 8px;
-  scrollbar-width: thin;
+  padding: 2px 2px 6px;
 }
 
 .qf-paper-body.qf-paper-body-front {
@@ -72,27 +80,16 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-}
-
-.qf-paper-body-back-wrap::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 22px;
-  pointer-events: none;
-  background: linear-gradient(to bottom, transparent, var(--bg-paper-card));
+  overflow: visible;
 }
 
 .qf-paper-body.qf-paper-body-back {
   justify-content: flex-start;
   align-items: stretch;
-  gap: 10px;
-  padding-bottom: 24px;
-  -webkit-overflow-scrolling: touch;
-  overscroll-behavior-y: contain;
+  gap: 8px;
+  padding-bottom: 6px;
+  overflow: visible;
+  max-height: none;
 }
 
 /* Headword + Inline Speaker */
@@ -338,8 +335,11 @@
 .qf-example-hl {
   font-weight: 700;
   color: var(--paper-ink);
-  border-bottom: 2.5px solid var(--highlight-underline);
-  padding-bottom: 1px;
+  text-decoration: underline;
+  text-decoration-color: var(--highlight-underline);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+  border-bottom: none;
 }
 
 .qf-paper-example-vi {
@@ -376,15 +376,50 @@
   background: var(--bg-paper-elevated);
 }
 
-/* Footer: Direction Toggle (left) + Flip Button with Space keycap (right) */
+/* Footer: Direction & 1-Glance Toggles (left) + Flip Button with Space keycap (right) */
 .qf-paper-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding-top: 10px;
+  padding-top: 8px;
   margin-top: 4px;
   flex-shrink: 0;
+}
+
+.qf-paper-footer-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.qf-glance-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--paper-border);
+  background: var(--bg-paper-example);
+  color: var(--paper-ink-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.qf-glance-toggle:hover {
+  background: var(--bg-paper-elevated);
+  color: var(--paper-ink);
+}
+
+.qf-glance-toggle.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-interactive-text);
 }
 
 .qf-dir-toggle {
@@ -785,10 +820,21 @@
 
 /* Mobile Responsive <= 768px (393x852 iOS safe) */
 @media (max-width: 768px) {
+  .card-perspective-box,
+  .card-perspective-box.is-flipped {
+    height: auto;
+    min-height: 0;
+    max-height: none;
+  }
+
   .card-perspective-box .card-face.qf-paper-card {
     padding: 12px 14px 10px;
     border-radius: var(--radius-lg, 16px);
     box-shadow: var(--shadow-card);
+  }
+
+  .card-perspective-box .card-face.card-front.qf-paper-card {
+    min-height: 220px;
   }
 
   .card-perspective-box .card-face.card-back.qf-paper-card {
@@ -802,7 +848,7 @@
 
   .card-center-content.qf-paper-body.qf-paper-body-back {
     gap: 6px;
-    padding: 2px 2px 28px;
+    padding: 2px 2px 6px;
   }
 
   .qf-paper-body-back .qf-paper-headword {

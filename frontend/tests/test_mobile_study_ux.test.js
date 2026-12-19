@@ -59,13 +59,15 @@ test('Mobile Flashcard Back: expands height on flip, keeps pan-y & clip, adds fa
   const flippedHeights = declValues(css06, '.card-perspective-box.is-flipped', 'height', /max-width:\s*768px/);
   assert.ok(flippedHeights.some((v) => /clamp\(3\d\dpx,\s*5\ddvh/.test(v)), `Expected generous flipped height clamp, got ${flippedHeights}`);
 
-  // Back scroll-affordance fade gradient + bottom padding clearance
+  // Back non-clipping auto-height layout (no white fade cutoff trap) + mobile height override
   const fadeBg = declValues(css13, '.qf-paper-body-back-wrap::after', 'background');
-  assert.ok(fadeBg.some((v) => v.includes('linear-gradient')), 'Back body wrap must render bottom fade gradient');
-  const fadePtr = declValues(css13, '.qf-paper-body-back-wrap::after', 'pointer-events');
-  assert.ok(fadePtr.includes('none'), 'Back fade gradient must have pointer-events: none');
+  assert.equal(fadeBg.length, 0, 'Back body wrap must not render bottom fade gradient cutoff');
+  const backOverflow = declValues(css13, '.qf-paper-body.qf-paper-body-back', 'overflow');
+  assert.ok(backOverflow.includes('visible'), `Expected overflow: visible on back body, got ${backOverflow}`);
   const backPadBottom = declValues(css13, '.qf-paper-body.qf-paper-body-back', 'padding-bottom');
-  assert.ok(backPadBottom.some((v) => pxNumber(v) >= 20), `Expected >=20px bottom padding, got ${backPadBottom}`);
+  assert.ok(backPadBottom.some((v) => pxNumber(v) <= 10), `Expected compact bottom padding, got ${backPadBottom}`);
+  const mobileAutoHeight = declValues(css13, '.card-perspective-box.is-flipped', 'height', /max-width:\s*768px/);
+  assert.ok(mobileAutoHeight.includes('auto'), `Expected mobile flipped card height: auto, got ${mobileAutoHeight}`);
 });
 
 test('ModeNavigation: mobile uses smooth horizontal snap-scroll capsule with >=12.5px labels and centers active tab', () => {

@@ -2,7 +2,7 @@ import { createLruCache } from './lruCache.js';
 import { parseCardTerm, parseDefinitionContent, cleanTextForTTS, cleanExampleForTTS } from './termParser.js';
 import { getAppSettings } from './storage.js';
 import { clearAuthSession, getAuthToken } from './auth.js';
-import { kokoroClient, DEFAULT_KOKORO_VOICE, DEFAULT_KOKORO_EMOTION, rateToKokoroSpeed } from './kokoroClient.js';
+import { kokoroClient, KOKORO_VOICES, DEFAULT_KOKORO_VOICE, DEFAULT_KOKORO_EMOTION, rateToKokoroSpeed } from './kokoroClient.js';
 import { getLocalAudio, saveLocalAudio } from './localAudioStorage.js';
 
 export const MAX_PHASE3_CARDS = 30;
@@ -776,11 +776,15 @@ export class AudioEngine {
       return this.inFlightAudioPromises.get(azureKey);
     }
     const fetchController = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    let timeoutId = fetchController ? setTimeout(() => fetchController.abort(), timeoutMs) : null;
+    let timedOut = false;
+    let timeoutId = fetchController ? setTimeout(() => {
+      timedOut = true;
+      fetchController.abort();
+    }, timeoutMs) : null;
 
     const sharedPromise = (async () => {
       try {
-        return await this._fetchAzureAudioUrl(
+        const result = await this._fetchAzureAudioUrl(
           text,
           azureVoice,
           rate,
@@ -789,6 +793,12 @@ export class AudioEngine {
           fetchController,
           () => Boolean(fetchController?.signal?.aborted)
         );
+        if (result === null && timedOut) {
+          const timeoutErr = new Error('Azure TTS request timed out');
+          timeoutErr.name = 'TimeoutError';
+          throw timeoutErr;
+        }
+        return result;
       } finally {
         if (timeoutId) clearTimeout(timeoutId);
         if (this.inFlightAudioPromises.get(azureKey) === sharedPromise) {
@@ -1571,7 +1581,13 @@ export class AudioEngine {
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
     // forceAzure: cổng nghe thử giọng khi Kokoro chưa ready -> đi thẳng server TTS, không tải model
     const useKokoro = !customOptions.forceAzure && Boolean(settings.useLocalKokoroTTS);
-    const kokoroVoice = customOptions.kokoroVoice || settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
+    const requestedAccentLang = typeof customOptions.voice === 'string'
+      ? (customOptions.voice.startsWith('en-GB-') ? 'en-gb' : customOptions.voice.startsWith('en-US-') ? 'en-us' : null)
+      : null;
+    const accentMatchedKokoroVoice = requestedAccentLang
+      ? KOKORO_VOICES.find((v) => v.lang === requestedAccentLang)?.id
+      : null;
+    const kokoroVoice = customOptions.kokoroVoice || accentMatchedKokoroVoice || settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
     const kokoroEmotion = customOptions.kokoroEmotion || settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION;
     const azureVoice = customOptions.voice || settings.speechVoice || this.activeVoice || 'en-GB-SoniaNeural';
     const rate = customOptions.rate || settings.speechRate || this.activeRate;

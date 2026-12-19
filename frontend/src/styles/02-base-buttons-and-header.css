@@ -6,13 +6,11 @@
   flex-shrink: 0;
   white-space: nowrap;
 }
-
 .header-desktop-actions .btn {
   padding: 7px 12px;
   white-space: nowrap !important;
   font-size: 13px;
 }
-
 .header-utility-group {
   display: flex;
   align-items: center;
@@ -23,11 +21,9 @@
   border: 1px solid var(--border-color);
   margin-left: 2px;
 }
-
 [data-theme="light"] .header-utility-group {
   background: rgba(0, 0, 0, 0.03);
 }
-
 .header-utility-group .btn-icon {
   width: 32px;
   height: 32px;
@@ -38,22 +34,18 @@
   border: none;
   border-radius: 6px;
 }
-
 .header-utility-group .btn-icon:hover {
   background: rgba(255, 255, 255, 0.08);
 }
-
 [data-theme="light"] .header-utility-group .btn-icon:hover {
   background: rgba(0, 0, 0, 0.06);
 }
-
-
 /* 3D Flip Card Container */
 .flashcard-section {
   display: flex;
   flex-direction: column;
   align-items: center;
-  margin-bottom: 40px;
+  margin-bottom: 24px;
 }
 
 .card-perspective-box {
@@ -61,9 +53,9 @@
   -webkit-perspective: 1200px;
   width: 100%;
   max-width: 820px;
-  height: 440px;
+  height: auto;
   cursor: pointer;
-  margin: 16px 0;
+  margin: 8px 0;
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
@@ -78,13 +70,13 @@
 
 .flashcard-inner {
   position: relative;
+  display: grid;
   width: 100%;
-  height: 100%;
+  height: auto;
   text-align: center;
   transition: transform 0.3s cubic-bezier(0.2, 0, 0, 1); /* motion: MD3 Standard on-screen */
   transform-style: preserve-3d;
   -webkit-transform-style: preserve-3d;
-  /* Giữ layer compositor thường trực: tránh promote/demote mỗi lần lật gây hitch trên iOS */
   will-change: transform;
   border-radius: var(--radius-lg);
   -webkit-tap-highlight-color: transparent;
@@ -148,10 +140,11 @@
 }
 
 .card-face {
-  position: absolute;
-  inset: 0;
+  grid-area: 1 / 1;
+  position: relative;
+  inset: auto;
   width: 100%;
-  height: 100%;
+  height: auto;
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
   border-radius: var(--radius-lg);
@@ -208,7 +201,8 @@
   height: 100dvh !important;
   z-index: 10000 !important;
   background: var(--bg-primary) !important;
-  overflow: hidden !important;
+  overflow-x: hidden;
+  overflow-y: auto;
   display: flex !important;
   flex-direction: column !important;
   justify-content: space-between !important;
@@ -297,9 +291,9 @@
 }
 
 .zen-focus-active .card-perspective-box {
-  flex: 1;
-  max-height: 52vh !important;
-  margin: auto auto !important;
+  flex: 0 0 auto;
+  max-height: none;
+  margin: auto auto;
 }
 
 .zen-focus-active .srs-action-bar-wrapper {
@@ -326,6 +320,18 @@
   background: var(--bg-card-back);
   -webkit-transform: rotateY(180deg) translateZ(1px);
   transform: rotateY(180deg) translateZ(1px);
+}
+
+.flashcard-inner:not(.is-flipped) .card-back,
+.flashcard-inner.is-flipped .card-front {
+  max-height: 300px;
+  overflow: hidden;
+}
+
+.flashcard-inner:not(.is-flipped) .card-front,
+.flashcard-inner.is-flipped .card-back {
+  max-height: none;
+  overflow: visible;
 }
 
 /* Strictly isolate pointer events: when not flipped, card-back is 100% inert */
@@ -450,8 +456,6 @@ button svg,
   display: none !important;
 }
 
-/* Ponytail: Daily reminder time picker — mobile/PWA only, hide on desktop */
-
 /* Ponytail: push section — phone only, hide on desktop */
 @media (min-width: 769px) {
   .push-mobile-only {
@@ -459,8 +463,6 @@ button svg,
   }
 }
 
-/* Ponytail: set-selector dropdown hugs the wrap's right edge on mobile,
-   otherwise its fixed 320px width spills past the viewport (AGENTS 2.7). */
 @media (max-width: 768px) {
   .set-select-dropdown {
     left: auto;
@@ -468,9 +470,6 @@ button svg,
     width: min(320px, calc(100vw - 32px));
   }
 }
-
-/* Quick Edit button directly on card word and top bar */
-
 .btn-card-edit-top {
   color: var(--text-secondary);
   transition: all 0.18s ease;

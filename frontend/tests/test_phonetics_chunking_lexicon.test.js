@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 
 import {
   IPA_MONOPHTHONGS,
@@ -22,6 +23,7 @@ import {
   extractWordFamily,
   extractDualIpa,
 } from '../src/services/morphologyHelper.js';
+import { sanitizeDisplayIpa } from '../src/services/termParser.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -187,13 +189,14 @@ test('Components & CSS: QuizFast TTS only, no raw JSX ->, DictionaryView sub-tab
   assert.equal(css12.toLowerCase().includes('!important'), false, '12-dictionary.css must contain zero !important');
 });
 
-test('PronunciationLabView CodeRabbit fixes: UK voice for IPA/minimal pairs, empty meaning_en, randomized targetSide', () => {
+test('PronunciationLabView CodeRabbit fixes: human Neural UK voice for IPA/minimal pairs, empty meaning_en, randomized targetSide, no em-dash', () => {
   const labSrc = readFrontend('src/components/PronunciationLabView.jsx');
 
-  // 1. UK British voice options passed for IPA chart & minimal pairs, while chunking keeps default voice
-  assert.match(labSrc, /voice:\s*'en-GB-SoniaNeural'/);
-  assert.match(labSrc, /kokoroVoice:\s*'bf_emma'/);
-  assert.match(labSrc, /playAudio\(cleaned,\s*options\)/);
+  // 1. Removed hardcoded bf_emma override; IPA chart & minimal pairs prefer studio Neural UK TTS with user-voice fallback
+  assert.doesNotMatch(labSrc, /UK_IPA_VOICE_OPTIONS/);
+  assert.doesNotMatch(labSrc, /bf_emma/);
+  assert.match(labSrc, /playAudio\(cleaned,\s*\{\s*forceAzure:\s*true,\s*voice:\s*'en-GB-SoniaNeural'\s*\}\)\.catch/);
+  assert.doesNotMatch(labSrc, / — /, 'PronunciationLabView must not use spaced em-dashes');
 
   const ipaPanelMatch = labSrc.match(/function IpaLabPanel[\s\S]*?^function ChunkDrillCard/m);
   assert.ok(ipaPanelMatch, 'IpaLabPanel block must be present');
@@ -219,4 +222,78 @@ test('PronunciationLabView CodeRabbit fixes: UK voice for IPA/minimal pairs, emp
   assert.match(ipaPanelSrc, /useState\(\(\)\s*=>\s*pickRandomTargetSide\(\)\)/);
   assert.match(ipaPanelSrc, /setTargetSide\(pickRandomTargetSide\(\)\)/);
   assert.doesNotMatch(ipaPanelSrc, /%\s*2\s*===\s*0/, 'Must not use broken even-parity modulo formula for targetSide');
+});
+
+test('Dictionary audio & IPA repair: no speechSynthesis/bf_emma fallback, slash repair & "the" normalization', () => {
+  const dictApiSrc = readFrontend('src/services/dictionaryApi.js');
+  assert.doesNotMatch(dictApiSrc, /speakBrowserFallback/);
+  assert.doesNotMatch(dictApiSrc, /speechSynthesis/);
+  assert.doesNotMatch(dictApiSrc, /bf_emma/);
+  assert.match(dictApiSrc, /forceAzure:\s*true/);
+  assert.match(dictApiSrc, /accent === 'us' \? 'en-US-JennyNeural' : 'en-GB-SoniaNeural'/);
+  assert.match(dictApiSrc, /if \(mySeq === playSeq\)\s*\{\s*await audioEngine\.play\(clean,\s*\{\s*voice,\s*rate:\s*'0%',\s*lemmaId\s*\}\)\.catch/);
+
+  // extractDualIpa repairs unbalanced slashes and stressed single-schwa on "the"
+  const theDual = extractDualIpa({ word: 'the', ipa: '/ðə', ipa_us: '/ˈðə/' });
+  assert.deepEqual(theDual, {
+    uk: '/ðə/',
+    us: '/ðə/',
+    hasDistinctPair: false,
+    contrastNoteVi: '',
+  });
+  assert.equal(extractDualIpa({ word: 'the', ipa: 'ðə/', ipa_us: '/ðˈə/' }).uk, '/ðə/');
+  assert.equal(extractDualIpa({ word: 'the', ipa: 'ðə/', ipa_us: '/ðˈə/' }).hasDistinctPair, false);
+
+  // sanitizeDisplayIpa repairs unbalanced slashes & stressed schwa with or without word arg
+  assert.equal(sanitizeDisplayIpa('/ðə'), '/ðə/');
+  assert.equal(sanitizeDisplayIpa('ðə/'), '/ðə/');
+  assert.equal(sanitizeDisplayIpa('/ðə', 'the'), '/ðə/');
+  assert.equal(sanitizeDisplayIpa('/ˈðə/', 'the'), '/ðə/');
+  assert.equal(sanitizeDisplayIpa('/ðˈə/', 'the'), '/ðə/');
+  assert.equal(sanitizeDisplayIpa('/ˈðə/'), '/ðə/');
+});
+
+test('kokoroWorker: PCM peak normalizer + 5ms micro-fade & isolated "the" citation guard', () => {
+  const workerSrc = readFrontend('src/services/kokoroWorker.js');
+  assert.match(workerSrc, /bareWord === 'the'/);
+  assert.match(workerSrc, /thee\./);
+  assert.match(workerSrc, /normalizeKokoroPcm\(audio\.audio/);
+
+  const sandbox = { self: {}, Math, Float32Array, setTimeout, clearTimeout };
+  vm.runInNewContext(workerSrc, sandbox, { filename: 'kokoroWorker.js' });
+  const normalizeKokoroPcm = sandbox.normalizeKokoroPcm;
+  assert.equal(typeof normalizeKokoroPcm, 'function');
+
+  // Peak > 0.90 is scaled down to 0.90 and fades smoothly at both ends
+  const loud = new Float32Array(2400).fill(1.35);
+  normalizeKokoroPcm(loud, 24000);
+  assert.equal(loud[0], 0);
+  assert.equal(loud[loud.length - 1], 0);
+  let maxAbs = 0;
+  for (let i = 0; i < loud.length; i += 1) {
+    assert.ok(Math.abs(loud[i]) <= 0.95, `Sample ${i} exceeded 0.95: ${loud[i]}`);
+    if (Math.abs(loud[i]) > maxAbs) maxAbs = Math.abs(loud[i]);
+  }
+  assert.ok(maxAbs <= 0.9001, `Expected peak scaled to <= 0.90, got ${maxAbs}`);
+
+  // Negative peak > 0.90 also scaled properly
+  const negLoud = new Float32Array(2400).fill(-1.5);
+  normalizeKokoroPcm(negLoud, 24000);
+  assert.equal(negLoud[0], 0);
+  assert.equal(negLoud[negLoud.length - 1], 0);
+  assert.ok(Math.abs(negLoud[1200] - (-0.9)) < 1e-5);
+
+  // Quiet signal stays unscaled in the middle while edge fades smoothly
+  const quiet = new Float32Array(2400).fill(0.4);
+  normalizeKokoroPcm(quiet, 24000);
+  assert.equal(quiet[0], 0);
+  assert.equal(quiet[quiet.length - 1], 0);
+  assert.ok(Math.abs(quiet[1200] - 0.4) < 1e-5);
+
+  // Empty / tiny buffers handled safely
+  const empty = new Float32Array(0);
+  assert.equal(normalizeKokoroPcm(empty, 24000), empty);
+  const tiny = new Float32Array([0.5, -0.5, 0.5, -0.5]);
+  normalizeKokoroPcm(tiny, 24000);
+  assert.equal(tiny.length, 4);
 });
