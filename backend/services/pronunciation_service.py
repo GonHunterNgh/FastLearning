@@ -1658,7 +1658,7 @@ async def assess_pronunciation(
                         )
             except ImportError:
                 logger.info("OPENPRONOUNCE_ENABLED=1 but 'openpronounce' is not installed; falling back to Tier 1.")
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 logger.warning("Tier 2 openpronounce timed out; falling back to Tier 1.")
             except Exception as exc:
                 logger.warning("Tier 2 openpronounce inference failed (%s); falling back to Tier 1.", exc)
