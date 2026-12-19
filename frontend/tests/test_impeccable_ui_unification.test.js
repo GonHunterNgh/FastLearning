@@ -127,6 +127,7 @@ test('Catalog, My Sets, and Dictionary share unified layout width, search bar, a
   assert.match(dict, /<h3 className="dict-meta-heading">/);
   assert.doesNotMatch(dict, / — /);
   assert.doesNotMatch(css12, /\.dict-example-box\s*\{[^}]*border-left:/);
-  assert.match(css12, /\.dict-example-box\s*\{[^}]*border:\s*1px solid var\(--border-color/);
-  assert.match(css12, /\.dict-example-box\s*\{[^}]*border-radius:\s*12px;/);
+  assert.match(css12, /\.dict-example-box\s*\{[^}]*border-top:\s*1px solid var\(--border-color/);
+  assert.match(css12, /\.dict-example-box\s*\{[^}]*background:\s*transparent;/);
+  assert.match(css12, /\.dict-ipa-item\s*\{[^}]*background:\s*transparent;/);
 });

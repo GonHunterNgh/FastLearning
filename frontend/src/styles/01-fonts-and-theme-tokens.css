@@ -577,6 +577,13 @@ body {
   overflow-x: hidden;
 }
 
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
 input::placeholder,
 textarea::placeholder {
   color: var(--text-placeholder);

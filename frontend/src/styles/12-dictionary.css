@@ -310,10 +310,10 @@
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  background: var(--bg-secondary, #f8fafc);
-  border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: 10px;
-  padding: 0.3rem 0.55rem;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 2px 4px 2px 0;
 }
 
 .dict-accent-tag {
@@ -426,10 +426,12 @@
 }
 
 .dict-example-box {
-  background: var(--bg-paper-example, var(--bg-secondary));
-  border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: 12px;
-  padding: 10px 14px;
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 0;
+  padding: 10px 0 0;
+  margin-top: 8px;
 }
 
 .dict-example-en-row {
