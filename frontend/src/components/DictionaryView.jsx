@@ -21,6 +21,22 @@ import {
   isHeteronym,
 } from '../../../shared/linguistics.js';
 import { toast } from '../services/toast';
+import { extractWordFamily, extractDualIpa } from '../services/morphologyHelper';
+import PronunciationLabView from './PronunciationLabView';
+
+const DICT_SUBTABS = [
+  { id: 'lookup', label: 'Tra từ điển' },
+  { id: 'ipa', label: 'Bảng 44 âm IPA & Cặp âm' },
+  { id: 'chunking', label: 'Cụm từ (Chunking)' },
+];
+
+const WORD_FAMILY_GROUPS = [
+  { key: 'noun', badge: 'N' },
+  { key: 'verb', badge: 'V' },
+  { key: 'adj', badge: 'ADJ' },
+  { key: 'adv', badge: 'ADV' },
+  { key: 'other', badge: 'KHÁC' },
+];
 
 const SOURCE_BADGES = {
   curated: { label: 'Đã duyệt', cls: 'dict-badge-curated', title: 'Mục từ đã kiểm duyệt thủ công.' },
@@ -309,6 +325,7 @@ function DictionaryCard({
     result.term && primary.word && result.term.toLowerCase() !== primary.word.toLowerCase()
       ? synthesizeInflectionIpa(primary.word, result.term, primary.ipa)
       : null;
+  const dualIpa = extractDualIpa(primary, result.term);
 
   const getSenseSaveKey = (entry, idx, targetId) =>
     `${entry.lemma_id || `${entry.word}:${entry.pos || idx}`}:${targetId}`;
@@ -359,8 +376,8 @@ function DictionaryCard({
 
         <div className="dict-ipa-bar">
           <div className="dict-ipa-item">
-            <span className="dict-accent-tag">UK</span>
-            <span className="dict-ipa-text">{primary.ipa || '—'}</span>
+            <span className="dict-accent-tag">🇬🇧 UK</span>
+            <span className="dict-ipa-text">{dualIpa.uk || '—'}</span>
             <button
               type="button"
               className="dict-speak-btn"
@@ -371,8 +388,8 @@ function DictionaryCard({
             </button>
           </div>
           <div className="dict-ipa-item">
-            <span className="dict-accent-tag">US</span>
-            <span className="dict-ipa-text">{primary.ipa_us || primary.ipa || '—'}</span>
+            <span className="dict-accent-tag">🇺🇸 US</span>
+            <span className="dict-ipa-text">{dualIpa.us || '—'}</span>
             <button
               type="button"
               className="dict-speak-btn"
@@ -383,6 +400,9 @@ function DictionaryCard({
             </button>
           </div>
         </div>
+        {dualIpa.contrastNoteVi && (
+          <p className="dict-hint-line dict-ipa-contrast">{dualIpa.contrastNoteVi}</p>
+        )}
         {onSaveWordToSet && sets.length > 1 && (
           <div className="dict-save-target-bar">
             <label htmlFor={setSelectId} className="dict-save-target-label">
@@ -478,23 +498,38 @@ function DictionaryCard({
                 </div>
               )}
 
-              {entry.word_family?.length > 0 && (
-                <div className="dict-meta-group">
-                  <h4>Họ từ</h4>
-                  <div className="dict-chip-list">
-                    {entry.word_family.map((w) => (
-                      <button
-                        key={w}
-                        type="button"
-                        className="dict-chip is-clickable"
-                        onClick={() => onPickRelated(cleanRelatedTerm(w))}
-                      >
-                        {w}
-                      </button>
-                    ))}
+              {(() => {
+                const family = extractWordFamily(entry);
+                if (!family.total) return null;
+                return (
+                  <div className="dict-meta-group">
+                    <h4>Họ từ (Word Family)</h4>
+                    <div className="dict-family-groups">
+                      {WORD_FAMILY_GROUPS.map(({ key, badge: posBadge }) => {
+                        const words = family[key];
+                        if (!words || !words.length) return null;
+                        return (
+                          <div key={key} className="dict-family-row">
+                            <span className="dict-family-pos">{posBadge}</span>
+                            <div className="dict-chip-list">
+                              {words.map((w) => (
+                                <button
+                                  key={`${key}-${w}`}
+                                  type="button"
+                                  className="dict-chip is-clickable"
+                                  onClick={() => onPickRelated(cleanRelatedTerm(w))}
+                                >
+                                  {w}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               {(entry.synonyms?.length > 0 || entry.antonyms?.length > 0) && (
                 <div className="dict-meta-group">
@@ -554,11 +589,13 @@ function DictionaryCard({
 export default function DictionaryView({
   sets = [],
   onUpdateSet,
+  onAddCardToSet,
   currentUser,
   onOpenAuth,
   initialTerm = '',
   jumpSeq = 0,
 }) {
+  const [subView, setSubView] = useState('lookup');
   const [termA, setTermA] = useState('');
   const [resA, setResA] = useState(null);
   const [loadingA, setLoadingA] = useState(false);
@@ -600,6 +637,7 @@ export default function DictionaryView({
   // Parse `/tu-dien/<slug>` and `?q=` deep-link on mount & external jump (e.g. Command Palette)
   useEffect(() => {
     if (initialTerm && jumpSeq > 0) {
+      setSubView('lookup');
       runLookupA(initialTerm, { syncUrl: true });
       mountedDeepLinkRef.current = true;
       return;
@@ -614,6 +652,7 @@ export default function DictionaryView({
         : '';
     const target = fromProp || fromLocation;
     if (target) {
+      setSubView('lookup');
       runLookupA(target, { syncUrl: false });
     }
   }, [initialTerm, jumpSeq, runLookupA]);
@@ -653,12 +692,18 @@ export default function DictionaryView({
   };
 
   const handleSaveWordToSet = (setId, entry) => {
+    if (onAddCardToSet) {
+      return onAddCardToSet(setId, entry);
+    }
     if (!currentUser) {
       if (onOpenAuth) onOpenAuth('/home?tab=dictionary');
       return false;
     }
     const targetSet = sets.find((s) => s.id === setId);
-    if (!targetSet || !onUpdateSet) return false;
+    if (!targetSet || !onUpdateSet) {
+      toast('Bạn chưa có bộ từ cá nhân nào để lưu. Hãy tạo một bộ từ trước nhé.', { type: 'info' });
+      return false;
+    }
     const termText = entry.pos ? `${entry.word} (${entry.pos})` : entry.word;
     const exists = (targetSet.cards || []).some(
       (c) => (c.term || '').trim().toLowerCase() === termText.toLowerCase()
@@ -688,95 +733,176 @@ export default function DictionaryView({
     return true;
   };
 
+  const handleSaveChunkBatch = (setId, entries, topicLabel) => {
+    if (!currentUser) {
+      if (onOpenAuth) onOpenAuth('/home?tab=dictionary');
+      return 0;
+    }
+    if (onAddCardToSet) {
+      let added = 0;
+      for (const entry of entries) {
+        if (onAddCardToSet(setId, entry)) added += 1;
+      }
+      return added;
+    }
+    const targetSet = sets.find((s) => s.id === setId);
+    if (!targetSet || !onUpdateSet) {
+      toast('Bạn chưa có bộ từ cá nhân nào để lưu. Hãy tạo một bộ từ trước nhé.', { type: 'info' });
+      return 0;
+    }
+    const existing = new Set((targetSet.cards || []).map((c) => (c.term || '').trim().toLowerCase()));
+    const newCards = [];
+    for (const entry of entries) {
+      const termText = entry.pos ? `${entry.word} (${entry.pos})` : entry.word;
+      if (existing.has(termText.toLowerCase())) continue;
+      existing.add(termText.toLowerCase());
+      newCards.push({
+        id: `dict-${Date.now()}-${newCards.length}-${Math.random().toString(36).slice(2, 6)}`,
+        term: termText,
+        definition: entry.meaning_vi || entry.short_meaning_vi || entry.meaning_en || '',
+        shortMeaningVi: entry.short_meaning_vi || '',
+        meaningVi: entry.meaning_vi || '',
+        meaningEn: entry.meaning_en || '',
+        collocations: Array.isArray(entry.collocations) ? entry.collocations.slice(0, 4) : [],
+        ipa: entry.ipa || entry.ipa_us || '',
+        pos: entry.pos || '',
+        example: entry.example_en || '',
+        example_vi: entry.example_vi || '',
+      });
+    }
+    if (!newCards.length) {
+      toast(`Tất cả cụm từ trong “${topicLabel}” đã có trong bộ “${targetSet.title}”.`, { type: 'info' });
+      return 0;
+    }
+    onUpdateSet({
+      ...targetSet,
+      cards: [...(targetSet.cards || []), ...newCards],
+    });
+    toast(`Đã lưu ${newCards.length} cụm từ “${topicLabel}” vào bộ “${targetSet.title}”.`, { type: 'success' });
+    return newCards.length;
+  };
+
+  const handleJumpLookup = (word) => {
+    setSubView('lookup');
+    runLookupA(word, { syncUrl: true });
+  };
+
   const hasResult = Boolean(resA || loadingA || errA);
 
   return (
     <div className={`dict-workspace ${hasResult ? 'has-result' : ''}`} data-testid="dictionary-workspace">
-      <div className={`dict-hero ${hasResult ? 'has-result' : ''}`}>
-        <div className="dict-hero-head">
-          <div className="dict-hero-copy">
-            <h1 className="dict-title">Từ điển QuizFast</h1>
-            <p className="dict-subtitle">
-              Tra nghĩa, phiên âm Anh–Anh / Anh–Mỹ, cụm từ kết hợp, họ từ &amp; lưu thẳng vào bộ thẻ học.
-            </p>
-          </div>
-          <div className="dict-hero-tools">
-            <select
-              className="dict-cefr-select"
-              aria-label="Chọn cấp độ CEFR cho từ ngẫu nhiên"
-              value={randomCefr}
-              onChange={(e) => setRandomCefr(e.target.value)}
-            >
-              <option value="">Mọi cấp độ</option>
-              <option value="A1">A1</option>
-              <option value="A2">A2</option>
-              <option value="B1">B1</option>
-              <option value="B2">B2</option>
-              <option value="C1">C1</option>
-            </select>
-            <button type="button" className="btn btn-secondary btn-sm dict-tool-btn" onClick={handleRandom}>
-              <Shuffle size={15} />
-              <span>Từ ngẫu nhiên</span>
-            </button>
-            <button
-              type="button"
-              className={`btn btn-sm dict-tool-btn ${compareMode ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setCompareMode((v) => !v)}
-            >
-              <GitCompareArrows size={15} />
-              <span>{compareMode ? 'Đóng so sánh' : 'So sánh 2 từ'}</span>
-            </button>
-          </div>
-        </div>
-
-        <DictionarySearchBox initialValue={termA} onSelectTerm={runLookupA} />
+      <div className="dict-subtabs" role="tablist" aria-label="Chế độ Từ điển và Phát âm">
+        {DICT_SUBTABS.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={subView === tab.id}
+            className={`dict-subtab-btn ${subView === tab.id ? 'is-active' : ''}`}
+            onClick={() => setSubView(tab.id)}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
-      {!resA && !loadingA && !errA && !compareMode && (
-        <div className="dict-welcome">
-          <p className="dict-welcome-title">Thử tra nhanh một vài từ hay gặp:</p>
-          <div className="dict-quick-chips">
-            {['record', 'acquire', 'present', 'close', 'impact', 'sustainable'].map((w) => (
-              <button key={w} type="button" className="dict-chip is-clickable" onClick={() => runLookupA(w)}>
-                {w}
-              </button>
-            ))}
+      {subView !== 'lookup' ? (
+        <PronunciationLabView
+          mode={subView}
+          sets={sets}
+          onLookupWord={handleJumpLookup}
+          onAddCardToSet={handleSaveWordToSet}
+          onSaveChunkBatch={handleSaveChunkBatch}
+        />
+      ) : (
+        <>
+          <div className={`dict-hero ${hasResult ? 'has-result' : ''}`}>
+            <div className="dict-hero-head">
+              <div className="dict-hero-copy">
+                <h1 className="dict-title">Từ điển QuizFast</h1>
+                <p className="dict-subtitle">
+                  Tra nghĩa, phiên âm Anh–Anh / Anh–Mỹ, cụm từ kết hợp, họ từ &amp; lưu thẳng vào bộ thẻ học.
+                </p>
+              </div>
+              <div className="dict-hero-tools">
+                <select
+                  className="dict-cefr-select"
+                  aria-label="Chọn cấp độ CEFR cho từ ngẫu nhiên"
+                  value={randomCefr}
+                  onChange={(e) => setRandomCefr(e.target.value)}
+                >
+                  <option value="">Mọi cấp độ</option>
+                  <option value="A1">A1</option>
+                  <option value="A2">A2</option>
+                  <option value="B1">B1</option>
+                  <option value="B2">B2</option>
+                  <option value="C1">C1</option>
+                </select>
+                <button type="button" className="btn btn-secondary btn-sm dict-tool-btn" onClick={handleRandom}>
+                  <Shuffle size={15} />
+                  <span>Từ ngẫu nhiên</span>
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm dict-tool-btn ${compareMode ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => setCompareMode((v) => !v)}
+                >
+                  <GitCompareArrows size={15} />
+                  <span>{compareMode ? 'Đóng so sánh' : 'So sánh 2 từ'}</span>
+                </button>
+              </div>
+            </div>
+
+            <DictionarySearchBox initialValue={termA} onSelectTerm={runLookupA} />
           </div>
-        </div>
+
+          {!resA && !loadingA && !errA && !compareMode && (
+            <div className="dict-welcome">
+              <p className="dict-welcome-title">Thử tra nhanh một vài từ hay gặp:</p>
+              <div className="dict-quick-chips">
+                {['record', 'acquire', 'present', 'close', 'impact', 'sustainable'].map((w) => (
+                  <button key={w} type="button" className="dict-chip is-clickable" onClick={() => runLookupA(w)}>
+                    {w}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className={`dict-panes ${compareMode ? 'is-compare' : ''}`}>
+            <div className="dict-pane">
+              <DictionaryCard
+                result={resA}
+                loading={loadingA}
+                error={errA}
+                onPickRelated={runLookupA}
+                sets={sets}
+                onSaveWordToSet={handleSaveWordToSet}
+                compact={compareMode}
+              />
+            </div>
+
+            {compareMode && (
+              <div className="dict-pane dict-pane-b">
+                <DictionarySearchBox
+                  initialValue={termB}
+                  placeholder="Nhập từ thứ hai để so sánh..."
+                  onSelectTerm={runLookupB}
+                />
+                <DictionaryCard
+                  result={resB}
+                  loading={loadingB}
+                  error={errB}
+                  onPickRelated={runLookupB}
+                  sets={sets}
+                  onSaveWordToSet={handleSaveWordToSet}
+                  compact
+                />
+              </div>
+            )}
+          </div>
+        </>
       )}
-
-      <div className={`dict-panes ${compareMode ? 'is-compare' : ''}`}>
-        <div className="dict-pane">
-          <DictionaryCard
-            result={resA}
-            loading={loadingA}
-            error={errA}
-            onPickRelated={runLookupA}
-            sets={sets}
-            onSaveWordToSet={handleSaveWordToSet}
-            compact={compareMode}
-          />
-        </div>
-
-        {compareMode && (
-          <div className="dict-pane dict-pane-b">
-            <DictionarySearchBox
-              initialValue={termB}
-              placeholder="Nhập từ thứ hai để so sánh..."
-              onSelectTerm={runLookupB}
-            />
-            <DictionaryCard
-              result={resB}
-              loading={loadingB}
-              error={errB}
-              onPickRelated={runLookupB}
-              sets={sets}
-              onSaveWordToSet={handleSaveWordToSet}
-              compact
-            />
-          </div>
-        )}
-      </div>
     </div>
   );
 }

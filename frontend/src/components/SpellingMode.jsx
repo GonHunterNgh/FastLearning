@@ -9,8 +9,11 @@ import {
   CornerDownLeft,
   HelpCircle,
   Eye,
+  Turtle,
+  ArrowRight,
+  Trophy,
 } from 'lucide-react';
-import { parseCardTerm, parseDefinitionContent, resolvePos, sanitizeDisplayIpa } from '../services/termParser';
+import { cleanTextForTTS, parseCardTerm, parseDefinitionContent, resolvePos, sanitizeDisplayIpa } from '../services/termParser';
 import { resolveCardMeanings } from '../services/cardMeaningResolver';
 import { playAudio, stopAudio, fetchBatchPhonetics } from '../services/api';
 import { getWeakCards } from '../services/srsEngine';
@@ -26,7 +29,13 @@ import {
   getHintMask,
   maskTargetWordInSentence,
   shouldRecordAttempt,
+  evaluateSentenceDictation,
 } from '../services/spellingEngine';
+import {
+  NUMBERS_DRILL_CATEGORIES,
+  generateNumbersDrillRound,
+  checkNumbersDrillAnswer,
+} from '../services/numbersDrillEngine';
 import LobbyDeckSelector from './LobbyDeckSelector';
 
 export default function SpellingMode({
@@ -37,6 +46,24 @@ export default function SpellingMode({
   onBackToLearn,
 }) {
   const [selectedDeckSource, setSelectedDeckSource] = useState('current');
+  const [drillMode, setDrillMode] = useState('word'); // 'word' | 'sentence' | 'numbers'
+
+  // Sentence Dictation state
+  const [sentenceIndex, setSentenceIndex] = useState(0);
+  const [sentenceInput, setSentenceInput] = useState('');
+  const [sentenceEval, setSentenceEval] = useState(null);
+  const [sentenceScores, setSentenceScores] = useState([]);
+  const [sentenceFinished, setSentenceFinished] = useState(false);
+
+  // Numbers Listening Drill state
+  const [numbersCategory, setNumbersCategory] = useState('all');
+  const [numbersRound, setNumbersRound] = useState(() => generateNumbersDrillRound({ category: 'all', count: 10 }));
+  const [numbersIndex, setNumbersIndex] = useState(0);
+  const [numbersInput, setNumbersInput] = useState('');
+  const [numbersResult, setNumbersResult] = useState(null);
+  const [numbersShowHint, setNumbersShowHint] = useState(false);
+  const [numbersScores, setNumbersScores] = useState([]);
+  const [numbersFinished, setNumbersFinished] = useState(false);
 
   const weakDeckCards = useMemo(() => {
     const sourceSets = Array.isArray(sets) && sets.length > 0 ? sets : (set ? [set] : []);
@@ -69,6 +96,27 @@ export default function SpellingMode({
   }, [selectedDeckSource, weakDeckCards, recentLearnedCards, sets, set]);
 
   const effectiveCards = effectiveDeck?.cards || [];
+
+  const sentenceItems = useMemo(() => {
+    const items = [];
+    for (const card of effectiveCards) {
+      if (!card) continue;
+      const pTerm = parseCardTerm(card.term || '');
+      const pDef = parseDefinitionContent(card.definition || '', card.term || '');
+      const rawExample = String(card.example || pTerm?.exampleText || pDef?.exampleText || '').trim();
+      if (!rawExample) continue;
+      const cleanSentence = cleanTextForTTS(rawExample);
+      if (!cleanSentence) continue;
+      items.push({
+        id: card.id || cleanSentence,
+        word: getTargetSpellingWord(card.term || ''),
+        sentence: rawExample,
+        spokenSentence: cleanSentence,
+        exampleVi: String(card.example_vi || card.exampleVi || pDef?.exampleVi || '').trim(),
+      });
+    }
+    return items;
+  }, [effectiveCards]);
 
   // Helper to compute initial restored state synchronously on mount (zero race condition)
   const initialSpellingSnapshot = useMemo(() => {
@@ -126,6 +174,7 @@ export default function SpellingMode({
   const evalStateRef = useRef('answering');
   const advancedForRef = useRef(null);
   const hasMountedRef = useRef(false);
+  const playbackTokenRef = useRef(0);
 
   useEffect(() => {
     hasMountedRef.current = true;
@@ -226,6 +275,7 @@ export default function SpellingMode({
         clearTimeout(focusTimerRef.current);
         focusTimerRef.current = null;
       }
+      playbackTokenRef.current += 1;
       stopAudio();
     };
   }, []);
@@ -280,6 +330,7 @@ export default function SpellingMode({
       if (!wordToSpeak) return;
       // Không guard isPlayingAudio ở đây: closure stale sẽ bỏ qua autoplay âm thầm
       // (playAudio đã tự stop audio cũ nên không thể chồng tiếng).
+      const token = ++playbackTokenRef.current;
       setIsPlayingAudio(true);
       try {
         await playAudio(wordToSpeak);
@@ -293,14 +344,136 @@ export default function SpellingMode({
               : (err?.message || 'Máy chủ chưa sẵn sàng phát âm thanh.');
         toast(msg, { type: 'error', key: 'tts' });
       } finally {
-        setIsPlayingAudio(false);
+        if (playbackTokenRef.current === token) {
+          setIsPlayingAudio(false);
+        }
       }
     },
     [targetWord]
   );
 
-  // Auto-play audio and focus input on new card
+  // Audio playback with optional rate (sentence & numbers modes)
+  const handlePlayWithRate = useCallback(async (rawText, rate = null) => {
+    const clean = cleanTextForTTS(rawText || '');
+    if (!clean) return;
+    const token = ++playbackTokenRef.current;
+    setIsPlayingAudio(true);
+    try {
+      await playAudio(clean, rate ? { rate } : {});
+    } catch (err) {
+      const msg = (typeof navigator !== 'undefined' && !navigator.onLine)
+        ? 'Mất kết nối mạng. Vui lòng kiểm tra lại.'
+        : (err?.message || 'Máy chủ chưa sẵn sàng phát âm thanh.');
+      toast(msg, { type: 'error', key: 'tts' });
+    } finally {
+      if (playbackTokenRef.current === token) {
+        setIsPlayingAudio(false);
+      }
+    }
+  }, []);
+
+  const handleSwitchDrillMode = useCallback((nextMode) => {
+    playbackTokenRef.current += 1;
+    setIsPlayingAudio(false);
+    stopAudio();
+    if (advanceTimerRef.current) {
+      clearTimeout(advanceTimerRef.current);
+      advanceTimerRef.current = null;
+    }
+    if (focusTimerRef.current) {
+      clearTimeout(focusTimerRef.current);
+      focusTimerRef.current = null;
+    }
+    setDrillMode(nextMode);
+    if (nextMode === 'sentence') {
+      setSentenceIndex(0);
+      setSentenceInput('');
+      setSentenceEval(null);
+      setSentenceScores([]);
+      setSentenceFinished(false);
+    } else if (nextMode === 'numbers') {
+      setNumbersRound(generateNumbersDrillRound({ category: numbersCategory, count: 10 }));
+      setNumbersIndex(0);
+      setNumbersInput('');
+      setNumbersResult(null);
+      setNumbersShowHint(false);
+      setNumbersScores([]);
+      setNumbersFinished(false);
+    }
+  }, [numbersCategory]);
+
+  const handleSelectNumbersCategory = useCallback((nextCat) => {
+    playbackTokenRef.current += 1;
+    setIsPlayingAudio(false);
+    stopAudio();
+    setNumbersCategory(nextCat);
+    setNumbersRound(generateNumbersDrillRound({ category: nextCat, count: 10 }));
+    setNumbersIndex(0);
+    setNumbersInput('');
+    setNumbersResult(null);
+    setNumbersShowHint(false);
+    setNumbersScores([]);
+    setNumbersFinished(false);
+  }, []);
+
+  const handleSubmitSentence = useCallback((e) => {
+    if (e) e.preventDefault();
+    const item = sentenceItems[sentenceIndex];
+    if (!item) return;
+    if (sentenceEval) {
+      if (sentenceIndex + 1 < sentenceItems.length) {
+        setSentenceIndex((i) => i + 1);
+        setSentenceInput('');
+        setSentenceEval(null);
+      } else {
+        setSentenceFinished(true);
+      }
+      return;
+    }
+    if (!sentenceInput.trim()) return;
+    const res = evaluateSentenceDictation(item.spokenSentence, sentenceInput);
+    setSentenceEval(res);
+    setSentenceScores((prev) => [
+      ...prev.filter((s) => s.index !== sentenceIndex),
+      { index: sentenceIndex, accuracy: res.accuracy, passed: res.passed },
+    ]);
+    try {
+      recordStudyActivity(1);
+      recordDailyActivity(1, { correct: res.passed, incorrect: !res.passed });
+    } catch {}
+  }, [sentenceItems, sentenceIndex, sentenceEval, sentenceInput]);
+
+  const handleSubmitNumber = useCallback((e) => {
+    if (e) e.preventDefault();
+    const item = numbersRound[numbersIndex];
+    if (!item) return;
+    if (numbersResult) {
+      if (numbersIndex + 1 < numbersRound.length) {
+        setNumbersIndex((i) => i + 1);
+        setNumbersInput('');
+        setNumbersResult(null);
+        setNumbersShowHint(false);
+      } else {
+        setNumbersFinished(true);
+      }
+      return;
+    }
+    if (!numbersInput.trim()) return;
+    const res = checkNumbersDrillAnswer(item, numbersInput);
+    setNumbersResult(res);
+    setNumbersScores((prev) => [
+      ...prev.filter((s) => s.index !== numbersIndex),
+      { index: numbersIndex, isCorrect: res.isCorrect },
+    ]);
+    try {
+      recordStudyActivity(1);
+      recordDailyActivity(1, { correct: res.isCorrect, incorrect: !res.isCorrect });
+    } catch {}
+  }, [numbersRound, numbersIndex, numbersResult, numbersInput]);
+
+  // Auto-play audio and focus input on new card (ONLY in word mode)
   useEffect(() => {
+    if (drillMode !== 'word') return;
     if (currentCard && targetWord && !isFinished) {
       setUserInput('');
       setHintLevel(0);
@@ -326,7 +499,7 @@ export default function SpellingMode({
         focusTimerRef.current = null;
       }
     };
-  }, [currentIndex, currentCard?.id, targetWord, isFinished, handleSpeak]);
+  }, [drillMode, currentIndex, currentCard?.id, targetWord, isFinished, handleSpeak]);
 
   // Advance to next card (idempotent: 1 thẻ chỉ được advance 1 lần)
   const handleAdvance = useCallback(() => {
@@ -345,7 +518,7 @@ export default function SpellingMode({
     if (currentIndex < queue.length - 1) {
       setCurrentIndex((prev) => prev + 1);
     } else {
-      // Completed all words in queue -> clear saved progress
+      // Completed all words in queue → clear saved progress
       if (effectiveDeck?.id) {
         clearSpellingProgress(effectiveDeck.id);
       }
@@ -430,6 +603,7 @@ export default function SpellingMode({
 
   // Keyboard navigation
   useEffect(() => {
+    if (drillMode !== 'word') return undefined;
     const handleKeyDown = (e) => {
       if (e.isComposing || e.keyCode === 229) return;
       if (typeof document !== 'undefined' && document.querySelector('.modal-overlay, [role="dialog"]')) {
@@ -462,7 +636,7 @@ export default function SpellingMode({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleSpeak, targetWord, handleAdvance]);
+  }, [drillMode, handleSpeak, targetWord, handleAdvance]);
 
   // Restart session
   const handleRestart = () => {
@@ -490,9 +664,390 @@ export default function SpellingMode({
     setIsFinished(false);
   };
 
+  const modeTabs = (
+    <div className="dictation-mode-tabs" role="tablist" aria-label="Chế độ luyện nghe chép">
+      <button
+        type="button"
+        role="tab"
+        aria-selected={drillMode === 'word'}
+        className={`dictation-mode-tab ${drillMode === 'word' ? 'is-active' : ''}`}
+        onClick={() => handleSwitchDrillMode('word')}
+      >
+        Từ vựng
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={drillMode === 'sentence'}
+        className={`dictation-mode-tab ${drillMode === 'sentence' ? 'is-active' : ''}`}
+        onClick={() => handleSwitchDrillMode('sentence')}
+      >
+        Chép câu
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={drillMode === 'numbers'}
+        className={`dictation-mode-tab ${drillMode === 'numbers' ? 'is-active' : ''}`}
+        onClick={() => handleSwitchDrillMode('numbers')}
+      >
+        Nghe số liệu
+      </button>
+    </div>
+  );
+
+  // =========================================================================
+  // MODE: SENTENCE DICTATION (Chép câu)
+  // =========================================================================
+  if (drillMode === 'sentence') {
+    const currentSentence = sentenceItems[sentenceIndex] || null;
+    const sentAvg = sentenceScores.length > 0
+      ? Math.round(sentenceScores.reduce((acc, s) => acc + s.accuracy, 0) / sentenceScores.length)
+      : 0;
+    const sentPassed = sentenceScores.filter((s) => s.passed).length;
+
+    return (
+      <div className="study-mode-container">
+        {modeTabs}
+
+        {sentenceItems.length === 0 ? (
+          <div className="dictation-empty-card">
+            <AlertCircle size={42} color="#f59e0b" />
+            <h2 className="resume-title">Bộ từ này chưa có câu ví dụ</h2>
+            <p className="resume-desc">
+              Chế độ Chép câu lấy trực tiếp câu ví dụ tiếng Anh từ thẻ từ vựng. Bạn có thể chuyển nhanh sang chế độ Từ vựng hoặc Nghe số liệu!
+            </p>
+            <div className="dictation-empty-actions">
+              <button type="button" className="btn btn-primary" onClick={() => handleSwitchDrillMode('word')}>
+                Chuyển sang Từ vựng
+              </button>
+              <button type="button" className="btn btn-secondary" onClick={() => handleSwitchDrillMode('numbers')}>
+                Thử Nghe số liệu
+              </button>
+            </div>
+          </div>
+        ) : sentenceFinished ? (
+          <div className="spelling-finish-card">
+            <div className="resume-icon-badge" style={{ background: 'rgba(35, 194, 137, 0.15)', color: '#23c289' }}>
+              <Trophy size={44} />
+            </div>
+            <h2 className="resume-title">Hoàn thành bài chép câu!</h2>
+            <p className="resume-desc">
+              Bạn đã luyện nghe và chép lại các câu ví dụ trong bộ <strong>{effectiveDeck?.title || set?.title}</strong>.
+            </p>
+            <div className="srs-stats-pills-row" style={{ margin: '20px 0' }}>
+              <div className="srs-stat-pill">
+                <span className="pill-label">Độ chính xác TB</span>
+                <span className="pill-val text-success">{sentAvg}%</span>
+              </div>
+              <div className="srs-stat-pill">
+                <span className="pill-label">Đạt chuẩn (≥85%)</span>
+                <span className="pill-val text-primary">{sentPassed} / {sentenceItems.length} câu</span>
+              </div>
+            </div>
+            <div className="resume-actions">
+              <button type="button" className="btn btn-secondary" onClick={onBackToLearn}>
+                <ArrowLeft size={16} />
+                <span>Về Flashcard</span>
+              </button>
+              <button type="button" className="btn btn-primary" onClick={() => handleSwitchDrillMode('sentence')}>
+                <RotateCw size={16} />
+                <span>Luyện lại chép câu</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="spelling-header-bar">
+              <div className="srs-card-counter" style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
+                Câu <strong>{sentenceIndex + 1}</strong> / {sentenceItems.length}
+              </div>
+              {currentSentence?.word && (
+                <span className="dictation-word-tag">Từ khóa: {currentSentence.word}</span>
+              )}
+            </div>
+
+            <div className="test-progress-bar-container spelling-progress-bar">
+              <div
+                className="test-progress-fill"
+                style={{
+                  width: `${Math.min(100, Math.round(((sentenceIndex + 1) / sentenceItems.length) * 100))}%`,
+                  background: 'var(--accent-blue)',
+                }}
+              />
+            </div>
+
+            <div className={`spelling-main-card ${sentenceEval ? (sentenceEval.passed ? 'correct' : 'wrong') : 'answering'}`}>
+              <div className="dictation-audio-row">
+                <button
+                  type="button"
+                  className={`spelling-speaker-btn ${isPlayingAudio ? 'playing' : ''}`}
+                  onClick={() => handlePlayWithRate(currentSentence.spokenSentence)}
+                  title="Nghe cả câu tiếng Anh"
+                >
+                  <Volume2 size={34} />
+                </button>
+                <button
+                  type="button"
+                  className="dictation-slow-btn"
+                  onClick={() => handlePlayWithRate(currentSentence.spokenSentence, '-28%')}
+                  title="Nghe câu ở tốc độ chậm"
+                >
+                  <Turtle size={17} />
+                  <span>Nghe chậm</span>
+                </button>
+              </div>
+              <p className="dictation-sub-hint">Nghe cả câu ví dụ rồi gõ lại đầy đủ bằng tiếng Anh (chấp nhận viết tắt như don&apos;t ↔ do not).</p>
+
+              <form onSubmit={handleSubmitSentence} className="dictation-form">
+                <textarea
+                  className="dictation-textarea"
+                  rows={3}
+                  value={sentenceInput}
+                  onChange={(e) => setSentenceInput(e.target.value)}
+                  placeholder="Gõ lại câu tiếng Anh bạn vừa nghe..."
+                  disabled={Boolean(sentenceEval)}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  spellCheck="false"
+                />
+                <div className="dictation-action-row">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => handlePlayWithRate(currentSentence.spokenSentence)}
+                  >
+                    <Volume2 size={16} />
+                    <span>Nghe lại</span>
+                  </button>
+                  <button type="submit" className="btn btn-primary dictation-submit-btn">
+                    <span>{sentenceEval ? (sentenceIndex + 1 < sentenceItems.length ? 'Câu tiếp theo →' : 'Xem kết quả') : 'Kiểm tra câu'}</span>
+                    {!sentenceEval && <CornerDownLeft size={16} />}
+                  </button>
+                </div>
+              </form>
+
+              {sentenceEval && (
+                <div className={`dictation-result-panel ${sentenceEval.passed ? 'is-pass' : 'is-fail'}`}>
+                  <div className="dictation-result-header">
+                    <span className="dictation-result-title">
+                      {sentenceEval.passed ? 'Chép câu rất tốt!' : 'Chưa đạt 85% — Xem từng từ nhé'}
+                    </span>
+                    <span className={`dictation-score-badge ${sentenceEval.passed ? 'is-pass' : 'is-fail'}`}>
+                      {sentenceEval.accuracy}%
+                    </span>
+                  </div>
+
+                  <div className="dictation-tokens-row">
+                    {sentenceEval.tokens.map((tok, idx) => (
+                      <span
+                        key={`${tok.word}-${idx}`}
+                        className={`dictation-word-token is-${tok.status}`}
+                        title={
+                          tok.status === 'exact'
+                            ? 'Chính xác'
+                            : tok.status === 'typo'
+                              ? `Lỗi chính tả nhẹ (bạn gõ: ${tok.userWord})`
+                              : 'Thiếu hoặc sai từ'
+                        }
+                      >
+                        {tok.word}
+                        {tok.status === 'typo' && tok.userWord && (
+                          <span className="dictation-typo-sub"> ({tok.userWord})</span>
+                        )}
+                      </span>
+                    ))}
+                  </div>
+
+                  <div className="dictation-expected-block">
+                    <div className="dictation-expected-en">{currentSentence.sentence}</div>
+                    {currentSentence.exampleVi && (
+                      <div className="dictation-expected-vi">{currentSentence.exampleVi}</div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // MODE: NUMBERS LISTENING DRILL (Nghe số liệu)
+  // =========================================================================
+  if (drillMode === 'numbers') {
+    const currentNum = numbersRound[numbersIndex] || null;
+    const numCorrectCount = numbersScores.filter((s) => s.isCorrect).length;
+
+    return (
+      <div className="study-mode-container">
+        {modeTabs}
+
+        <div className="numbers-drill-cats" role="group" aria-label="Chủ đề nghe số liệu">
+          {NUMBERS_DRILL_CATEGORIES.map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              className={`numbers-drill-cat-chip ${numbersCategory === cat.id ? 'is-active' : ''}`}
+              onClick={() => handleSelectNumbersCategory(cat.id)}
+            >
+              {cat.labelVi}
+            </button>
+          ))}
+        </div>
+
+        {numbersFinished || !currentNum ? (
+          <div className="spelling-finish-card">
+            <div className="resume-icon-badge" style={{ background: 'rgba(35, 194, 137, 0.15)', color: '#23c289' }}>
+              <Trophy size={44} />
+            </div>
+            <h2 className="resume-title">Hoàn thành vòng nghe số liệu!</h2>
+            <p className="resume-desc">
+              Bạn đã hoàn thành 10 câu luyện nghe thực chiến IELTS/TOEIC.
+            </p>
+            <div className="srs-stats-pills-row" style={{ margin: '20px 0' }}>
+              <div className="srs-stat-pill">
+                <span className="pill-label">Trả lời đúng</span>
+                <span className="pill-val text-success">{numCorrectCount} / {numbersRound.length}</span>
+              </div>
+              <div className="srs-stat-pill">
+                <span className="pill-label">Độ chính xác</span>
+                <span className="pill-val text-primary">
+                  {Math.round((numCorrectCount / Math.max(1, numbersRound.length)) * 100)}%
+                </span>
+              </div>
+            </div>
+            <div className="resume-actions">
+              <button type="button" className="btn btn-secondary" onClick={onBackToLearn}>
+                <ArrowLeft size={16} />
+                <span>Về Flashcard</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => handleSelectNumbersCategory(numbersCategory)}
+              >
+                <RotateCw size={16} />
+                <span>Luyện bộ 10 câu mới</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="spelling-header-bar">
+              <div className="srs-card-counter" style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
+                Câu <strong>{numbersIndex + 1}</strong> / {numbersRound.length}
+              </div>
+              <span className="numbers-drill-cat-badge">{currentNum.categoryLabelVi}</span>
+            </div>
+
+            <div className="test-progress-bar-container spelling-progress-bar">
+              <div
+                className="test-progress-fill"
+                style={{
+                  width: `${Math.min(100, Math.round(((numbersIndex + 1) / numbersRound.length) * 100))}%`,
+                  background: 'var(--accent-blue)',
+                }}
+              />
+            </div>
+
+            <div className={`spelling-main-card ${numbersResult ? (numbersResult.isCorrect ? 'correct' : 'wrong') : 'answering'}`}>
+              <div className="dictation-audio-row">
+                <button
+                  type="button"
+                  className={`spelling-speaker-btn ${isPlayingAudio ? 'playing' : ''}`}
+                  onClick={() => handlePlayWithRate(currentNum.spokenText)}
+                  title="Nghe số liệu tiếng Anh"
+                >
+                  <Volume2 size={34} />
+                </button>
+                <button
+                  type="button"
+                  className="dictation-slow-btn"
+                  onClick={() => handlePlayWithRate(currentNum.spokenText, '-28%')}
+                  title="Nghe chậm số liệu"
+                >
+                  <Turtle size={17} />
+                  <span>Nghe chậm</span>
+                </button>
+              </div>
+              <p className="dictation-sub-hint">Nghe và ghi lại chính xác giá tiền, ngày tháng, số điện thoại, phần trăm hoặc giờ.</p>
+
+              <form onSubmit={handleSubmitNumber} className="dictation-form">
+                <div className="spelling-input-wrapper">
+                  <input
+                    type="text"
+                    className={`spelling-input ${numbersResult ? (numbersResult.isCorrect ? 'correct' : 'wrong') : 'answering'}`}
+                    placeholder="Ví dụ: $14.50, 0914 338 207, 23/11, 37.5%..."
+                    value={numbersInput}
+                    onChange={(e) => setNumbersInput(e.target.value)}
+                    disabled={Boolean(numbersResult)}
+                    autoComplete="off"
+                    autoCorrect="off"
+                    spellCheck="false"
+                  />
+                  <button type="submit" className="spelling-submit-btn" title="Kiểm tra">
+                    {numbersResult ? <ArrowRight size={18} /> : <CornerDownLeft size={18} />}
+                  </button>
+                </div>
+
+                <div className="numbers-drill-controls">
+                  <button
+                    type="button"
+                    className="btn-spelling-hint"
+                    onClick={() => setNumbersShowHint((v) => !v)}
+                  >
+                    <Lightbulb size={14} />
+                    <span>{numbersShowHint ? 'Ẩn gợi ý' : 'Gợi ý định dạng'}</span>
+                  </button>
+                  <button type="submit" className="btn btn-primary dictation-submit-btn">
+                    <span>{numbersResult ? (numbersIndex + 1 < numbersRound.length ? 'Câu tiếp theo →' : 'Xem kết quả') : 'Kiểm tra'}</span>
+                  </button>
+                </div>
+              </form>
+
+              {numbersShowHint && (
+                <div className="numbers-drill-hint-box">
+                  <HelpCircle size={15} />
+                  <span>{currentNum.hintVi}</span>
+                </div>
+              )}
+
+              {numbersResult && (
+                <div className={`dictation-result-panel ${numbersResult.isCorrect ? 'is-pass' : 'is-fail'}`}>
+                  <div className="dictation-result-header">
+                    <span className="dictation-result-title">
+                      {numbersResult.isCorrect ? 'Chính xác!' : 'Chưa khớp — Xem đáp án chuẩn nhé'}
+                    </span>
+                    <span className={`dictation-score-badge ${numbersResult.isCorrect ? 'is-pass' : 'is-fail'}`}>
+                      {numbersResult.isCorrect ? 'Đúng' : 'Sai'}
+                    </span>
+                  </div>
+                  <div className="numbers-drill-answer-row">
+                    <div>
+                      <span className="numbers-drill-answer-label">Đáp án chuẩn</span>
+                      <div className="numbers-drill-answer-value">{currentNum.canonicalDisplay}</div>
+                    </div>
+                    <div>
+                      <span className="numbers-drill-answer-label">Nội dung đã đọc</span>
+                      <div className="numbers-drill-spoken-text">&ldquo;{currentNum.spokenText}&rdquo;</div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    );
+  }
+
   if (!effectiveCards || effectiveCards.length === 0) {
     return (
       <div className="study-mode-container">
+        {modeTabs}
         <div className="srs-complete-card">
           <AlertCircle size={48} color="#fa8c16" style={{ margin: '0 auto 16px' }} />
           <h2 className="resume-title">Chưa có từ vựng nào trong danh sách này</h2>
@@ -576,6 +1131,7 @@ export default function SpellingMode({
 
   return (
     <div className="study-mode-container">
+      {modeTabs}
       {/* Top Header Bar */}
       <div className="spelling-header-bar">
         <div className="srs-card-counter" style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
