@@ -593,7 +593,7 @@ export default function LibraryHome({
                   }}
                   style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 'var(--radius-sm)', border: 'none', background: 'transparent', textAlign: 'left', cursor: 'pointer', width: '100%' }}
                 >
-                  <FolderPlus size={18} color="#f59e0b" style={{ flexShrink: 0 }} />
+                  <FolderPlus size={18} color="var(--accent-star)" style={{ flexShrink: 0 }} />
                   <div>
                     <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>Nhập từ Quizlet / Sheet</div>
                     <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Dán link Quizlet hoặc file Excel / CSV</div>
@@ -906,28 +906,18 @@ export default function LibraryHome({
                           <div className="lib-set-meta" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                             <span>{s.cards?.length || 0} thẻ</span>
                             {st?.reviewDueCount > 0 && (
-                              <span style={{ color: '#ff725b', fontWeight: 600, fontSize: 11 }}>
+                              <span className="lib-meta-due">
                                 • {st.reviewDueCount} từ cần ôn
                               </span>
                             )}
                             {st?.newDueCount > 0 && (
-                              <span style={{ color: '#939bb4', fontSize: 11 }}>
+                              <span className="lib-meta-new">
                                 • {st.newDueCount} từ mới
                               </span>
                             )}
                             {missingCount > 0 && (
-                              <span
-                                className="badge-missing-examples"
-                                style={{
-                                  color: '#f59e0b',
-                                  fontSize: 11,
-                                  fontWeight: 600,
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: 3,
-                                }}
-                              >
-                                • ⚠️ Thiếu {missingCount} ví dụ
+                              <span className="badge-missing-examples">
+                                • Thiếu {missingCount} ví dụ
                               </span>
                             )}
                           </div>
@@ -937,7 +927,7 @@ export default function LibraryHome({
                         {missingCount > 0 && (
                           <button
                             type="button"
-                            className="btn btn-ghost btn-sm btn-batch-fill-examples"
+                            className="btn btn-ghost btn-sm btn-batch-fill-examples lib-batch-fill-btn"
                             title={`Bổ sung ${missingCount} câu ví dụ còn thiếu bằng AI`}
                             onClick={() => setBatchFillTargetSet(s)}
                           >

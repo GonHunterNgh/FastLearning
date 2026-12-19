@@ -23,6 +23,12 @@ const CatalogPreviewModal = React.lazy(() => import('./CatalogPreviewModal'));
 const AttributionPanel = React.lazy(() => import('./AttributionPanel'));
 const DictionaryView = React.lazy(() => import('../DictionaryView'));
 
+const CATALOG_PAGE_SIZE = 24;
+
+function formatCatalogText(text) {
+  return String(text || '').replace(/\s*—\s*/g, ' · ');
+}
+
 function WorkspaceFallback({ label = 'Đang tải...' }) {
   return (
     <div className="lazy-stage-fallback" role="status" aria-live="polite" aria-label={label}>
@@ -73,6 +79,7 @@ export default function CatalogWorkspace({
   const [selectedUnit, setSelectedUnit] = useState('all');
   const [selectedIeltsTopic, setSelectedIeltsTopic] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [visibleCount, setVisibleCount] = useState(CATALOG_PAGE_SIZE);
   const [lemmaHits, setLemmaHits] = useState([]);
   const searchSeqRef = useRef(0);
 
@@ -244,6 +251,13 @@ export default function CatalogWorkspace({
       return true;
     });
   }, [allCatalogSets, selectedTrack, selectedUnit, selectedIeltsTopic, searchQuery]);
+
+  useEffect(() => {
+    setVisibleCount(CATALOG_PAGE_SIZE);
+  }, [selectedTrack, selectedUnit, selectedIeltsTopic, searchQuery]);
+
+  const displayedSets = useMemo(() => filteredSets.slice(0, visibleCount), [filteredSets, visibleCount]);
+  const remainingSets = Math.max(0, filteredSets.length - displayedSets.length);
 
   const handleOpenPreview = async (setSummary) => {
     setIsPreviewLoading(true);
@@ -456,7 +470,7 @@ export default function CatalogWorkspace({
                         <span className={s.cefrBand ? `catalog-cefr-pill cefr-${s.cefrBand.charAt(0).toLowerCase()}` : 'catalog-track-badge'}>{s.cefrBand || s.track}</span>
                         <span className="catalog-count-meta">{s.lemmaCount} thẻ</span>
                       </div>
-                      <h3 className="catalog-card-title">{s.title}</h3>
+                      <h3 className="catalog-card-title">{formatCatalogText(s.title)}</h3>
                       <div className="catalog-progress-bar">
                         <div className="catalog-progress-fill" style={{ width: `${pct}%` }} />
                       </div>
@@ -496,6 +510,31 @@ export default function CatalogWorkspace({
         </div>
       ) : (
         <div className="catalog-browse-body">
+          {/* Primary Hero & Unified Search */}
+          <div className="catalog-hero-bar">
+            <div className="catalog-hero-copy">
+              <h1 className="catalog-hero-title">Kho từ vựng có sẵn</h1>
+              <p className="catalog-hero-sub">
+                TOEIC, IELTS và từ thiết yếu · CEFR A1-C1
+              </p>
+            </div>
+            <div className="catalog-search-box">
+              <Search size={16} className="catalog-search-icon" />
+              <input
+                type="text"
+                className="catalog-search-input"
+                placeholder="Tìm bộ từ, chủ đề hoặc từ vựng..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+              {searchQuery && (
+                <button type="button" className="btn btn-icon btn-ghost" onClick={() => setSearchQuery('')} aria-label="Xóa tìm kiếm">
+                  <X size={15} />
+                </button>
+              )}
+            </div>
+          </div>
+
           {/* Unified Continue Studying Strip */}
           {enrolledSets.length > 0 && !searchQuery && (
             <section className="catalog-continue-section" aria-label="Học tiếp">
@@ -512,7 +551,7 @@ export default function CatalogWorkspace({
                   const pct = s.lemmaCount > 0 ? Math.round((s.learnedCount / s.lemmaCount) * 100) : 0;
                   return (
                     <div key={s.id} className="catalog-continue-card">
-                      <div className="catalog-card-title">{s.title}</div>
+                      <div className="catalog-card-title">{formatCatalogText(s.title)}</div>
                       <div className="catalog-progress-bar">
                         <div className="catalog-progress-fill" style={{ width: `${pct}%` }} />
                       </div>
@@ -529,7 +568,7 @@ export default function CatalogWorkspace({
             </section>
           )}
 
-          {/* Warm Paper Curated Overview ("Bộ từ vựng đề xuất.") when browsing All without search */}
+          {/* Streamlined Warm Paper Curated Overview when browsing All without search */}
           {selectedTrack === 'all' && !searchQuery.trim() && (
             <WarmPaperCatalogOverview
               sets={sets}
@@ -551,31 +590,6 @@ export default function CatalogWorkspace({
               onOpenTopicView={handleOpenTopicView}
             />
           )}
-
-          {/* Hero & Search */}
-          <div className="catalog-hero-bar">
-            <div className="catalog-hero-copy">
-              <h1 className="catalog-hero-title">Kho Từ Vựng Có Sẵn</h1>
-              <p className="catalog-hero-sub">
-                TOEIC, IELTS và từ thiết yếu · CEFR A1–C1
-              </p>
-            </div>
-            <div className="catalog-search-box">
-              <Search size={16} className="catalog-search-icon" />
-              <input
-                type="text"
-                className="catalog-search-input"
-                placeholder="Tìm bộ từ, chủ đề hoặc từ vựng..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
-              {searchQuery && (
-                <button type="button" className="btn btn-icon btn-ghost" onClick={() => setSearchQuery('')} aria-label="Xóa tìm kiếm">
-                  <X size={15} />
-                </button>
-              )}
-            </div>
-          </div>
 
           {/* Track Filter Pills */}
           <div className="catalog-track-pills" role="group" aria-label="Lọc theo lộ trình">
@@ -662,10 +676,10 @@ export default function CatalogWorkspace({
             </div>
           )}
 
-          {/* Lemma Search Hits — actionable links to containing set previews */}
+          {/* Lemma Search Hits: flat rows linking to containing set previews */}
           {lemmaHits.length > 0 && (
             <div className="catalog-lemma-hits">
-              <div className="catalog-lemma-hits-label">Từ vựng khớp trong kho ({lemmaHits.length}) — bấm để xem bộ từ chứa từ này:</div>
+              <div className="catalog-lemma-hits-label">Từ vựng khớp trong kho ({lemmaHits.length}) · bấm để xem bộ từ chứa từ này:</div>
               <div className="catalog-lemma-chips">
                 {lemmaHits.slice(0, 12).map((lm) => {
                   const hitSets = Array.isArray(lm.sets) ? lm.sets : [];
@@ -678,7 +692,7 @@ export default function CatalogWorkspace({
                         disabled={!primarySet}
                         onClick={() => primarySet && handleOpenPreview(primarySet)}
                       >
-                        <strong>{lm.word}</strong> ({lm.pos}) — {lm.meaningVi}
+                        <strong>{lm.word}</strong> ({lm.pos}) · {formatCatalogText(lm.meaningVi)}
                       </button>
                       {hitSets.length > 0 && (
                         <div className="catalog-lemma-set-links">
@@ -689,7 +703,7 @@ export default function CatalogWorkspace({
                               className="catalog-lemma-set-tag"
                               onClick={() => handleOpenPreview(s)}
                             >
-                              {s.title} →
+                              {formatCatalogText(s.title)} →
                             </button>
                           ))}
                         </div>
@@ -700,6 +714,15 @@ export default function CatalogWorkspace({
               </div>
             </div>
           )}
+
+          <div className="catalog-strip-head">
+            <h2 className="catalog-section-title">Danh sách học phần</h2>
+            <span className="catalog-count-meta">
+              {selectedTrack === 'essential_1000' && essentialMode === 'topics'
+                ? `${essentialTopics.length} chủ đề`
+                : `${filteredSets.length} học phần`}
+            </span>
+          </div>
 
           {/* 1000 Essential Topic Grid View OR Standard Set Cards Grid */}
           {selectedTrack === 'essential_1000' && essentialMode === 'topics' ? (
@@ -712,8 +735,8 @@ export default function CatalogWorkspace({
                       {tp.lemmaCount > 0 ? `${tp.lemmaCount} từ` : '1000 Thiết yếu'}
                     </span>
                   </div>
-                  <h3 className="catalog-card-title">{tp.label}</h3>
-                  <p className="catalog-card-desc">{tp.en}</p>
+                  <h3 className="catalog-card-title">{formatCatalogText(tp.label)}</h3>
+                  <p className="catalog-card-desc">{formatCatalogText(tp.en)}</p>
                   <div className="catalog-card-actions">
                     <button type="button" className="btn btn-primary btn-sm" onClick={() => handleOpenTopicView(tp)} aria-label={`Xem và học chủ đề ${tp.label}`}>
                       Xem chủ đề
@@ -729,55 +752,68 @@ export default function CatalogWorkspace({
               {allCatalogSets.length === 0
                 ? 'Kho từ vựng đang được nạp dữ liệu. Bạn vẫn có thể chuyển sang "Bộ từ của tôi" để tạo hoặc nhập từ Quizlet bình thường.'
                 : lemmaHits.length > 0
-                  ? 'Không có tiêu đề bộ từ trùng khớp trực tiếp — hãy bấm vào từ vựng khớp ở trên để mở xem trước bộ từ tương ứng.'
+                  ? 'Không có tiêu đề bộ từ trùng khớp trực tiếp: hãy bấm vào từ vựng khớp ở trên để mở xem trước bộ từ tương ứng.'
                   : 'Không tìm thấy bộ từ nào khớp bộ lọc hiện tại.'}
             </div>
           ) : (
-            <div className="catalog-grid">
-              {filteredSets.map((s) => {
-                const pct = s.lemmaCount > 0 ? Math.round((s.learnedCount / s.lemmaCount) * 100) : 0;
-                return (
-                  <article key={s.id} className={`catalog-set-card ${s.isEnrolled ? 'enrolled' : ''}`}>
-                    <div className="catalog-card-top">
-                      <span className={s.cefrBand ? `catalog-cefr-pill cefr-${s.cefrBand.charAt(0).toLowerCase()}` : 'catalog-track-badge'}>{s.cefrBand || s.track}</span>
-                      <span className="catalog-count-meta">{s.lemmaCount} thẻ</span>
-                    </div>
-                    <h3 className="catalog-card-title">{s.title}</h3>
-                    {s.unitGroup && <div className="catalog-card-unit">{s.unitGroup}</div>}
-                    {s.isEnrolled ? (
-                      <>
-                        <div className="catalog-progress-bar">
-                          <div className="catalog-progress-fill" style={{ width: `${pct}%` }} />
-                        </div>
-                        <div className="catalog-progress-text">
-                          Đã học {s.learnedCount}/{s.lemmaCount} từ{s.reviewDueCount > 0 ? ` • ${s.reviewDueCount} cần ôn` : ''}
-                        </div>
-                      </>
-                    ) : (
-                      s.description && <p className="catalog-card-desc">{s.description}</p>
-                    )}
-                    <div className="catalog-card-actions">
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => handleOpenPreview(s)}
-                        onTouchStart={(e) => e.stopPropagation()}
-                      >
-                        {isGuest ? 'Xem thử 5 thẻ' : 'Xem trước'}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        onClick={() => handleStartStudy(s)}
-                        onTouchStart={(e) => e.stopPropagation()}
-                      >
-                        {s.isEnrolled ? 'Học tiếp' : 'Học ngay'}
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
+            <>
+              <div className="catalog-grid">
+                {displayedSets.map((s) => {
+                  const pct = s.lemmaCount > 0 ? Math.round((s.learnedCount / s.lemmaCount) * 100) : 0;
+                  return (
+                    <article key={s.id} className={`catalog-set-card ${s.isEnrolled ? 'enrolled' : ''}`}>
+                      <div className="catalog-card-top">
+                        <span className={s.cefrBand ? `catalog-cefr-pill cefr-${s.cefrBand.charAt(0).toLowerCase()}` : 'catalog-track-badge'}>{s.cefrBand || s.track}</span>
+                        <span className="catalog-count-meta">{s.lemmaCount} thẻ</span>
+                      </div>
+                      <h3 className="catalog-card-title">{formatCatalogText(s.title)}</h3>
+                      {s.unitGroup && <div className="catalog-card-unit">{formatCatalogText(s.unitGroup)}</div>}
+                      {s.isEnrolled ? (
+                        <>
+                          <div className="catalog-progress-bar">
+                            <div className="catalog-progress-fill" style={{ width: `${pct}%` }} />
+                          </div>
+                          <div className="catalog-progress-text">
+                            Đã học {s.learnedCount}/{s.lemmaCount} từ{s.reviewDueCount > 0 ? ` • ${s.reviewDueCount} cần ôn` : ''}
+                          </div>
+                        </>
+                      ) : (
+                        s.description && <p className="catalog-card-desc">{formatCatalogText(s.description)}</p>
+                      )}
+                      <div className="catalog-card-actions">
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => handleOpenPreview(s)}
+                          onTouchStart={(e) => e.stopPropagation()}
+                        >
+                          {isGuest ? 'Xem thử 5 thẻ' : 'Xem trước'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => handleStartStudy(s)}
+                          onTouchStart={(e) => e.stopPropagation()}
+                        >
+                          {s.isEnrolled ? 'Học tiếp' : 'Học ngay'}
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+              {remainingSets > 0 && (
+                <div className="catalog-load-more-wrap">
+                  <button
+                    type="button"
+                    className="btn btn-secondary catalog-load-more-btn"
+                    onClick={() => setVisibleCount((c) => c + CATALOG_PAGE_SIZE)}
+                  >
+                    Xem thêm học phần ({remainingSets} bộ còn lại)
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
       )}

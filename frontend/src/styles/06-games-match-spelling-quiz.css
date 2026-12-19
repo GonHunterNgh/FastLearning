@@ -831,30 +831,21 @@
 
 .header-notif-badge {
   position: absolute;
-  top: -2px;
-  right: -2px;
-  background: #ff4757;
+  top: -3px;
+  right: -3px;
+  background: #b91c1c;
   color: #ffffff;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 800;
-  border-radius: 10px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
+  border-radius: 999px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 0 8px rgba(255, 71, 87, 0.6);
-  animation: pulseBadge 2s infinite;
-}
-
-@keyframes pulseBadge {
-  0%, 100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.15);
-  }
+  box-shadow: 0 2px 4px rgba(15, 23, 42, 0.22);
+  animation: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
