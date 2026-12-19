@@ -370,7 +370,7 @@ function DictionaryCard({
         )}
         {isHeteronym(primary.word) && (
           <p className="dict-hint-line">
-            Từ đồng tự dị âm — mỗi từ loại bên dưới có phiên âm và giọng đọc riêng.
+            Từ đồng tự dị âm: mỗi từ loại bên dưới có phiên âm và giọng đọc riêng.
           </p>
         )}
 
@@ -489,7 +489,7 @@ function DictionaryCard({
 
               {entry.collocations?.length > 0 && (
                 <div className="dict-meta-group">
-                  <h4>Cụm từ kết hợp</h4>
+                  <h3 className="dict-meta-heading">Cụm từ kết hợp</h3>
                   <div className="dict-chip-list">
                     {entry.collocations.map((c) => (
                       <span key={c} className="dict-chip">{c}</span>
@@ -503,7 +503,7 @@ function DictionaryCard({
                 if (!family.total) return null;
                 return (
                   <div className="dict-meta-group">
-                    <h4>Họ từ (Word Family)</h4>
+                    <h3 className="dict-meta-heading">Họ từ (Word Family)</h3>
                     <div className="dict-family-groups">
                       {WORD_FAMILY_GROUPS.map(({ key, badge: posBadge }) => {
                         const words = family[key];
@@ -533,7 +533,7 @@ function DictionaryCard({
 
               {(entry.synonyms?.length > 0 || entry.antonyms?.length > 0) && (
                 <div className="dict-meta-group">
-                  <h4>Đồng nghĩa &amp; Trái nghĩa</h4>
+                  <h3 className="dict-meta-heading">Đồng nghĩa &amp; Trái nghĩa</h3>
                   <div className="dict-chip-list">
                     {(entry.synonyms || []).map((s) => (
                       <button
@@ -561,7 +561,7 @@ function DictionaryCard({
 
               {entry.confusables?.length > 0 && (
                 <div className="dict-meta-group">
-                  <h4>Từ dễ nhầm lẫn</h4>
+                  <h3 className="dict-meta-heading">Từ dễ nhầm lẫn</h3>
                   <ul className="dict-confusable-list">
                     {entry.confusables.map((cf, i) => (
                       <li key={`${cf.word}-${i}`}>
@@ -572,7 +572,7 @@ function DictionaryCard({
                         >
                           {cf.word}
                         </button>
-                        <span> — {cf.note_vi}</span>
+                        <span>: {cf.note_vi}</span>
                       </li>
                     ))}
                   </ul>

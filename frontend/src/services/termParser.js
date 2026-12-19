@@ -366,11 +366,12 @@ export function sanitizeDisplayIpa(rawIpa, word) {
   const withoutHoac = trimmed.replace(/\bhoặc\b/gi, '');
   if (VIETNAMESE_CHAR_RE.test(withoutHoac)) return '';
 
-  const inner = trimmed.replace(/^[\[/]+|[\]/]+$/g, '').trim();
-  if (!inner) return '';
+  const rawInner = trimmed.replace(/^[\[/]+|[\]/]+$/g, '').trim();
+  if (!rawInner) return '';
+  const inner = (rawInner === 'ˈðə' || rawInner === 'ðˈə') ? 'ðə' : rawInner;
 
   if (!word || typeof word !== 'string') {
-    return trimmed.startsWith('/') ? trimmed : `/${inner}/`;
+    return `/${inner}/`;
   }
 
   const cleanWord = word
@@ -380,7 +381,7 @@ export function sanitizeDisplayIpa(rawIpa, word) {
     .replace(/\/[^\/\n]+\//g, '')
     .trim();
   if (!cleanWord) {
-    return trimmed.startsWith('/') ? trimmed : `/${inner}/`;
+    return `/${inner}/`;
   }
 
   // Reject fake OOV IPA where raw English word (length >= 4, no IPA symbols) was wrapped as /word/
@@ -394,12 +395,13 @@ export function sanitizeDisplayIpa(rawIpa, word) {
 
   // Preserve multi-variant pronunciation strings e.g. "/ə/ hoặc /eɪ/"
   if (/\b(?:hoặc|or)\b|(?:\/\s*,\s*\/)/i.test(inner)) {
-    return trimmed;
+    if (trimmed.startsWith('/') && trimmed.endsWith('/')) return trimmed;
+    return `/${inner}/`;
   }
 
   const wordTokens = cleanWord.split(/\s+/).filter(Boolean);
   if (wordTokens.length === 0) {
-    return trimmed.startsWith('/') ? trimmed : `/${inner}/`;
+    return `/${inner}/`;
   }
 
   const ipaWords = inner

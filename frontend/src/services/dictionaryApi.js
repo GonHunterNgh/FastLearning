@@ -59,32 +59,22 @@ export async function fetchRandomDictionaryWords(cefr = '', limit = 1) {
   return Array.isArray(data?.items) ? data.items : [];
 }
 
-function speakBrowserFallback(text, accent = 'uk') {
-  if (typeof window === 'undefined' || !window.speechSynthesis) return;
-  try {
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = accent === 'us' ? 'en-US' : 'en-GB';
-    u.rate = 0.92;
-    window.speechSynthesis.speak(u);
-  } catch (_) {}
-}
-
 export async function playDictionaryAudio(text, { accent = 'uk', lemmaId = null } = {}) {
   const clean = String(text || '').trim();
   if (!clean) return;
   const mySeq = ++playSeq;
 
   const voice = accent === 'us' ? 'en-US-JennyNeural' : 'en-GB-SoniaNeural';
-  const kokoroVoice = accent === 'us' ? 'af_bella' : 'bf_emma';
   try {
     await audioEngine.play(clean, {
+      forceAzure: true,
       voice,
-      kokoroVoice,
       rate: '0%',
       lemmaId,
     });
   } catch (_) {
-    if (mySeq === playSeq) speakBrowserFallback(clean, accent);
+    if (mySeq === playSeq) {
+      await audioEngine.play(clean, { voice, rate: '0%', lemmaId }).catch(() => {});
+    }
   }
 }

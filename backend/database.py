@@ -387,6 +387,16 @@ def apply_schema_migrations(target_engine=None) -> None:
         except Exception as ex:
             logger.error("Lỗi cấu hình word_bank index: %s", ex)
             raise
+        try:
+            with eng.begin() as conn:
+                conn.execute(
+                    text(
+                        "UPDATE word_bank SET ipa = '/ðə/', ipa_us = '/ðə/' "
+                        "WHERE lemma_id = 'the__n' AND (ipa = '/ðə' OR ipa_us = '/ˈðə/')"
+                    )
+                )
+        except Exception as ex:
+            logger.warning("Bỏ qua sửa IPA cho the__n: %s", ex)
 
     if "user_activity_logs" in tables:
         try:

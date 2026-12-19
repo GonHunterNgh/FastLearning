@@ -179,7 +179,7 @@ export default function WarmPaperCatalogOverview({
   return (
     <section className="qf-catalog-shell" aria-label="Bộ từ vựng đề xuất">
       <div className="qf-catalog-header">
-        <h2 className="qf-catalog-title">Bộ từ vựng đề xuất.</h2>
+        <h2 className="qf-catalog-title">Bộ từ vựng đề xuất</h2>
         <span className="qf-catalog-count">{totalCollections} bộ</span>
       </div>
 

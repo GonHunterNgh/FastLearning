@@ -9,14 +9,13 @@
   gap: 20px;
   min-width: 0;
   width: 100%;
-  max-width: 1040px;
+  max-width: var(--workspace-max-width, 1120px);
   margin: 0 auto;
 }
 
-/* Centered Search Pill (Ảnh 1) */
 .quizlet-top-search-wrap {
   display: flex;
-  justify-content: center;
+  justify-content: flex-start;
   width: 100%;
   margin-bottom: 4px;
 }
@@ -24,14 +23,14 @@
 .quizlet-top-search-box {
   position: relative;
   width: 100%;
-  max-width: 620px;
+  max-width: 560px;
   display: flex;
   align-items: center;
 }
 
 .quizlet-top-search-icon {
   position: absolute;
-  left: 16px;
+  left: 14px;
   color: var(--text-secondary);
   pointer-events: none;
 }
@@ -39,10 +38,10 @@
 .quizlet-top-search-input {
   width: 100%;
   height: 44px;
-  padding: 0 38px 0 44px;
-  border-radius: 999px;
+  padding: 0 38px 0 42px;
+  border-radius: 12px;
   border: 1px solid var(--border-color);
-  background: var(--bg-secondary);
+  background: var(--bg-input);
   color: var(--text-primary);
   font-size: 14px;
   font-weight: 500;
@@ -50,9 +49,14 @@
   transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
 }
 
+.quizlet-top-search-input::placeholder {
+  color: var(--text-placeholder);
+  opacity: 1;
+}
+
 [data-theme="light"] .quizlet-top-search-input {
-  background: #f6f7fb;
-  border-color: #e2e8f0;
+  background: var(--bg-input);
+  border-color: var(--border-color);
 }
 
 .quizlet-top-search-input:focus {
@@ -84,6 +88,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  text-wrap: balance;
 }
 
 .quizlet-recent-sub-folder {
@@ -109,7 +114,8 @@
   overflow-x: auto;
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
-  padding: 4px 2px 10px 2px;
+  padding: 4px 12px 12px;
+  scroll-padding-inline: 12px;
 }
 
 .quizlet-carousel-track::-webkit-scrollbar {
@@ -124,7 +130,7 @@
   justify-content: space-between;
   gap: 16px;
   padding: 24px 24px 22px 26px;
-  border-radius: var(--radius-lg);
+  border-radius: 14px;
   background: var(--bg-card);
   border: 1px solid var(--border-color);
   box-shadow: 0 4px 20px rgba(15, 23, 42, 0.05);
@@ -318,7 +324,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 12px 14px !important;
-  border-radius: var(--radius-md) !important;
+  border-radius: 14px !important;
   background: var(--bg-card);
   border: 1px solid var(--border-color);
   transition: background 150ms ease, border-color 150ms ease, transform 150ms ease;
@@ -326,8 +332,8 @@
 }
 
 [data-theme="light"] .quizlet-recent-item {
-  background: #ffffff;
-  border-color: #edf0f7;
+  background: var(--bg-card);
+  border-color: var(--border-color);
 }
 
 .quizlet-recent-item:hover {
@@ -357,6 +363,17 @@
   max-width: 100%;
 }
 
+.lib-meta-due { color: #fca5a5; font-size: 11px; font-weight: 600; }
+.lib-meta-new { color: #cbd5e1; font-size: 11px; }
+.badge-missing-examples { color: #fcd34d; background: rgba(217, 119, 6, 0.2); border-radius: 999px; padding: 1px 7px; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; gap: 3px; }
+.lib-batch-fill-btn span, .lib-batch-fill-btn svg { color: #fcd34d; }
+[data-theme="light"] .lib-meta-due { color: #b91c1c; }
+[data-theme="light"] .lib-meta-new { color: #475569; }
+[data-theme="light"] .badge-missing-examples { color: #92400e; background: #fef3c7; }
+[data-theme="light"] .lib-batch-fill-btn span, [data-theme="light"] .lib-batch-fill-btn svg { color: #92400e; }
+[data-theme="light"] .quizlet-sidebar-item.folder-active, [data-theme="light"] .quizlet-sidebar-item.folder-active .quizlet-sidebar-folder-name { color: #7f1d1d; background: #f8e8e8; }
+[data-theme="light"] .quizlet-sidebar-item-row.folder-active { background: #f8e8e8; }
+
 .quizlet-recent-icon-box {
   width: 44px;
   height: 44px;
@@ -380,7 +397,7 @@
   font-size: 16px;
   font-weight: 500;
   color: var(--text-secondary);
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--font-family);
   letter-spacing: 0.2px;
 }
 
@@ -599,12 +616,11 @@
 /* ============================================================
    Built-In Vocabulary Library Catalog Workspace (Zero !important)
    ============================================================ */
-.catalog-workspace {
-  width: 100%;
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 12px 16px 36px;
-}
+.catalog-workspace { width: 100%; max-width: var(--workspace-max-width, 1120px); margin: 0 auto; padding: 12px 16px 36px; }
+.catalog-workspace .qf-catalog-shell { max-width: var(--workspace-max-width, 1120px); padding: 4px 0 24px; gap: 14px; }
+.catalog-workspace .qf-hero-deck, .catalog-workspace .qf-featured-card, .catalog-workspace .qf-topic-card { border-radius: 14px; border: 1px solid var(--border-color); box-shadow: none; }
+.catalog-workspace .qf-featured-title, .catalog-workspace .qf-topic-title { text-wrap: balance; }
+.catalog-workspace .qf-featured-desc { text-wrap: pretty; }
 
 .catalog-top-switcher {
   display: flex;
@@ -780,13 +796,19 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  background: var(--bg-card);
+  background: var(--bg-input);
   border: 1px solid var(--border-color);
-  border-radius: 999px;
-  padding: 2px 12px;
-  min-height: 44px;
+  border-radius: 12px;
+  padding: 0 12px;
+  height: 44px;
   min-width: 260px;
   flex: 0 1 360px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.catalog-search-box:focus-within {
+  border-color: var(--accent-blue);
+  box-shadow: 0 0 0 3px var(--accent-blue-light);
 }
 
 .catalog-search-icon {
@@ -797,12 +819,18 @@
 .catalog-search-input {
   flex: 1;
   min-height: 42px;
+  height: 42px;
   border: none;
   background: transparent;
   color: var(--text-primary);
   font-size: 14px;
   outline: none;
   min-width: 0;
+}
+
+.catalog-search-input::placeholder {
+  color: var(--text-placeholder);
+  opacity: 1;
 }
 
 .catalog-track-pills,
@@ -867,7 +895,7 @@
 .catalog-continue-card {
   background: var(--bg-card);
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
+  border-radius: 14px;
   padding: 12px;
   display: flex;
   flex-direction: column;
@@ -928,7 +956,7 @@
   min-width: 0;
   background: var(--bg-card);
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
+  border-radius: 14px;
   padding: 16px;
   display: flex;
   flex-direction: column;
@@ -988,6 +1016,7 @@
   line-height: var(--leading-vi);
   color: var(--text-primary);
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 .catalog-card-unit,
@@ -998,6 +1027,10 @@
   line-height: var(--leading-vi);
   padding: 4px 0;
   margin: 0;
+}
+
+.catalog-card-desc {
+  text-wrap: pretty;
 }
 
 .catalog-progress-bar {
@@ -1050,36 +1083,39 @@
 }
 
 .catalog-lemma-hits {
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-  padding: 12px 14px;
-  margin-bottom: 14px;
+  border-top: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--border-color);
+  padding: 12px 0;
+  margin-bottom: 16px;
 }
 
 .catalog-lemma-hits-label {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 700;
   color: var(--text-secondary);
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 .catalog-lemma-chips {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  flex-direction: column;
 }
 
 .catalog-lemma-chip {
   display: flex;
-  flex-direction: column;
-  gap: 5px;
-  font-size: 12px;
-  background: var(--bg-secondary);
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
   color: var(--text-primary);
-  padding: 8px 12px;
-  border-radius: 12px;
-  border: 1px solid var(--border-color);
+  padding: 9px 0;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.catalog-lemma-chip:last-child {
+  border-bottom: none;
+  padding-bottom: 2px;
 }
 
 .catalog-lemma-chip-btn {
@@ -1089,24 +1125,35 @@
   color: inherit;
   text-align: left;
   cursor: pointer;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .catalog-lemma-set-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 
 .catalog-lemma-set-tag {
   border: 1px solid var(--border-color);
-  background: var(--bg-card);
+  background: transparent;
   color: var(--accent-interactive-text);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
-  padding: 2px 8px;
+  padding: 3px 10px;
   border-radius: 999px;
   cursor: pointer;
+}
+
+.catalog-load-more-wrap {
+  display: flex;
+  justify-content: center;
+  margin-top: 18px;
+}
+
+.catalog-load-more-btn {
+  min-width: 220px;
+  border-radius: 12px;
 }
 
 .catalog-workspace .qf-hero-open-link {
@@ -1130,30 +1177,13 @@
   margin: 14px 0 18px 0;
 }
 
-/* CEFR semantic pills use theme-specific soft surfaces and readable text. */
-.cefr-a,
-.catalog-cefr-pill.cefr-a {
-  color: var(--accent-green);
-  background: var(--green-soft);
-  border: 1px solid transparent;
-  border-radius: 999px;
-}
-
-.cefr-b,
-.catalog-cefr-pill.cefr-b {
-  color: var(--accent-star);
-  background: var(--amber-soft);
-  border: 1px solid transparent;
-  border-radius: 999px;
-}
-
-.cefr-c,
-.catalog-cefr-pill.cefr-c {
-  color: var(--accent-red);
-  background: var(--red-soft);
-  border: 1px solid transparent;
-  border-radius: 999px;
-}
+/* CEFR semantic pills use high-contrast theme-specific soft surfaces. */
+.cefr-a, .catalog-cefr-pill.cefr-a { color: #86efac; background: var(--green-soft); border: 1px solid transparent; border-radius: 999px; }
+.cefr-b, .catalog-cefr-pill.cefr-b { color: #fde68a; background: var(--amber-soft); border: 1px solid transparent; border-radius: 999px; }
+.cefr-c, .catalog-cefr-pill.cefr-c { color: #fda4af; background: var(--red-soft); border: 1px solid transparent; border-radius: 999px; }
+[data-theme="light"] .cefr-a, [data-theme="light"] .catalog-cefr-pill.cefr-a { color: #14532d; background: #dcfce7; }
+[data-theme="light"] .cefr-b, [data-theme="light"] .catalog-cefr-pill.cefr-b { color: #78350f; background: #fef3c7; }
+[data-theme="light"] .cefr-c, [data-theme="light"] .catalog-cefr-pill.cefr-c { color: #881337; background: #ffe4e6; }
 
 /* Keep light-mode catalog accents on the established red accent palette. */
 [data-theme="light"] .catalog-set-card.enrolled {
@@ -1215,7 +1245,8 @@
 
   .quizlet-carousel-track {
     gap: 10px;
-    padding: 2px 0 4px;
+    padding: 4px 12px 8px;
+    scroll-padding-inline: 12px;
   }
 
   .quizlet-jump-card {
@@ -1319,7 +1350,7 @@
   }
 
   .catalog-tab-label-short { display: inline; }
-  .catalog-tab-count { font-size: 10px; padding: 1px 5px; }
+  .catalog-tab-count { font-size: 11px; padding: 1px 5px; }
 
   .catalog-continue-row {
     display: flex;

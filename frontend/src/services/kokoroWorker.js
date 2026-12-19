@@ -150,6 +150,29 @@ async function precacheWorkerVoices() {
   } catch (_) {}
 }
 
+function normalizeKokoroPcm(samples, sampleRate = 24000) {
+  if (!samples || !samples.length) return samples;
+  const fadeSamples = Math.min(Math.round(sampleRate * 0.005), Math.floor(samples.length / 8));
+  for (let i = 0; i < fadeSamples; i += 1) {
+    const gain = 0.5 * (1 - Math.cos((Math.PI * i) / fadeSamples));
+    samples[i] *= gain;
+    samples[samples.length - 1 - i] *= gain;
+  }
+  let maxAbs = 0;
+  for (let i = 0; i < samples.length; i += 1) {
+    const v = Math.abs(samples[i]);
+    if (v > maxAbs) maxAbs = v;
+  }
+  const scale = maxAbs > 0.9 ? 0.9 / maxAbs : 1;
+  for (let i = 0; i < samples.length; i += 1) {
+    let s = samples[i] * scale;
+    if (s > 0.95) s = 0.95;
+    else if (s < -0.95) s = -0.95;
+    samples[i] = s === 0 ? 0 : s;
+  }
+  return samples;
+}
+
 self.onmessage = (e) => {
   const { id, type, text, voice, speed, emotion } = e.data || {};
 
@@ -212,10 +235,36 @@ self.onmessage = (e) => {
         } else {
           textToSpeak = text;
         }
-        const audio = await tts.generate(textToSpeak, {
-          voice: voice || 'af_bella',
-          speed: numericSpeed,
-        });
+        const selectedVoice = voice || 'af_bella';
+        const bareWord = typeof textToSpeak === 'string'
+          ? textToSpeak.replace(/[.!?…]+$/g, '').trim().toLowerCase()
+          : '';
+        let audio = null;
+        if (bareWord === 'the') {
+          if (tts.tokenizer && typeof tts.generate_from_ids === 'function') {
+            try {
+              const { input_ids } = tts.tokenizer('ðiː.', { truncation: true });
+              audio = await tts.generate_from_ids(input_ids, {
+                voice: selectedVoice,
+                speed: numericSpeed,
+              });
+            } catch (_) {
+              audio = null;
+            }
+          }
+          if (!audio) {
+            textToSpeak = targetEmotion === 'energetic' ? 'thee!' : 'thee.';
+          }
+        }
+        if (!audio) {
+          audio = await tts.generate(textToSpeak, {
+            voice: selectedVoice,
+            speed: numericSpeed,
+          });
+        }
+        if (audio && audio.audio && audio.audio.length) {
+          normalizeKokoroPcm(audio.audio, audio.sampling_rate || 24000);
+        }
         const blob = audio.toBlob();
         self.postMessage({ id, type: 'generate_done', blob });
       } catch (err) {
