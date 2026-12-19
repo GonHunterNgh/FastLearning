@@ -231,7 +231,7 @@ export default function CatalogWorkspace({
   const enrolledSets = useMemo(() => allCatalogSets.filter((s) => s.isEnrolled), [allCatalogSets]);
 
   const filteredSets = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = formatCatalogText(searchQuery).trim().toLowerCase();
     return allCatalogSets.filter((s) => {
       if (selectedTrack === 'advanced_group') {
         if (s.track !== 'academic_nawl' && s.track !== 'toeic_core') return false;
@@ -245,7 +245,7 @@ export default function CatalogWorkspace({
         return false;
       }
       if (q) {
-        const hay = `${s.title} ${s.description} ${s.unitGroup} ${s.topicTag}`.toLowerCase();
+        const hay = formatCatalogText(`${s.title} ${s.description} ${s.unitGroup} ${s.topicTag}`).toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;

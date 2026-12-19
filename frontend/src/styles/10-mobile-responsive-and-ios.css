@@ -577,7 +577,7 @@ textarea:focus-visible,
 }
 
 @media (max-width: 640px) {
-  .btn-batch-fill-examples {
+  .btn.btn-batch-fill-examples {
     padding: 4px 6px;
     font-size: 11px;
     gap: 3px;

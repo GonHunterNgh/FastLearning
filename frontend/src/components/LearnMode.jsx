@@ -1058,7 +1058,7 @@ function LearnMode({
         if (isShowingEnglish && (state.parsedFront?.cleanWord || state.currentCard?.term)) {
           state.handleSpeak(state.parsedFront?.cleanWord || state.currentCard?.term);
         }
-      } else if (e.key === 'v' || e.key === 'V') {
+      } else if ((e.key === 'v' || e.key === 'V') && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         state.handleToggleSingleGlance();
       } else if (e.key === 'e' || e.key === 'E') {

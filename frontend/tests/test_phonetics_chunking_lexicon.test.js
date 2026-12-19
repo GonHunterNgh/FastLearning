@@ -231,7 +231,7 @@ test('Dictionary audio & IPA repair: no speechSynthesis/bf_emma fallback, slash 
   assert.doesNotMatch(dictApiSrc, /bf_emma/);
   assert.match(dictApiSrc, /forceAzure:\s*true/);
   assert.match(dictApiSrc, /accent === 'us' \? 'en-US-JennyNeural' : 'en-GB-SoniaNeural'/);
-  assert.match(dictApiSrc, /if \(mySeq === playSeq\)\s*\{\s*await audioEngine\.play\(clean\)\.catch/);
+  assert.match(dictApiSrc, /if \(mySeq === playSeq\)\s*\{\s*await audioEngine\.play\(clean,\s*\{\s*voice,\s*rate:\s*'0%',\s*lemmaId\s*\}\)\.catch/);
 
   // extractDualIpa repairs unbalanced slashes and stressed single-schwa on "the"
   const theDual = extractDualIpa({ word: 'the', ipa: '/ðə', ipa_us: '/ˈðə/' });

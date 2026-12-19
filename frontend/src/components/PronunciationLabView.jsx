@@ -25,7 +25,7 @@ function speakIpaText(text) {
   const cleaned = cleanTextForTTS(text);
   if (!cleaned) return;
   playAudio(cleaned, { forceAzure: true, voice: 'en-GB-SoniaNeural' }).catch(() => {
-    playAudio(cleaned).catch(() => {});
+    playAudio(cleaned, { voice: 'en-GB-SoniaNeural' }).catch(() => {});
   });
 }
 

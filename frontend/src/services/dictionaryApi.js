@@ -74,7 +74,7 @@ export async function playDictionaryAudio(text, { accent = 'uk', lemmaId = null 
     });
   } catch (_) {
     if (mySeq === playSeq) {
-      await audioEngine.play(clean).catch(() => {});
+      await audioEngine.play(clean, { voice, rate: '0%', lemmaId }).catch(() => {});
     }
   }
 }

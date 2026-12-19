@@ -201,7 +201,8 @@
   height: 100dvh !important;
   z-index: 10000 !important;
   background: var(--bg-primary) !important;
-  overflow: hidden !important;
+  overflow-x: hidden;
+  overflow-y: auto;
   display: flex !important;
   flex-direction: column !important;
   justify-content: space-between !important;
@@ -290,9 +291,9 @@
 }
 
 .zen-focus-active .card-perspective-box {
-  flex: 1;
-  max-height: 52vh !important;
-  margin: auto auto !important;
+  flex: 0 0 auto;
+  max-height: none;
+  margin: auto auto;
 }
 
 .zen-focus-active .srs-action-bar-wrapper {
