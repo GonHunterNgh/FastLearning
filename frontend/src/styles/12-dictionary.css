@@ -672,12 +672,21 @@
 }
 .plab-voice-badge, .plab-tile-voice {
   font-size: 0.7rem; font-weight: 700; padding: 0.14rem 0.45rem; border-radius: 999px;
+  white-space: nowrap; flex-shrink: 0;
 }
 .plab-voice-badge.is-voiceless, .plab-tile-voice.is-voiceless {
   background: rgba(100, 116, 139, 0.16); color: var(--text-secondary);
 }
 .plab-voice-badge.is-voiced, .plab-tile-voice.is-voiced {
   background: rgba(16, 185, 129, 0.16); color: #047857;
+}
+:root:not([data-theme="light"]) .plab-voice-badge.is-voiced,
+:root:not([data-theme="light"]) .plab-tile-voice.is-voiced,
+[data-theme="dark"] .plab-voice-badge.is-voiced,
+[data-theme="dark"] .plab-tile-voice.is-voiced,
+html.dark .plab-voice-badge.is-voiced,
+html.dark .plab-tile-voice.is-voiced {
+  background: rgba(16, 185, 129, 0.2); color: #6ee7b7;
 }
 .plab-detail-cue, .plab-detail-tip, .plab-chunk-meaning,
 .plab-chunk-example-vi, .plab-chunk-note {
@@ -792,6 +801,8 @@
   .dict-subtabs { grid-template-columns: 1fr; }
   .dict-subtab-btn, .plab-topic-pill, .plab-action-btn, .plab-compare-btn { min-height: 44px; }
   .plab-ipa-grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+  .plab-tile-top { flex-direction: column; align-items: flex-start; gap: 0.2rem; }
+  .plab-tile-voice { font-size: 0.66rem; padding: 0.1rem 0.4rem; }
   .plab-choice-grid, .plab-chunk-grid { grid-template-columns: 1fr; }
   .dict-family-row { flex-direction: column; gap: 0.3rem; }
 }

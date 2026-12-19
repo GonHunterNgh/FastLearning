@@ -584,6 +584,7 @@
 .dictation-textarea { width: 100%; box-sizing: border-box; border-radius: 12px; border: 1.5px solid var(--border-color); background: var(--bg-primary); color: var(--text-primary); padding: 12px 14px; font-size: 15.5px; line-height: 1.5; font-family: inherit; resize: vertical; min-height: 88px; }
 .dictation-textarea:focus { outline: none; border-color: var(--accent-blue); }
 .dictation-action-row, .numbers-drill-controls { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.dictation-action-row .btn, .numbers-drill-controls .btn { min-height: 40px; }
 .dictation-submit-btn { min-height: 44px; padding: 10px 20px; display: inline-flex; align-items: center; gap: 6px; }
 .dictation-empty-card { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 18px; padding: 32px 20px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .dictation-empty-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
@@ -618,5 +619,6 @@
   .viseme-stage, .numbers-drill-answer-row { grid-template-columns: 1fr; }
   .dictation-mode-tab { font-size: 12.5px; padding: 8px 6px; }
   .dictation-action-row, .numbers-drill-controls { flex-direction: column; align-items: stretch; }
+  .dictation-action-row .btn, .numbers-drill-controls .btn { min-height: 44px; justify-content: center; }
   .dictation-submit-btn { justify-content: center; }
 }
