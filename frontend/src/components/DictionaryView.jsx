@@ -700,7 +700,10 @@ export default function DictionaryView({
       return false;
     }
     const targetSet = sets.find((s) => s.id === setId);
-    if (!targetSet || !onUpdateSet) return false;
+    if (!targetSet || !onUpdateSet) {
+      toast('Bạn chưa có bộ từ cá nhân nào để lưu. Hãy tạo một bộ từ trước nhé.', { type: 'info' });
+      return false;
+    }
     const termText = entry.pos ? `${entry.word} (${entry.pos})` : entry.word;
     const exists = (targetSet.cards || []).some(
       (c) => (c.term || '').trim().toLowerCase() === termText.toLowerCase()
