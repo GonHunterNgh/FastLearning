@@ -98,6 +98,26 @@ function LearnMode({
   }, [propTodayStr]);
 
   const [isFocusMode, setIsFocusMode] = useState(false);
+  const [isSingleGlance, setIsSingleGlance] = useState(() => {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        return window.localStorage.getItem('quizfast_single_glance_v1') === 'true';
+      }
+    } catch {}
+    return false;
+  });
+
+  const handleToggleSingleGlance = useCallback(() => {
+    setIsSingleGlance((prev) => {
+      const next = !prev;
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          window.localStorage.setItem('quizfast_single_glance_v1', String(next));
+        }
+      } catch {}
+      return next;
+    });
+  }, []);
 
   // Initialize all cards with IPU SRS metadata if missing (filter out null/corrupted cards)
   const initializedCards = useMemo(() => {
@@ -225,6 +245,8 @@ function LearnMode({
   const isMountedRef = useRef(true);
   const isFlippedRef = useRef(isFlipped);
   isFlippedRef.current = isFlipped;
+  const isSingleGlanceRef = useRef(isSingleGlance);
+  isSingleGlanceRef.current = isSingleGlance;
 
   const clearGestureTimers = useCallback(() => {
     if (swipeTimerRef.current) {
@@ -532,7 +554,7 @@ function LearnMode({
     if (!autoPlay || !currentCard) return;
 
     const occurrenceKey = `${currentCard.id}:pres_${cardPresentationIdRef.current}_seq_${cardPresentationSeq}`;
-    const isShowingEnglish = !isDefinitionFirst ? !isFlipped : isFlipped;
+    const isShowingEnglish = isSingleGlance || (!isDefinitionFirst ? !isFlipped : isFlipped);
     const isNewOccurrence = prevOccurrenceKeyRef.current !== occurrenceKey;
     const justAppearedEnglish =
       (!prevShowingEnglishRef.current && isShowingEnglish) ||
@@ -550,6 +572,7 @@ function LearnMode({
     currentCard?.id,
     cardPresentationSeq,
     isFlipped,
+    isSingleGlance,
     autoPlay,
     isDefinitionFirst,
     parsedFront?.cleanWord,
@@ -697,6 +720,7 @@ function LearnMode({
 
   // Flip card
   const handleFlip = useCallback(() => {
+    if (isSingleGlanceRef.current) return;
     try {
       prewarmAudio();
     } catch {
@@ -848,7 +872,7 @@ function LearnMode({
         }
         dragOffsetRef.current = diffX;
         if (cardInnerRef.current) {
-          const flipSuffix = isFlippedRef.current ? ' rotateY(180deg)' : '';
+          const flipSuffix = !isSingleGlanceRef.current && isFlippedRef.current ? ' rotateY(180deg)' : '';
           cardInnerRef.current.style.transform = `translateX(${diffX}px) rotate(${diffX * 0.08}deg)${flipSuffix}`;
           if (diffX > 15) {
             cardInnerRef.current.classList.add('swipe-tint-right');
@@ -922,7 +946,7 @@ function LearnMode({
 
       if (hasDragged && cardInnerRef.current) {
         cardInnerRef.current.style.transition = 'transform 0.3s cubic-bezier(0.2, 0, 0, 1)';
-        cardInnerRef.current.style.transform = isFlippedRef.current ? 'rotateY(180deg)' : 'translateX(0px) rotate(0deg)';
+        cardInnerRef.current.style.transform = !isSingleGlanceRef.current && isFlippedRef.current ? 'rotateY(180deg)' : 'translateX(0px) rotate(0deg)';
         cardInnerRef.current.classList.remove('swipe-tint-right', 'swipe-tint-left');
         springBackTimerRef.current = setTimeout(() => {
           springBackTimerRef.current = null;
@@ -971,12 +995,14 @@ function LearnMode({
     forgottenIds,
     isDefinitionFirst,
     isFlipped,
+    isSingleGlance,
     parsedFront,
     currentCard,
     handleUndo,
     handleStudyWeakCards,
     handleStudyAllCards,
     handleFlip,
+    handleToggleSingleGlance,
     handleRate,
     attemptRate,
     handleSpeak,
@@ -1028,10 +1054,13 @@ function LearnMode({
       } else if (e.key === 's' || e.key === 'S') {
         e.preventDefault();
         // Speak English word
-        const isShowingEnglish = !state.isDefinitionFirst ? !state.isFlipped : state.isFlipped;
+        const isShowingEnglish = state.isSingleGlance || (!state.isDefinitionFirst ? !state.isFlipped : state.isFlipped);
         if (isShowingEnglish && (state.parsedFront?.cleanWord || state.currentCard?.term)) {
           state.handleSpeak(state.parsedFront?.cleanWord || state.currentCard?.term);
         }
+      } else if (e.key === 'v' || e.key === 'V') {
+        e.preventDefault();
+        state.handleToggleSingleGlance();
       } else if (e.key === 'e' || e.key === 'E') {
         e.preventDefault();
         const ex = state.currentCard?.example || state.parsedFront?.exampleText;
@@ -1097,7 +1126,7 @@ function LearnMode({
 
       {/* Normal Header: Session Progress Bar */}
       {!isFocusMode && (
-        <div className="progress-bar-track learn-progress-track" style={{ margin: '8px 0 16px 0' }}>
+        <div className="progress-bar-track learn-progress-track" style={{ margin: '4px 0 10px 0' }}>
           <div
             className="progress-bar-fill learn-progress-fill"
             style={{ width: `${progressPercent}%` }}
@@ -1393,6 +1422,8 @@ function LearnMode({
           <Card3DContainer
             currentCard={currentCard}
             isFlipped={isFlipped}
+            isSingleGlance={isSingleGlance}
+            onToggleSingleGlance={handleToggleSingleGlance}
             isDefinitionFirst={isDefinitionFirst}
             pendingDirection={pendingDirection}
             onToggleDirection={handleToggleDirection}
@@ -1453,7 +1484,7 @@ function LearnMode({
 
       {/* Terms List Below Flashcard (Shown in normal mode, hidden in focus mode) */}
       {!isFocusMode && (
-        <div className="learn-mode-terms-section" style={{ marginTop: 32 }}>
+        <div className="learn-mode-terms-section" style={{ marginTop: 24 }}>
           <TermsList
             cards={set?.cards || []}
             set={set}

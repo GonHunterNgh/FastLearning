@@ -31,18 +31,20 @@ function getVietnamesePosPill(effectivePos) {
 }
 
 /**
- * Card3DContainer.jsx — Warm Study Notebook Flashcard (2-sided Active Recall).
+ * Card3DContainer.jsx — Warm Study Notebook Flashcard (2-sided Active Recall & 1-Glance Mode).
  *
  * Face 1 (Front): Clean active-recall cue (En->Vi: word + audio + POS pill + IPA;
- *   Vi->En: crisp short Vietnamese meaning + POS pill).
+ *   Vi->En: crisp short Vietnamese meaning + POS pill), or full unified card when isSingleGlance.
  * Face 2 (Back): Revealed answer matching the Warm Paper notebook hierarchy:
  *   headword + audio, POS pill + IPA, bold short Vietnamese MAIN meaning,
  *   dashed divider, compact VI & EN explanation pills, rounded example card
- *   with gold-underlined target word + VI translation, and footer controls.
+ *   with crisp underlined target word + VI translation, and footer controls.
  */
 function Card3DContainer({
   currentCard,
   isFlipped,
+  isSingleGlance = false,
+  onToggleSingleGlance,
   isDefinitionFirst,
   pendingDirection,
   onToggleDirection,
@@ -83,6 +85,7 @@ function Card3DContainer({
 
   const displayedDirection = pendingDirection || (isDefinitionFirst ? 'definition' : 'term');
   const isViToEn = displayedDirection === 'definition';
+  const effectiveFlipped = isSingleGlance ? false : isFlipped;
 
   const renderTopActions = () => (
     <div
@@ -208,34 +211,56 @@ function Card3DContainer({
       onClick={(e) => e.stopPropagation()}
       onTouchStart={(e) => e.stopPropagation()}
     >
-      <button
-        type="button"
-        className="qf-dir-toggle"
-        aria-pressed={isViToEn}
-        onClick={(e) => {
-          e.stopPropagation();
-          if (onToggleDirection) onToggleDirection();
-        }}
-        onTouchStart={(e) => e.stopPropagation()}
-        title="Đổi chiều học cho thẻ tiếp theo"
-      >
-        <span className="qf-dir-switch" aria-hidden="true" />
-        <span>{isViToEn ? 'Việt → Anh' : 'Anh → Việt'}</span>
-      </button>
+      <div className="qf-paper-footer-left">
+        <button
+          type="button"
+          className="qf-dir-toggle"
+          aria-pressed={isViToEn}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (onToggleDirection) onToggleDirection();
+          }}
+          onTouchStart={(e) => e.stopPropagation()}
+          title="Đổi chiều học cho thẻ tiếp theo"
+        >
+          <span className="qf-dir-switch" aria-hidden="true" />
+          <span>{isViToEn ? 'Việt → Anh' : 'Anh → Việt'}</span>
+        </button>
 
-      <button
-        type="button"
-        className="qf-paper-flip-btn"
-        onClick={(e) => {
-          e.stopPropagation();
-          if (onFlipCard) onFlipCard();
-          else if (handleCardClick) handleCardClick();
-        }}
-        onTouchStart={(e) => e.stopPropagation()}
-      >
-        <span>{flipLabel}</span>
-        <kbd className="qf-kbd-cap">Space</kbd>
-      </button>
+        {onToggleSingleGlance && (
+          <button
+            type="button"
+            className={`qf-glance-toggle ${isSingleGlance ? 'is-active' : ''}`}
+            aria-pressed={isSingleGlance}
+            data-testid="toggle-single-glance"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleSingleGlance();
+            }}
+            onTouchStart={(e) => e.stopPropagation()}
+            title={isSingleGlance ? 'Chuyển về lật 2 mặt (V)' : 'Xem tất cả nghĩa và ví dụ trên 1 mặt (V)'}
+          >
+            <span>{isSingleGlance ? 'Lật 2 mặt' : 'Xem 1 mặt'}</span>
+            <kbd className="qf-kbd-cap">V</kbd>
+          </button>
+        )}
+      </div>
+
+      {!isSingleGlance && (
+        <button
+          type="button"
+          className="qf-paper-flip-btn"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (onFlipCard) onFlipCard();
+            else if (handleCardClick) handleCardClick();
+          }}
+          onTouchStart={(e) => e.stopPropagation()}
+        >
+          <span>{flipLabel}</span>
+          <kbd className="qf-kbd-cap">Space</kbd>
+        </button>
+      )}
     </div>
   );
 
@@ -309,10 +334,93 @@ function Card3DContainer({
     backCollocations.length > 0 ||
     backWordFamily.length > 0;
 
+  const renderRevealedBody = () => (
+    <div className="card-center-content qf-paper-body qf-paper-body-back">
+      {currentCard.imageUrl && (
+        <div className="card-image-box" style={{ marginBottom: 4 }}>
+          <img
+            src={currentCard.imageUrl}
+            alt=""
+            className="card-image-media"
+            onError={(e) => {
+              e.target.style.display = 'none';
+            }}
+          />
+        </div>
+      )}
+
+      {renderHeadwordAndMeta(false)}
+
+      <div
+        className={`qf-paper-main-meaning ${meanings.isLongMainMeaning ? 'is-long-explanation' : ''}`}
+        data-testid="card-main-meaning"
+      >
+        {meanings.mainMeaning || currentCard.definition}
+      </div>
+
+      {hasBackSecondary && <hr className="qf-paper-divider" />}
+
+      {(meanings.showDetailVi || meanings.showDetailEn) && (
+        <div className="qf-paper-details">
+          {meanings.showDetailVi && (
+            <div className="qf-paper-detail-row" data-testid="card-detail-vi">
+              <span className="qf-lang-pill qf-lang-pill-vi">VI</span>
+              <p className="qf-detail-text-vi">{meanings.detailVi}</p>
+            </div>
+          )}
+          {meanings.showDetailEn && (
+            <div className="qf-paper-detail-row" data-testid="card-detail-en">
+              <span className="qf-lang-pill qf-lang-pill-en">EN</span>
+              <p className="qf-detail-text-en">{meanings.detailEn}</p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {effectiveExample && renderExampleCard(effectiveExample, effectiveExampleVi)}
+
+      {backCollocations.length > 0 && (
+        <div
+          className="qf-paper-collocations"
+          data-testid="card-collocations"
+          onClick={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+        >
+          <span className="qf-collocations-label">Cụm từ:</span>
+          <div className="qf-collocations-list">
+            {backCollocations.map((col, idx) => (
+              <span key={`${col}-${idx}`} className="qf-collocation-chip">
+                {col}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {backWordFamily.length > 0 && (
+        <div
+          className="qf-paper-collocations"
+          data-testid="card-word-family"
+          onClick={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+        >
+          <span className="qf-collocations-label">Họ từ:</span>
+          <div className="qf-collocations-list">
+            {backWordFamily.map((wf, idx) => (
+              <span key={`${wf}-${idx}`} className="qf-collocation-chip">
+                {wf}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <div
       ref={cardPerspectiveBoxRef}
-      className={`card-perspective-box ${isFlipped ? 'is-flipped' : ''} ${isDragging ? 'is-dragging' : ''}`}
+      className={`card-perspective-box ${isFlipped ? 'is-flipped' : ''} ${isDragging ? 'is-dragging' : ''} ${isSingleGlance ? 'is-single-glance' : ''}`}
       onClick={handleCardClick}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
@@ -321,141 +429,68 @@ function Card3DContainer({
       <div
         ref={cardInnerRef}
         key={currentCard?.id ? `${currentCard?.originSetId || ''}:${currentCard.id}` : 'empty-card'}
-        className={`flashcard-inner card-enter ${isFlipped ? 'is-flipped' : ''} ${isDragging ? 'is-dragging' : ''} ${swipeDirection ? `swipe-fly-${swipeDirection}` : ''}`}
+        className={`flashcard-inner card-enter ${effectiveFlipped ? 'is-flipped' : ''} ${isDragging ? 'is-dragging' : ''} ${swipeDirection ? `swipe-fly-${swipeDirection}` : ''}`}
         style={{
           WebkitTapHighlightColor: 'transparent',
           outline: 'none',
           transition: isDragging ? 'none' : undefined,
         }}
       >
-        {/* FACE 1: FRONT (Clean Active-Recall Prompt) */}
-        <div className="card-face card-front qf-paper-card" aria-hidden={isFlipped ? 'true' : 'false'}>
+        {/* FACE 1: FRONT (Active-Recall Prompt, or Full Unified Study Card in 1-Glance Mode) */}
+        <div className="card-face card-front qf-paper-card" aria-hidden={effectiveFlipped ? 'true' : 'false'}>
           {renderTopActions()}
 
-          <div className="card-center-content qf-paper-body qf-paper-body-front">
-            {isDefinitionFirst ? (
-              <>
-                {currentCard.imageUrl && (
-                  <div className="card-image-box">
-                    <img
-                      src={currentCard.imageUrl}
-                      alt=""
-                      className="card-image-media"
-                      onError={(e) => {
-                        e.target.style.display = 'none';
-                      }}
-                    />
+          {isSingleGlance ? (
+            renderRevealedBody()
+          ) : (
+            <div className="card-center-content qf-paper-body qf-paper-body-front">
+              {isDefinitionFirst ? (
+                <>
+                  {currentCard.imageUrl && (
+                    <div className="card-image-box">
+                      <img
+                        src={currentCard.imageUrl}
+                        alt=""
+                        className="card-image-media"
+                        onError={(e) => {
+                          e.target.style.display = 'none';
+                        }}
+                      />
+                    </div>
+                  )}
+                  {posPillLabel && (
+                    <span className="qf-pos-pill" title={effectivePos?.full || posPillLabel}>
+                      {posPillLabel}
+                    </span>
+                  )}
+                  <div className={`qf-paper-main-meaning ${meanings.isLongMainMeaning ? 'is-long-explanation' : ''}`}>
+                    {meanings.mainMeaning || currentCard.definition}
                   </div>
-                )}
-                {posPillLabel && (
-                  <span className="qf-pos-pill" title={effectivePos?.full || posPillLabel}>
-                    {posPillLabel}
-                  </span>
-                )}
-                <div className={`qf-paper-main-meaning ${meanings.isLongMainMeaning ? 'is-long-explanation' : ''}`}>
-                  {meanings.mainMeaning || currentCard.definition}
-                </div>
-              </>
-            ) : (
-              <>
-                {renderHeadwordAndMeta(true)}
-                {examplePlacement === 'both' && effectiveExample && renderExampleCard(effectiveExample, effectiveExampleVi)}
-              </>
-            )}
-          </div>
+                </>
+              ) : (
+                <>
+                  {renderHeadwordAndMeta(true)}
+                  {examplePlacement === 'both' && effectiveExample && renderExampleCard(effectiveExample, effectiveExampleVi)}
+                </>
+              )}
+            </div>
+          )}
 
           {renderFooter('Lật thẻ')}
         </div>
 
         {/* FACE 2: BACK (Revealed Answer — Warm Paper Study Notebook) */}
-        <div className="card-face card-back qf-paper-card" aria-hidden={isFlipped ? 'false' : 'true'}>
-          {renderTopActions()}
+        {!isSingleGlance && (
+          <div className="card-face card-back qf-paper-card" aria-hidden={effectiveFlipped ? 'false' : 'true'}>
+            {renderTopActions()}
 
-          <div className="qf-paper-body-back-wrap">
-          <div className="card-center-content qf-paper-body qf-paper-body-back">
-            {currentCard.imageUrl && (
-              <div className="card-image-box" style={{ marginBottom: 4 }}>
-                <img
-                  src={currentCard.imageUrl}
-                  alt=""
-                  className="card-image-media"
-                  onError={(e) => {
-                    e.target.style.display = 'none';
-                  }}
-                />
-              </div>
-            )}
-
-            {renderHeadwordAndMeta(false)}
-
-            <div
-              className={`qf-paper-main-meaning ${meanings.isLongMainMeaning ? 'is-long-explanation' : ''}`}
-              data-testid="card-main-meaning"
-            >
-              {meanings.mainMeaning || currentCard.definition}
+            <div className="qf-paper-body-back-wrap">
+              {renderRevealedBody()}
             </div>
 
-            {hasBackSecondary && <hr className="qf-paper-divider" />}
-
-            {(meanings.showDetailVi || meanings.showDetailEn) && (
-              <div className="qf-paper-details">
-                {meanings.showDetailVi && (
-                  <div className="qf-paper-detail-row" data-testid="card-detail-vi">
-                    <span className="qf-lang-pill qf-lang-pill-vi">VI</span>
-                    <p className="qf-detail-text-vi">{meanings.detailVi}</p>
-                  </div>
-                )}
-                {meanings.showDetailEn && (
-                  <div className="qf-paper-detail-row" data-testid="card-detail-en">
-                    <span className="qf-lang-pill qf-lang-pill-en">EN</span>
-                    <p className="qf-detail-text-en">{meanings.detailEn}</p>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {effectiveExample && renderExampleCard(effectiveExample, effectiveExampleVi)}
-
-            {backCollocations.length > 0 && (
-              <div
-                className="qf-paper-collocations"
-                data-testid="card-collocations"
-                onClick={(e) => e.stopPropagation()}
-                onTouchStart={(e) => e.stopPropagation()}
-              >
-                <span className="qf-collocations-label">Cụm từ:</span>
-                <div className="qf-collocations-list">
-                  {backCollocations.map((col, idx) => (
-                    <span key={`${col}-${idx}`} className="qf-collocation-chip">
-                      {col}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {backWordFamily.length > 0 && (
-              <div
-                className="qf-paper-collocations"
-                data-testid="card-word-family"
-                onClick={(e) => e.stopPropagation()}
-                onTouchStart={(e) => e.stopPropagation()}
-              >
-                <span className="qf-collocations-label">Họ từ:</span>
-                <div className="qf-collocations-list">
-                  {backWordFamily.map((wf, idx) => (
-                    <span key={`${wf}-${idx}`} className="qf-collocation-chip">
-                      {wf}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
+            {renderFooter('Lật lại thẻ')}
           </div>
-          </div>
-
-          {renderFooter('Lật lại thẻ')}
-        </div>
+        )}
       </div>
     </div>
   );
