@@ -13,6 +13,8 @@ import {
   Sparkles,
   Trophy,
   Info,
+  Play,
+  Square,
 } from 'lucide-react';
 import { playAudio, stopAudio } from '../services/api';
 import { cleanTextForTTS } from '../services/termParser';
@@ -25,9 +27,17 @@ import {
   isSpeechRecognitionSupported,
   evaluateShadowing,
   getShadowingPrompt,
+  normalizeAccentCode,
 } from '../services/shadowingEngine';
+import {
+  createAudioRecorderVad,
+  isAudioRecorderSupported,
+  revokeRecordingUrl,
+} from '../services/audioRecorderVad';
+import { assessPronunciation } from '../services/visemeEngine';
 import { toast } from '../services/toast';
 import LobbyDeckSelector from './LobbyDeckSelector';
+import VisemeMouthCard from './VisemeMouthCard';
 
 export default function ShadowingMode({
   cards = [],
@@ -85,10 +95,23 @@ export default function ShadowingMode({
   const [useSelfCheck, setUseSelfCheck] = useState(false);
   const [sessionScores, setSessionScores] = useState([]);
   const [isFinished, setIsFinished] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
+  const [vadSpeechDetected, setVadSpeechDetected] = useState(false);
+  const [userRecording, setUserRecording] = useState(null);
+  const [isPlayingUserVoice, setIsPlayingUserVoice] = useState(false);
+  const [assessment, setAssessment] = useState(null);
+  const [isAssessing, setIsAssessing] = useState(false);
+  const [selectedWordIdx, setSelectedWordIdx] = useState(null);
 
   const recognitionRef = useRef(null);
+  const vadRecorderRef = useRef(null);
+  const userAudioRef = useRef(null);
+  const userRecordingUrlRef = useRef('');
+  const assessAbortRef = useRef(null);
+  const recordedDurationRef = useRef(0);
   const recordedCardIdsRef = useRef(new Set());
   const speechSupported = useMemo(() => isSpeechRecognitionSupported(), []);
+  const recorderSupported = useMemo(() => isAudioRecorderSupported(), []);
 
   const effectiveDeck = useMemo(() => {
     if (selectedDeckSource === 'weak' && weakDeckCards.length >= 1) {
@@ -110,7 +133,53 @@ export default function ShadowingMode({
   const deckSignature = `${effectiveDeck?.id || 'none'}:${effectiveCards.length}:${selectedDeckSource}`;
   const prevDeckSigRef = useRef(deckSignature);
 
-  const stopRecognition = useCallback(() => {
+  const stopUserPlayback = useCallback(() => {
+    if (userAudioRef.current) {
+      try {
+        userAudioRef.current.pause();
+        userAudioRef.current.currentTime = 0;
+      } catch {}
+      userAudioRef.current = null;
+    }
+    setIsPlayingUserVoice(false);
+  }, []);
+
+  const clearUserRecording = useCallback(() => {
+    stopUserPlayback();
+    if (userRecordingUrlRef.current) {
+      revokeRecordingUrl(userRecordingUrlRef.current);
+      userRecordingUrlRef.current = '';
+    }
+    setUserRecording(null);
+    recordedDurationRef.current = 0;
+  }, [stopUserPlayback]);
+
+  const cancelAssessment = useCallback(() => {
+    if (assessAbortRef.current) {
+      try {
+        assessAbortRef.current.abort();
+      } catch {}
+      assessAbortRef.current = null;
+    }
+    setIsAssessing(false);
+  }, []);
+
+  const stopVadRecorder = useCallback((cancelOnly = false) => {
+    if (vadRecorderRef.current) {
+      try {
+        if (cancelOnly) {
+          vadRecorderRef.current.cancel();
+        } else {
+          vadRecorderRef.current.stop();
+        }
+      } catch {}
+    }
+    setMicLevel(0);
+    setVadSpeechDetected(false);
+  }, []);
+
+  const stopRecognition = useCallback((options = {}) => {
+    const cancelVad = Boolean(options?.cancelVad);
     if (recognitionRef.current) {
       try {
         recognitionRef.current.onresult = null;
@@ -121,31 +190,48 @@ export default function ShadowingMode({
       } catch {}
       recognitionRef.current = null;
     }
+    stopVadRecorder(cancelVad);
     setIsListening(false);
-  }, []);
+  }, [stopVadRecorder]);
 
   // Reset session when deck changes
   useEffect(() => {
     if (prevDeckSigRef.current === deckSignature) return;
     prevDeckSigRef.current = deckSignature;
-    stopRecognition();
+    stopRecognition({ cancelVad: true });
     stopAudio();
+    cancelAssessment();
+    clearUserRecording();
     setCurrentIndex(0);
     setLiveTranscript('');
     setEvaluation(null);
+    setAssessment(null);
+    setSelectedWordIdx(null);
     setMicError('');
     setSessionScores([]);
     setIsFinished(false);
     recordedCardIdsRef.current = new Set();
-  }, [deckSignature, stopRecognition]);
+  }, [deckSignature, stopRecognition, cancelAssessment, clearUserRecording]);
 
-  // Cleanup recognition and audio on unmount
+  // Cleanup recognition, VAD recorder, user recording URL, assessment, and audio on unmount
   useEffect(() => {
     return () => {
-      stopRecognition();
+      stopRecognition({ cancelVad: true });
+      cancelAssessment();
+      stopUserPlayback();
+      if (vadRecorderRef.current) {
+        try {
+          vadRecorderRef.current.dispose();
+        } catch {}
+        vadRecorderRef.current = null;
+      }
+      if (userRecordingUrlRef.current) {
+        revokeRecordingUrl(userRecordingUrlRef.current);
+        userRecordingUrlRef.current = '';
+      }
       stopAudio();
     };
-  }, [stopRecognition]);
+  }, [stopRecognition, cancelAssessment, stopUserPlayback]);
 
   const currentCard = effectiveCards[currentIndex] || null;
   const prompt = useMemo(
@@ -166,7 +252,8 @@ export default function ShadowingMode({
     const rawText = textOverride || prompt.targetText;
     const clean = cleanTextForTTS(rawText);
     if (!clean) return;
-    stopRecognition();
+    stopUserPlayback();
+    stopRecognition({ cancelVad: true });
     setIsPlayingAudio(true);
     try {
       await playAudio(clean);
@@ -178,7 +265,77 @@ export default function ShadowingMode({
     } finally {
       setIsPlayingAudio(false);
     }
-  }, [prompt.targetText, stopRecognition]);
+  }, [prompt.targetText, stopRecognition, stopUserPlayback]);
+
+  const handlePlayUserVoice = useCallback(() => {
+    const url = userRecording?.url;
+    if (!url) return;
+    if (isPlayingUserVoice) {
+      stopUserPlayback();
+      return;
+    }
+    stopAudio();
+    stopRecognition({ cancelVad: true });
+    stopUserPlayback();
+
+    try {
+      const audio = new Audio(url);
+      userAudioRef.current = audio;
+      setIsPlayingUserVoice(true);
+      audio.onended = () => {
+        if (userAudioRef.current === audio) {
+          userAudioRef.current = null;
+        }
+        setIsPlayingUserVoice(false);
+      };
+      audio.onerror = () => {
+        if (userAudioRef.current === audio) {
+          userAudioRef.current = null;
+        }
+        setIsPlayingUserVoice(false);
+        toast('Không thể phát lại bản ghi âm vừa rồi.', { type: 'error', key: 'vad-play' });
+      };
+      const maybePromise = audio.play();
+      if (maybePromise && typeof maybePromise.catch === 'function') {
+        maybePromise.catch(() => {
+          setIsPlayingUserVoice(false);
+        });
+      }
+    } catch {
+      setIsPlayingUserVoice(false);
+    }
+  }, [userRecording?.url, isPlayingUserVoice, stopRecognition, stopUserPlayback]);
+
+  const runPhonemeAssessment = useCallback(async (expectedText, spokenTranscript, durationMs = 0) => {
+    if (!expectedText || !spokenTranscript || !String(spokenTranscript).trim()) return;
+    cancelAssessment();
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    assessAbortRef.current = controller;
+    setIsAssessing(true);
+
+    try {
+      const res = await assessPronunciation({
+        expectedText,
+        spokenTranscript,
+        accent: normalizeAccentCode(speechLang),
+        durationMs,
+        signal: controller?.signal || null,
+      });
+      if (controller?.signal?.aborted) return;
+      setAssessment(res);
+      if (Array.isArray(res?.words) && res.words.length > 0) {
+        const flaggedIdx = res.words.findIndex((w) => w.status !== 'ok');
+        setSelectedWordIdx(flaggedIdx >= 0 ? flaggedIdx : 0);
+      } else {
+        setSelectedWordIdx(null);
+      }
+    } finally {
+      if (assessAbortRef.current === controller) {
+        assessAbortRef.current = null;
+        setIsAssessing(false);
+      }
+    }
+  }, [cancelAssessment, speechLang]);
 
   const recordCardProgress = useCallback((card, accuracy, passed) => {
     if (!card) return;
@@ -204,10 +361,15 @@ export default function ShadowingMode({
     }
 
     stopAudio();
-    stopRecognition();
+    stopUserPlayback();
+    cancelAssessment();
+    clearUserRecording();
+    stopRecognition({ cancelVad: true });
     setMicError('');
     setLiveTranscript('');
     setEvaluation(null);
+    setAssessment(null);
+    setSelectedWordIdx(null);
 
     try {
       const recognition = new SpeechCtor();
@@ -218,6 +380,45 @@ export default function ShadowingMode({
       recognitionRef.current = recognition;
 
       let latestTranscript = '';
+      let assessedFinal = false;
+
+      if (recorderSupported) {
+        if (vadRecorderRef.current) {
+          try {
+            vadRecorderRef.current.dispose();
+          } catch {}
+          vadRecorderRef.current = null;
+        }
+        const vad = createAudioRecorderVad({
+          silenceMs: 1800,
+          maxDurationMs: 20000,
+          speechThreshold: 10,
+          onLevel: (lvl) => setMicLevel(lvl),
+          onSpeechStart: () => setVadSpeechDetected(true),
+          onSilenceStop: () => {
+            try {
+              recognitionRef.current?.stop?.();
+            } catch {}
+          },
+          onComplete: (recording) => {
+            if (userRecordingUrlRef.current && userRecordingUrlRef.current !== recording.url) {
+              revokeRecordingUrl(userRecordingUrlRef.current);
+            }
+            userRecordingUrlRef.current = recording.url;
+            recordedDurationRef.current = recording.durationMs || 0;
+            setUserRecording(recording);
+            setMicLevel(0);
+            setVadSpeechDetected(false);
+          },
+          onError: () => {
+            // Degrade gracefully: SpeechRecognition still grades even if MediaRecorder fails
+            setMicLevel(0);
+            setVadSpeechDetected(false);
+          },
+        });
+        vadRecorderRef.current = vad;
+        vad.start();
+      }
 
       recognition.onstart = () => {
         setIsListening(true);
@@ -239,9 +440,12 @@ export default function ShadowingMode({
         setLiveTranscript(combined);
 
         if (finalText.trim()) {
+          assessedFinal = true;
           const result = evaluateShadowing(prompt.targetText, finalText.trim());
           setEvaluation(result);
           recordCardProgress(currentCard, result.accuracy, result.passed);
+          runPhonemeAssessment(prompt.targetText, finalText.trim(), recordedDurationRef.current);
+          stopVadRecorder(false);
         }
       };
 
@@ -258,12 +462,14 @@ export default function ShadowingMode({
         } else if (errCode && errCode !== 'aborted') {
           setMicError('Nhận diện giọng nói tạm thời gián đoạn. Thử lại hoặc tự kiểm tra nhé.');
         }
+        stopVadRecorder(errCode === 'not-allowed' || errCode === 'audio-capture');
         setIsListening(false);
       };
 
       recognition.onend = () => {
         setIsListening(false);
         recognitionRef.current = null;
+        stopVadRecorder(false);
         if (latestTranscript.trim()) {
           setEvaluation((prev) => {
             if (prev) return prev;
@@ -271,16 +477,34 @@ export default function ShadowingMode({
             recordCardProgress(currentCard, result.accuracy, result.passed);
             return result;
           });
+          if (!assessedFinal) {
+            assessedFinal = true;
+            runPhonemeAssessment(prompt.targetText, latestTranscript.trim(), recordedDurationRef.current);
+          }
         }
       };
 
       recognition.start();
     } catch {
+      stopVadRecorder(true);
       setMicError('Không thể khởi động Micro trên trình duyệt này. Hãy dùng chế độ tự kiểm tra bên dưới.');
       setUseSelfCheck(true);
       setIsListening(false);
     }
-  }, [speechLang, prompt.targetText, currentCard, stopRecognition, recordCardProgress]);
+  }, [
+    speechLang,
+    prompt.targetText,
+    currentCard,
+    recorderSupported,
+    stopAudio,
+    stopUserPlayback,
+    cancelAssessment,
+    clearUserRecording,
+    stopRecognition,
+    stopVadRecorder,
+    recordCardProgress,
+    runPhonemeAssessment,
+  ]);
 
   const handleToggleMic = useCallback(() => {
     if (isListening) {
@@ -304,10 +528,14 @@ export default function ShadowingMode({
   }, [prompt.targetText, currentCard, recordCardProgress]);
 
   const handleGoToCard = useCallback((nextIdx) => {
-    stopRecognition();
+    stopRecognition({ cancelVad: true });
     stopAudio();
+    cancelAssessment();
+    clearUserRecording();
     setLiveTranscript('');
     setEvaluation(null);
+    setAssessment(null);
+    setSelectedWordIdx(null);
     setMicError('');
 
     if (nextIdx >= effectiveCards.length) {
@@ -326,26 +554,34 @@ export default function ShadowingMode({
     }
 
     setCurrentIndex(Math.max(0, nextIdx));
-  }, [effectiveCards.length, stopRecognition]);
+  }, [effectiveCards.length, stopRecognition, cancelAssessment, clearUserRecording]);
 
   const handleRetryCard = useCallback(() => {
-    stopRecognition();
+    stopRecognition({ cancelVad: true });
+    cancelAssessment();
+    clearUserRecording();
     setLiveTranscript('');
     setEvaluation(null);
+    setAssessment(null);
+    setSelectedWordIdx(null);
     setMicError('');
-  }, [stopRecognition]);
+  }, [stopRecognition, cancelAssessment, clearUserRecording]);
 
   const handleRestartSession = useCallback(() => {
-    stopRecognition();
+    stopRecognition({ cancelVad: true });
     stopAudio();
+    cancelAssessment();
+    clearUserRecording();
     setCurrentIndex(0);
     setLiveTranscript('');
     setEvaluation(null);
+    setAssessment(null);
+    setSelectedWordIdx(null);
     setMicError('');
     setSessionScores([]);
     setIsFinished(false);
     recordedCardIdsRef.current = new Set();
-  }, [stopRecognition]);
+  }, [stopRecognition, cancelAssessment, clearUserRecording]);
 
   const showDeckSelector =
     resolvedSets.length > 0 || resolvedRecent.length > 0 || weakDeckCards.length > 0;
@@ -712,8 +948,20 @@ export default function ShadowingMode({
             }}
           >
             <Volume2 size={19} />
-            <span>{isPlayingAudio ? 'Đang phát...' : 'Nghe mẫu'}</span>
+            <span>{isPlayingAudio ? 'Đang phát...' : 'Nghe giọng mẫu'}</span>
           </button>
+
+          {userRecording?.url && (
+            <button
+              type="button"
+              className="vad-replay-btn"
+              onClick={handlePlayUserVoice}
+              data-testid="shadowing-replay-btn"
+            >
+              {isPlayingUserVoice ? <Square size={16} /> : <Play size={16} />}
+              <span>{isPlayingUserVoice ? 'Dừng phát lại' : 'Nghe lại giọng mình'}</span>
+            </button>
+          )}
 
           {speechSupported && (
             <button
@@ -759,6 +1007,21 @@ export default function ShadowingMode({
             <div style={{ fontSize: 15.5, fontWeight: 600, color: 'var(--text-primary)', minHeight: 22 }}>
               {liveTranscript || '...'}
             </div>
+            {isListening && (
+              <div className="vad-meter-box">
+                <div className="vad-meter-track" aria-hidden="true">
+                  <div
+                    className={`vad-meter-fill ${vadSpeechDetected ? 'is-speaking' : ''}`}
+                    style={{ width: `${Math.max(4, Math.min(100, micLevel))}%` }}
+                  />
+                </div>
+                <span className="vad-meter-hint">
+                  {vadSpeechDetected
+                    ? 'Đang thu giọng • Tự dừng khi ngừng nói 1.8s'
+                    : 'Bắt đầu nói • Tự dừng khi ngừng nói 1.8s'}
+                </span>
+              </div>
+            )}
           </div>
         )}
 
@@ -827,28 +1090,68 @@ export default function ShadowingMode({
               </span>
             </div>
 
-            {!evaluation.isSelfCheck && evaluation.tokens.length > 0 && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'center', paddingTop: 4 }}>
-                {evaluation.tokens.map((token, idx) => (
-                  <span
-                    key={`${token.word}-${idx}`}
-                    style={{
-                      padding: '4px 10px',
-                      borderRadius: 8,
-                      fontSize: 14,
-                      fontWeight: 700,
-                      background:
-                        token.status === 'match'
-                          ? 'rgba(35, 194, 137, 0.18)'
-                          : 'rgba(239, 68, 68, 0.16)',
-                      color: token.status === 'match' ? '#16a34a' : '#dc2626',
-                      border: `1px solid ${token.status === 'match' ? 'rgba(35, 194, 137, 0.45)' : 'rgba(239, 68, 68, 0.4)'}`,
-                    }}
-                  >
-                    {token.word}
-                  </span>
-                ))}
-              </div>
+            {!evaluation.isSelfCheck && (
+              <>
+                {Array.isArray(assessment?.words) && assessment.words.length > 0 ? (
+                  <div className="viseme-word-chips-row" role="group" aria-label="Chọn từ để xem khẩu hình">
+                    {assessment.words.map((w, idx) => (
+                      <button
+                        key={`${w.word}-${idx}`}
+                        type="button"
+                        className={`viseme-word-chip is-${w.status || 'ok'} ${selectedWordIdx === idx ? 'is-selected' : ''}`}
+                        onClick={() => setSelectedWordIdx(idx)}
+                      >
+                        <span>{w.word}</span>
+                        {w.expected_ipa && <span className="viseme-word-chip-ipa">{w.expected_ipa}</span>}
+                      </button>
+                    ))}
+                  </div>
+                ) : evaluation.tokens.length > 0 ? (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'center', paddingTop: 4 }}>
+                    {evaluation.tokens.map((token, idx) => (
+                      <span
+                        key={`${token.word}-${idx}`}
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: 8,
+                          fontSize: 14,
+                          fontWeight: 700,
+                          background:
+                            token.status === 'match'
+                              ? 'rgba(35, 194, 137, 0.18)'
+                              : 'rgba(239, 68, 68, 0.16)',
+                          color: token.status === 'match' ? '#16a34a' : '#dc2626',
+                          border: `1px solid ${token.status === 'match' ? 'rgba(35, 194, 137, 0.45)' : 'rgba(239, 68, 68, 0.4)'}`,
+                        }}
+                      >
+                        {token.word}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+
+                {isAssessing && (
+                  <div className="viseme-assessing-hint">Đang phân tích âm vị IPA &amp; khẩu hình...</div>
+                )}
+
+                {Array.isArray(assessment?.words) && selectedWordIdx !== null && assessment.words[selectedWordIdx] && (
+                  <VisemeMouthCard
+                    wordResult={assessment.words[selectedWordIdx]}
+                    onPlayStart={stopUserPlayback}
+                  />
+                )}
+
+                {Array.isArray(assessment?.coaching_tips_vi) && assessment.coaching_tips_vi.length > 0 && (
+                  <div className="viseme-summary-tips">
+                    <div className="viseme-summary-tips-title">Gợi ý cải thiện phát âm</div>
+                    <ul>
+                      {assessment.coaching_tips_vi.map((tip, idx) => (
+                        <li key={idx}>{tip}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}

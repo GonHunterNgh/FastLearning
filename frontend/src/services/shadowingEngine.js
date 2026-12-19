@@ -272,3 +272,12 @@ export function getShadowingPrompt(card, mode = 'word') {
     hasExample,
   };
 }
+
+/**
+ * Chuẩn hóa mã giọng từ Web Speech locale ('en-GB' / 'en-US') sang API accent ('uk' / 'us').
+ */
+export function normalizeAccentCode(speechLang = 'en-US') {
+  return String(speechLang || '').toLowerCase().includes('gb') || String(speechLang || '').toLowerCase() === 'uk'
+    ? 'uk'
+    : 'us';
+}
