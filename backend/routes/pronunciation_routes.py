@@ -18,7 +18,11 @@ from middleware.rate_limiter import (
     resolve_client_ip,
 )
 from pydantic import BaseModel, Field, field_validator
-from services.pronunciation_service import assess_pronunciation, text_to_phonemes
+from services.pronunciation_service import (
+    assess_pronunciation,
+    run_in_pronunciation_executor,
+    text_to_phonemes,
+)
 
 router = APIRouter(prefix="/api/pronunciation", tags=["Pronunciation"])
 
@@ -88,7 +92,7 @@ async def get_pronunciation_phonemes(body: PhonemesRequest, request: Request):
         user_limit=120,
         guest_limit=45,
     )
-    return text_to_phonemes(body.text, accent=body.accent)
+    return await run_in_pronunciation_executor(text_to_phonemes, body.text, accent=body.accent)
 
 
 @router.post("/assess")

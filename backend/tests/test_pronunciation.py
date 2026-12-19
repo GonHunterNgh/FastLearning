@@ -511,6 +511,285 @@ def test_tier2_graceful_fallback_conditions(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
+# CodeRabbit Regression Tests (G2P, Rhotic IPA, Non-Blocking Executor, Tier 2)
+# ---------------------------------------------------------------------------
+def test_g2p_final_c_and_g_stay_hard_while_before_eiy_soften():
+    # Final c -> /k/ (not /s/), final g -> /ɡ/ (not /dʒ/)
+    assert pronunciation_service._rule_based_g2p("zarc").endswith("k")
+    assert not pronunciation_service._rule_based_g2p("zarc").endswith("s")
+    assert pronunciation_service._rule_based_g2p("zarg").endswith("ɡ")
+    assert not pronunciation_service._rule_based_g2p("zarg").endswith("dʒ")
+
+    # Non-final c/g before e/i/y still soften properly
+    assert pronunciation_service._rule_based_g2p("zarcen").startswith("zɑːɹs")
+    assert "dʒ" in pronunciation_service._rule_based_g2p("zargil")
+
+
+def test_normalize_external_ipa_preserves_rhoticity_of_er_and_schwar():
+    assert pronunciation_service._normalize_external_ipa("/ˈmʌðɚ/") == "ˈmʌðəɹ"
+    assert tokenize_ipa("/ˈmʌðɚ/") == ["m", "ʌ", "ð", "ə", "ɹ"]
+    assert tokenize_ipa("/ˈmʌðəɹ/") == ["m", "ʌ", "ð", "ə", "ɹ"]
+
+    assert pronunciation_service._normalize_external_ipa("/bɝd/") == "bɜːɹd"
+    assert tokenize_ipa("/bɝd/") == ["b", "ɜː", "ɹ", "d"]
+
+    # US target mother (/ˈmʌðəɹ/) vs Tier 2 adapter /ˈmʌðɚ/ must score 100 with no missing /ɹ/
+    res_mother = pronunciation_service._normalize_openpronounce_result(
+        {"heard_ipa": "/ˈmʌðɚ/"},
+        expected_text="mother",
+        accent="us",
+        duration_ms=500,
+    )
+    assert res_mother["score"] == 100
+    assert res_mother["words"][0]["status"] == "ok"
+    assert all(p["status"] == "ok" for p in res_mother["words"][0]["phonemes"])
+
+    # US target bird (/bɜːɹd/) vs Tier 2 adapter /bɝd/ must score 100
+    res_bird = pronunciation_service._normalize_openpronounce_result(
+        {"heard_ipa": "/bɝd/"},
+        expected_text="bird",
+        accent="us",
+        duration_ms=400,
+    )
+    assert res_bird["score"] == 100
+    assert res_bird["words"][0]["status"] == "ok"
+
+
+def test_phonemes_route_and_tier1_assess_do_not_block_event_loop(monkeypatch):
+    from routes import pronunciation_routes
+
+    assert pronunciation_service._PRONUNCIATION_EXECUTOR._max_workers == 4
+
+    worker_threads: list[str] = []
+    main_thread_name = threading.current_thread().name
+
+    orig_text_to_phonemes = pronunciation_service.text_to_phonemes
+
+    def _slow_text_to_phonemes(text: str, accent: str = "us"):
+        worker_threads.append(threading.current_thread().name)
+        time.sleep(0.12)
+        return orig_text_to_phonemes(text, accent=accent)
+
+    monkeypatch.setattr(pronunciation_routes, "text_to_phonemes", _slow_text_to_phonemes)
+    monkeypatch.setattr(pronunciation_service, "text_to_phonemes", _slow_text_to_phonemes)
+    monkeypatch.setenv("OPENPRONOUNCE_ENABLED", "0")
+
+    async def _noop_rate_limit(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(pronunciation_routes, "_check_pronunciation_rate_limit", _noop_rate_limit)
+
+    async def _verify_non_blocking():
+        ticks = 0
+
+        async def _heartbeat():
+            nonlocal ticks
+            for _ in range(4):
+                await asyncio.sleep(0.015)
+                ticks += 1
+
+        req_body = pronunciation_routes.PhonemesRequest(text="thin", accent="us")
+        t0 = time.monotonic()
+        phonemes_task = asyncio.create_task(
+            pronunciation_routes.get_pronunciation_phonemes(req_body, request=None)  # type: ignore[arg-type]
+        )
+        hb_task = asyncio.create_task(_heartbeat())
+        await hb_task
+        hb_elapsed = time.monotonic() - t0
+        phonemes_res = await phonemes_task
+        assert phonemes_res["words"][0]["word"] == "thin"
+        assert ticks == 4
+        assert hb_elapsed < 0.11, f"Event loop blocked during /phonemes: {hb_elapsed:.3f}s"
+
+        ticks = 0
+        t1 = time.monotonic()
+        assess_task = asyncio.create_task(assess_pronunciation("thin", "tin", "us"))
+        hb2_task = asyncio.create_task(_heartbeat())
+        await hb2_task
+        hb2_elapsed = time.monotonic() - t1
+        assess_res = await assess_task
+        assert assess_res["engine"] == "phoneme_aligner"
+        assert ticks == 4
+        assert hb2_elapsed < 0.11, f"Event loop blocked during /assess Tier 1: {hb2_elapsed:.3f}s"
+
+    asyncio.run(_verify_non_blocking())
+    assert len(worker_threads) >= 3
+    assert all(name != main_thread_name for name in worker_threads)
+    assert all(name.startswith("pronunciation") for name in worker_threads)
+
+
+def test_tier2_temp_file_cleaned_up_when_write_raises_oserror(monkeypatch):
+    import tempfile as _tempfile
+
+    created_paths: list[str] = []
+    real_ntf = _tempfile.NamedTemporaryFile
+
+    class _FailingWriteFile:
+        def __init__(self, real_file):
+            self._real = real_file
+            self.name = real_file.name
+            created_paths.append(real_file.name)
+
+        def write(self, _data):
+            raise OSError("Simulated disk full")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return self._real.__exit__(exc_type, exc, tb)
+
+    def _wrapped_ntf(*args, **kwargs):
+        return _FailingWriteFile(real_ntf(*args, **kwargs))
+
+    monkeypatch.setattr(pronunciation_service.tempfile, "NamedTemporaryFile", _wrapped_ntf)
+
+    fake_mod = types.ModuleType("openpronounce")
+    fake_mod.compare_audio_with_text = lambda *_args: {"heard_ipa": "/θɪn/"}
+
+    with pytest.raises(OSError, match="Simulated disk full"):
+        pronunciation_service._run_openpronounce_sync(fake_mod, b"RIFFDATA", ".wav", "thin")
+
+    assert len(created_paths) == 1
+    assert not Path(created_paths[0]).exists(), "Temp file must be unlinked even if write() raises OSError"
+    assert not pronunciation_service._OPENPRONOUNCE_LOCK.locked(), "Slot lock must be released after write() error"
+
+
+def test_tier2_metadata_only_words_falls_through_to_top_level_heard_ipa():
+    res = pronunciation_service._normalize_openpronounce_result(
+        {
+            "words": [{"word": "thin"}],
+            "heard_ipa": "/tɪn/",
+        },
+        expected_text="thin",
+        accent="us",
+        duration_ms=450,
+    )
+    assert res["engine"] == "openpronounce_wav2vec2"
+    assert res["heard_ipa"] == "/tɪn/"
+    assert len(res["words"]) == 1
+    assert res["words"][0]["status"] == "approx"
+    assert res["words"][0]["heard_ipa"] == "/tɪn/"
+    assert any("/θ/" in tip for tip in res["coaching_tips_vi"])
+
+
+def test_tier2_score_only_output_does_not_fabricate_heard_ipa_or_phonemes():
+    res_high = pronunciation_service._normalize_openpronounce_result(
+        {"score": 90},
+        expected_text="thin sheep",
+        accent="us",
+        duration_ms=700,
+    )
+    assert res_high["engine"] == "openpronounce_wav2vec2"
+    assert res_high["score"] == 90
+    assert res_high["heard_ipa"] == ""
+    assert res_high["coaching_tips_vi"] == []
+    assert len(res_high["words"]) == 2
+    for w in res_high["words"]:
+        assert w["heard_ipa"] == ""
+        assert w["phonemes"] == []
+
+    res_low = pronunciation_service._normalize_openpronounce_result(
+        {"score": 0.4},
+        expected_text="thin",
+        accent="us",
+        duration_ms=400,
+    )
+    assert res_low["score"] == 40
+    assert res_low["heard_ipa"] == ""
+    assert res_low["coaching_tips_vi"] == []
+    assert res_low["words"][0]["heard_ipa"] == ""
+    assert res_low["words"][0]["phonemes"] == []
+
+
+def test_tier2_timeout_falls_back_to_tier1_and_keeps_thread_lock_held(monkeypatch):
+    monkeypatch.setenv("OPENPRONOUNCE_ENABLED", "1")
+    dummy_wav_b64 = base64.b64encode(b"RIFF\x24\x00\x00\x00WAVEfmt ").decode("ascii")
+
+    started_evt = threading.Event()
+    release_evt = threading.Event()
+    finished_evt = threading.Event()
+    state_lock = threading.Lock()
+    active_calls = 0
+    max_concurrent = 0
+    total_calls = 0
+
+    def _blocking_compare(_audio_path: str, _expected_text: str):
+        nonlocal active_calls, max_concurrent, total_calls
+        with state_lock:
+            total_calls += 1
+            call_num = total_calls
+            active_calls += 1
+            max_concurrent = max(max_concurrent, active_calls)
+        try:
+            if call_num == 1:
+                started_evt.set()
+                release_evt.wait(timeout=2.0)
+            return {"heard_ipa": "/tɪn/"}
+        finally:
+            with state_lock:
+                active_calls -= 1
+            if call_num == 1:
+                finished_evt.set()
+
+    fake_mod = types.ModuleType("openpronounce")
+    fake_mod.compare_audio_with_text = _blocking_compare
+    monkeypatch.setitem(sys.modules, "openpronounce", fake_mod)
+
+    async def _scenario():
+        # Call 1 times out waiting on blocked inference -> falls back to Tier 1
+        res1 = await assess_pronunciation(
+            "thin",
+            "tin",
+            "us",
+            audio_base64=dummy_wav_b64,
+            tier2_timeout_sec=0.05,
+        )
+        assert res1["engine"] == "phoneme_aligner"
+        assert started_evt.is_set()
+        # Thread-owned lock MUST still be held by the in-flight Call 1 worker
+        assert pronunciation_service._OPENPRONOUNCE_LOCK.locked()
+
+        # Call 2 arrives while Call 1 is still running -> must NOT enter inference concurrently
+        res2 = await assess_pronunciation(
+            "thin",
+            "tin",
+            "us",
+            audio_base64=dummy_wav_b64,
+            tier2_timeout_sec=0.05,
+        )
+        assert res2["engine"] == "phoneme_aligner"
+        assert total_calls == 1
+        assert max_concurrent == 1
+
+        # Let Call 1 finish and release the thread-owned lock
+        release_evt.set()
+        assert await asyncio.to_thread(finished_evt.wait, 2.0)
+        # Wait briefly for finally block to release the lock
+        deadline = time.monotonic() + 1.0
+        while pronunciation_service._OPENPRONOUNCE_LOCK.locked() and time.monotonic() < deadline:
+            await asyncio.sleep(0.005)
+        assert not pronunciation_service._OPENPRONOUNCE_LOCK.locked()
+
+        # Call 3 now acquires the slot cleanly and runs Tier 2
+        res3 = await assess_pronunciation(
+            "thin",
+            "thin",
+            "us",
+            audio_base64=dummy_wav_b64,
+            tier2_timeout_sec=1.0,
+        )
+        assert res3["engine"] == "openpronounce_wav2vec2"
+        assert total_calls == 2
+        assert max_concurrent == 1
+
+    try:
+        asyncio.run(_scenario())
+    finally:
+        release_evt.set()
+
+
+# ---------------------------------------------------------------------------
 # Rate Limiting Test
 # ---------------------------------------------------------------------------
 def test_pronunciation_assess_rate_limit_guest():

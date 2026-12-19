@@ -186,3 +186,37 @@ test('Components & CSS: QuizFast TTS only, no raw JSX ->, DictionaryView sub-tab
   assert.ok(lineCount <= 975, `12-dictionary.css must be <= 975 lines, got ${lineCount}`);
   assert.equal(css12.toLowerCase().includes('!important'), false, '12-dictionary.css must contain zero !important');
 });
+
+test('PronunciationLabView CodeRabbit fixes: UK voice for IPA/minimal pairs, empty meaning_en, randomized targetSide', () => {
+  const labSrc = readFrontend('src/components/PronunciationLabView.jsx');
+
+  // 1. UK British voice options passed for IPA chart & minimal pairs, while chunking keeps default voice
+  assert.match(labSrc, /voice:\s*'en-GB-SoniaNeural'/);
+  assert.match(labSrc, /kokoroVoice:\s*'bf_emma'/);
+  assert.match(labSrc, /playAudio\(cleaned,\s*options\)/);
+
+  const ipaPanelMatch = labSrc.match(/function IpaLabPanel[\s\S]*?^function ChunkDrillCard/m);
+  assert.ok(ipaPanelMatch, 'IpaLabPanel block must be present');
+  const ipaPanelSrc = ipaPanelMatch[0];
+  assert.match(ipaPanelSrc, /speakIpaText\(/, 'IpaLabPanel must play audio via UK speakIpaText');
+  assert.doesNotMatch(ipaPanelSrc, /\bspeakText\(/, 'IpaLabPanel must not bypass UK voice with bare speakText');
+
+  const chunkSectionMatch = labSrc.match(/function ChunkDrillCard[\s\S]*$/);
+  assert.ok(chunkSectionMatch, 'Chunking panels must be present');
+  const chunkSectionSrc = chunkSectionMatch[0];
+  assert.match(chunkSectionSrc, /\bspeakText\(/, 'Chunking mode must keep user default voice via speakText');
+  assert.doesNotMatch(chunkSectionSrc, /speakIpaText\(/, 'Chunking mode must not force UK IPA voice');
+
+  // 2. toChunkCardEntry must NOT pollute meaning_en with Vietnamese usageNoteVi
+  const chunkEntryMatch = labSrc.match(/function toChunkCardEntry[\s\S]*?^\}/m);
+  assert.ok(chunkEntryMatch, 'toChunkCardEntry must be present');
+  assert.match(chunkEntryMatch[0], /meaning_en:\s*''/);
+  assert.match(chunkEntryMatch[0], /note_vi:\s*item\.usageNoteVi\s*\|\|\s*''/);
+  assert.doesNotMatch(chunkEntryMatch[0], /meaning_en:\s*item\.usageNoteVi/);
+
+  // 3. Minimal pairs quiz must genuinely randomize targetSide via Math.random() in React state
+  assert.match(labSrc, /Math\.random\(\)\s*<\s*0\.5\s*\?\s*'A'\s*:\s*'B'/);
+  assert.match(ipaPanelSrc, /useState\(\(\)\s*=>\s*pickRandomTargetSide\(\)\)/);
+  assert.match(ipaPanelSrc, /setTargetSide\(pickRandomTargetSide\(\)\)/);
+  assert.doesNotMatch(ipaPanelSrc, /%\s*2\s*===\s*0/, 'Must not use broken even-parity modulo formula for targetSide');
+});

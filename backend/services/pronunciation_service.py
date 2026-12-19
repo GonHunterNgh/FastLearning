@@ -12,9 +12,11 @@ Tier 1 (Always-On, Zero-OOM, <5MB RAM, 0ms cold start):
 
 Tier 2 (Optional `OPENPRONOUNCE_ENABLED=1` Wav2Vec2 Adapter):
   - Lazy-imports `openpronounce` and executes `compare_audio_with_text` in
-    `asyncio.to_thread` guarded by module-level `asyncio.Semaphore(1)` so
-    concurrent requests never OOM.
-  - Gracefully falls back to Tier 1 when disabled, unavailable, or audio absent.
+    `asyncio.to_thread` guarded by a thread-owned `threading.Lock()` and shared
+    deadline budget so timed-out/cancelled coroutines never allow concurrent
+    Wav2Vec2 runs to OOM.
+  - Gracefully falls back to Tier 1 when disabled, unavailable, busy, timed out,
+    or audio absent.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import functools
 import importlib
 import logging
 import os
@@ -29,6 +32,10 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
+import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from typing import Any, Literal
 
@@ -40,9 +47,29 @@ Accent = Literal["us", "uk"]
 
 MAX_DECODED_AUDIO_BYTES = int(2.5 * 1024 * 1024)  # 2.5 MB
 ESPEAK_TIMEOUT_SECONDS = 1.5
+OPENPRONOUNCE_TIMEOUT_SEC = 8.0
 
-# Serializes optional Tier 2 Wav2Vec2 inference so concurrent requests never OOM.
-_OPENPRONOUNCE_SEMAPHORE = asyncio.Semaphore(1)
+# Bounded executor for sync Tier 1 lookups (OOV espeak-ng subprocess) and phoneme alignment.
+_PRONUNCIATION_EXECUTOR = ThreadPoolExecutor(
+    max_workers=4,
+    thread_name_prefix="pronunciation",
+)
+
+# Thread-owned lock serializing optional Tier 2 Wav2Vec2 inference so concurrent
+# requests never OOM even if a waiting/timed-out coroutine cancels early.
+_OPENPRONOUNCE_LOCK = threading.Lock()
+
+
+async def run_in_pronunciation_executor(
+    fn: Callable[..., Any],
+    /,
+    *args: Any,
+    **kwargs: Any,
+) -> Any:
+    """Offload blocking pronunciation lookup/alignment onto the bounded ThreadPoolExecutor."""
+    loop = asyncio.get_running_loop()
+    call = functools.partial(fn, *args, **kwargs) if (args or kwargs) else fn
+    return await loop.run_in_executor(_PRONUNCIATION_EXECUTOR, call)
 
 # Canonical CMU39 viseme code set (41 symbols including H/HH and REST).
 VALID_CMU39_VISEMES: frozenset[str] = frozenset(
@@ -569,9 +596,9 @@ def _rule_based_g2p(word: str, accent: Accent = "us") -> str:
         ch = core[i]
         nxt = core[i + 1] if i + 1 < n else ""
         # Soft c/g before e/i/y
-        if ch == "c" and nxt in "eiy":
+        if ch == "c" and bool(nxt) and nxt in "eiy":
             out.append("s")
-        elif ch == "g" and nxt in "eiy":
+        elif ch == "g" and bool(nxt) and nxt in "eiy":
             out.append("dʒ")
         elif ch == "y" and i == n - 1 and n > 1:
             out.append("i")
@@ -609,8 +636,9 @@ def _normalize_external_ipa(raw_ipa: str) -> str:
         ("t͜ʃ", "tʃ"),
         ("d͜ʒ", "dʒ"),
         ("g", "ɡ"),
-        ("ɝ", "ɜː"),
-        ("ɚ", "ə"),
+        ("ɝː", "ɜːɹ"),
+        ("ɝ", "ɜːɹ"),
+        ("ɚ", "əɹ"),
         ("ɛə", "eə"),
         ("ɫ", "l"),
         ("ːː", "ː"),
@@ -1398,18 +1426,48 @@ def _decode_audio_base64(audio_base64: str) -> tuple[bytes, str] | None:
     return decoded, ext
 
 
+def _resolve_openpronounce_timeout(timeout_sec: float | None = None) -> float:
+    """Resolve effective end-to-end Tier 2 timeout budget in seconds."""
+    if timeout_sec is not None:
+        return max(0.0, float(timeout_sec))
+    raw_env = os.getenv("OPENPRONOUNCE_TIMEOUT_SEC")
+    if raw_env:
+        try:
+            parsed = float(raw_env)
+            if parsed > 0:
+                return parsed
+        except ValueError:
+            pass
+    return float(OPENPRONOUNCE_TIMEOUT_SEC)
+
+
 def _run_openpronounce_sync(
     openpronounce_mod: Any,
     audio_bytes: bytes,
     ext: str,
     expected_text: str,
+    *,
+    deadline: float | None = None,
 ) -> Any:
-    """Blocking call executed inside `asyncio.to_thread` with guaranteed temp-file cleanup."""
+    """Blocking call executed in a worker thread with thread-owned slot lock & temp cleanup."""
+    if deadline is not None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None
+        acquired = _OPENPRONOUNCE_LOCK.acquire(timeout=remaining)
+    else:
+        acquired = _OPENPRONOUNCE_LOCK.acquire(blocking=True)
+
+    if not acquired:
+        return None
+
     tmp_path = ""
     try:
+        if deadline is not None and time.monotonic() >= deadline:
+            return None
         with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tmp:
-            tmp.write(audio_bytes)
             tmp_path = tmp.name
+            tmp.write(audio_bytes)
         return openpronounce_mod.compare_audio_with_text(tmp_path, expected_text)
     finally:
         if tmp_path:
@@ -1417,6 +1475,7 @@ def _run_openpronounce_sync(
                 os.unlink(tmp_path)
             except OSError:
                 pass
+        _OPENPRONOUNCE_LOCK.release()
 
 
 def _normalize_openpronounce_result(
@@ -1465,16 +1524,17 @@ def _normalize_openpronounce_result(
                     "visemes": phonemes_to_visemes(h_ph),
                 }
             )
-        # Ensure phoneme-based comparison runs even if label matches expected word
-        for he in heard_entries:
-            he["word"] = f"__acoustic_{he['ipa']}"
-        res = _build_assessment_from_word_pairs(
-            exp_words,
-            [h for h in heard_entries if h["phonemes"]],
-            engine="openpronounce_wav2vec2",
-            duration_ms=duration_ms,
-        )
-        return res
+        usable_entries = [h for h in heard_entries if h["phonemes"]]
+        if usable_entries:
+            # Ensure phoneme-based comparison runs even if label matches expected word
+            for he in usable_entries:
+                he["word"] = f"__acoustic_{he['ipa']}"
+            return _build_assessment_from_word_pairs(
+                exp_words,
+                usable_entries,
+                engine="openpronounce_wav2vec2",
+                duration_ms=duration_ms,
+            )
 
     # Case 2: Adapter returned utterance-level heard/predicted IPA string
     heard_ipa_raw = (
@@ -1521,9 +1581,9 @@ def _normalize_openpronounce_result(
             duration_ms=duration_ms,
         )
 
-    # Case 4: Minimal score-only response
+    # Case 4: Minimal score-only response (never fabricate heard_ipa, per-phoneme status, or tips)
     raw_score = data.get("score")
-    if isinstance(raw_score, (int, float)):
+    if isinstance(raw_score, (int, float)) and not isinstance(raw_score, bool):
         pct = raw_score * 100.0 if 0.0 <= raw_score <= 1.0 else float(raw_score)
         score_int = max(0, min(100, round(pct)))
         err = round(1.0 - (score_int / 100.0), 4)
@@ -1533,17 +1593,9 @@ def _normalize_openpronounce_result(
                 "word": w["word"],
                 "status": word_status,
                 "expected_ipa": w["ipa"],
-                "heard_ipa": w["ipa"] if word_status == "ok" else "",
+                "heard_ipa": "",
                 "confidence": round(score_int / 100.0, 3),
-                "phonemes": [
-                    {
-                        "expected": p,
-                        "heard": p if word_status == "ok" else None,
-                        "status": word_status,
-                        "tip_vi": None if word_status == "ok" else get_phoneme_tip_vi(p, None),
-                    }
-                    for p in w["phonemes"]
-                ],
+                "phonemes": [],
                 "visemes": w["visemes"],
             }
             for w in exp_words
@@ -1552,11 +1604,11 @@ def _normalize_openpronounce_result(
             "score": score_int,
             "engine": "openpronounce_wav2vec2",
             "expected_ipa": exp_info["ipa_text"],
-            "heard_ipa": exp_info["ipa_text"] if word_status == "ok" else "",
+            "heard_ipa": "",
             "phoneme_error_rate": err,
             "word_error_rate": err,
             "words": words_out,
-            "coaching_tips_vi": _collect_top_tips(words_out, limit=3),
+            "coaching_tips_vi": [],
         }
 
     raise ValueError("Unsupported openpronounce response format")
@@ -1568,6 +1620,7 @@ async def assess_pronunciation(
     accent: Accent = "us",
     duration_ms: int | None = None,
     audio_base64: str | None = None,
+    tier2_timeout_sec: float | None = None,
 ) -> dict[str, Any]:
     """Assess pronunciation using Tier 2 (if enabled & available) with graceful Tier 1 fallback."""
     if os.getenv("OPENPRONOUNCE_ENABLED") == "1" and audio_base64:
@@ -1577,26 +1630,41 @@ async def assess_pronunciation(
                 openpronounce_mod = importlib.import_module("openpronounce")
                 if hasattr(openpronounce_mod, "compare_audio_with_text"):
                     audio_bytes, ext = decoded_pair
-                    async with _OPENPRONOUNCE_SEMAPHORE:
-                        raw_result = await asyncio.to_thread(
-                            _run_openpronounce_sync,
-                            openpronounce_mod,
-                            audio_bytes,
-                            ext,
-                            expected_text,
+                    budget = _resolve_openpronounce_timeout(tier2_timeout_sec)
+                    if budget > 0:
+                        deadline = time.monotonic() + budget
+                        raw_result = await asyncio.wait_for(
+                            asyncio.to_thread(
+                                _run_openpronounce_sync,
+                                openpronounce_mod,
+                                audio_bytes,
+                                ext,
+                                expected_text,
+                                deadline=deadline,
+                            ),
+                            timeout=budget,
                         )
-                    return _normalize_openpronounce_result(
-                        raw_result,
-                        expected_text=expected_text,
-                        accent=accent,
-                        duration_ms=duration_ms,
-                    )
+                        if raw_result is not None:
+                            return await run_in_pronunciation_executor(
+                                _normalize_openpronounce_result,
+                                raw_result,
+                                expected_text=expected_text,
+                                accent=accent,
+                                duration_ms=duration_ms,
+                            )
+                        logger.warning(
+                            "Tier 2 openpronounce skipped (slot busy or deadline exceeded after %.2fs); falling back to Tier 1.",
+                            budget,
+                        )
             except ImportError:
                 logger.info("OPENPRONOUNCE_ENABLED=1 but 'openpronounce' is not installed; falling back to Tier 1.")
+            except asyncio.TimeoutError:
+                logger.warning("Tier 2 openpronounce timed out; falling back to Tier 1.")
             except Exception as exc:
                 logger.warning("Tier 2 openpronounce inference failed (%s); falling back to Tier 1.", exc)
 
-    return assess_pronunciation_tier1(
+    return await run_in_pronunciation_executor(
+        assess_pronunciation_tier1,
         expected_text=expected_text,
         spoken_transcript=spoken_transcript,
         accent=accent,
