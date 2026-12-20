@@ -217,7 +217,7 @@ test('audioEngine: idle loadModel respects canPrefetchLocally(), _kokoroErrorCac
   }
 });
 
-test('dictionaryApi: playDictionaryAudio routes through audioEngine LRU cache and does not re-POST /api/tts on repeat click', async () => {
+test('dictionaryApi: playDictionaryAudio routes through human-audio LRU cache and never calls /api/tts', async () => {
   const { playDictionaryAudio } = await import('../src/services/dictionaryApi.js');
   const { audioEngine } = await import('../src/services/audioEngine.js');
 
@@ -226,13 +226,14 @@ test('dictionaryApi: playDictionaryAudio routes through audioEngine LRU cache an
   const origLs = globalThis.localStorage;
   const origUrl = globalThis.URL;
 
+  let humanGets = 0;
   let ttsPosts = 0;
   try {
     globalThis.localStorage = createStorageMock({
       quizlet_jenny_settings_v1: JSON.stringify({ useLocalKokoroTTS: false }),
     });
     globalThis.URL = {
-      createObjectURL: () => `blob:dict-${ttsPosts}`,
+      createObjectURL: () => `blob:dict-${humanGets}`,
       revokeObjectURL: () => {},
     };
     globalThis.Audio = class {
@@ -241,7 +242,12 @@ test('dictionaryApi: playDictionaryAudio routes through audioEngine LRU cache an
       pause() {}
     };
     globalThis.fetch = async (url) => {
-      if (String(url).includes('/api/tts')) {
+      const s = String(url);
+      if (s.includes('/api/dict/human-audio')) {
+        humanGets++;
+        return { ok: true, status: 200, blob: async () => new Blob([new Uint8Array(64)], { type: 'audio/mpeg' }) };
+      }
+      if (s.includes('/api/tts')) {
         ttsPosts++;
         return { ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(8) };
       }
@@ -253,7 +259,8 @@ test('dictionaryApi: playDictionaryAudio routes through audioEngine LRU cache an
     await playDictionaryAudio(word, { accent: 'uk' });
     await playDictionaryAudio(word, { accent: 'uk' });
 
-    assert.equal(ttsPosts, 1, 'Repeat clicks must reuse audioEngine LRU cache instead of re-POSTing /api/tts');
+    assert.equal(humanGets, 1, 'Repeat clicks must reuse audioEngine LRU cache instead of re-fetching human-audio');
+    assert.equal(ttsPosts, 0, 'playDictionaryAudio must never call /api/tts');
     audioEngine.stop();
   } finally {
     globalThis.fetch = origFetch;

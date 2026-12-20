@@ -32,9 +32,12 @@ def test_normalize_to_cambridge_ipa_stress_and_dots():
     assert normalize_to_cambridge_ipa("/ˌækwɪzˈɪʃən/", accent="uk", word="acquisition") == "/ˌæk.wɪˈzɪʃ.ən/"
     assert normalize_to_cambridge_ipa("/kˈʌmftəbəl/", accent="uk", word="comfortable") == "/ˈkʌmf.tə.bəl/"
     assert normalize_to_cambridge_ipa("/ˈkʌmfɚtəbəɫ/", accent="us", word="comfortable") == "/ˈkʌm.fər.tə.bəl/"
+    assert normalize_to_cambridge_ipa("/bˈʊk/", accent="uk", word="book") == "/ˈbʊk/"
+    assert normalize_to_cambridge_ipa("/kˈæt/", accent="uk", word="cat") == "/ˈkæt/"
     assert normalize_to_cambridge_ipa("/ðə", accent="uk", word="the") == "/ðə/"
     assert normalize_to_cambridge_ipa("/ˈðə/", accent="us", word="the") == "/ðə/"
     assert normalize_to_cambridge_ipa("/ˈprez.ənt/; prɪˈzent/", accent="uk", word="present") == "/ˈprez.ənt/; /prɪˈzent/"
+    assert normalize_to_cambridge_ipa("/maʊθ/ (n.); /maʊð/ (v.)", accent="uk", word="mouth") == "/maʊθ/ (n.); /maʊð/ (v.)"
     assert normalize_to_cambridge_ipa("/maʊθ (n); maʊð (v)/", accent="uk", word="mouth") == "/maʊθ/ (n); /maʊð/ (v)"
 
 
@@ -42,6 +45,8 @@ def test_normalize_to_cambridge_ipa_phrases_and_syllable_count():
     assert normalize_to_cambridge_ipa("/teɪk ɔf/", accent="us") == "/teɪk ɔf/"
     assert count_syllables_from_ipa("/əˈbæn.dən/") == 3
     assert count_syllables_from_ipa("/ˌæk.wɪˈzɪʃ.ən/") == 4
+    assert count_syllables_from_ipa("/ˈprez.ənt/; /prɪˈzent/") == 2
+    assert count_syllables_from_ipa("/maʊθ/ (n.); /maʊð/ (v.)") == 1
     assert count_syllables_from_ipa("/ðə/") == 1
     assert count_syllables_from_ipa("") == 0
 
@@ -52,6 +57,8 @@ def test_syllabify_english_word():
     assert syllabify_english_word("comfortable") == "com·fort·a·ble"
     assert syllabify_english_word("ability") == "a·bil·i·ty"
     assert syllabify_english_word("schedule") == "sched·ule"
+    assert syllabify_english_word("being") == "be·ing"
+    assert syllabify_english_word("poem") == "po·em"
     assert syllabify_english_word("the") == "the"
     assert syllabify_english_word("take off") == "take off"
     assert syllabify_english_word("") == ""
@@ -126,6 +133,30 @@ def test_select_best_human_audio_url_strict_accent_and_pos():
     )
 
 
+class _FakeStreamCtx:
+    def __init__(self, resp):
+        self._resp = resp
+
+    async def __aenter__(self):
+        return self._resp
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+
+def _make_stream_resp(status_code: int, url: str, content: bytes):
+    resp = MagicMock()
+    resp.status_code = status_code
+    resp.url = url
+
+    async def _aiter_bytes(chunk_size=16384):
+        for i in range(0, len(content), chunk_size):
+            yield content[i:i + chunk_size]
+
+    resp.aiter_bytes = _aiter_bytes
+    return _FakeStreamCtx(resp)
+
+
 def test_human_audio_service_cache_hit_and_miss(tmp_path: Path, monkeypatch):
     import config
 
@@ -145,13 +176,15 @@ def test_human_audio_service_cache_hit_and_miss(tmp_path: Path, monkeypatch):
             }
         }
     }
-    audio_resp = MagicMock()
-    audio_resp.status_code = 200
-    audio_resp.url = "https://upload.wikimedia.org/wikipedia/commons/transcoded/a/b/En-uk-schedule.ogg/En-uk-schedule.ogg.mp3"
-    audio_resp.content = fake_mp3
+    audio_ctx = _make_stream_resp(
+        200,
+        "https://upload.wikimedia.org/wikipedia/commons/transcoded/a/b/En-uk-schedule.ogg/En-uk-schedule.ogg.mp3",
+        fake_mp3,
+    )
 
     mock_client = MagicMock()
-    mock_client.get = AsyncMock(side_effect=[meta_resp, audio_resp])
+    mock_client.get = AsyncMock(return_value=meta_resp)
+    mock_client.stream = MagicMock(return_value=audio_ctx)
 
     with patch.object(human_audio_service, "_get_http_client", return_value=mock_client):
         res1 = asyncio.run(human_audio_service.fetch_or_get_human_audio("schedule", accent="uk"))
@@ -161,13 +194,20 @@ def test_human_audio_service_cache_hit_and_miss(tmp_path: Path, monkeypatch):
         assert path1.is_file()
         assert path1.read_bytes() == fake_mp3
 
+        # Shared audio_serve ledger counts human/ files inside total AUDIO_CACHE_DIR usage
+        from services.audio_serve import get_audio_cache_stats
+        stats = get_audio_cache_stats(tmp_path)
+        assert stats["audio_files"] == 1
+        assert stats["audio_bytes"] == len(fake_mp3)
+
         # Second call hits disk cache without any HTTP request
         res2 = asyncio.run(human_audio_service.fetch_or_get_human_audio("schedule", accent="uk"))
         assert res2 is not None
         path2, hit2 = res2
         assert hit2 is True
         assert path2 == path1
-        assert mock_client.get.await_count == 2
+        assert mock_client.get.await_count == 1
+        assert mock_client.stream.call_count == 1
 
         # Missing accent populates negative miss cache -> no repeat lookup
         miss_resp = MagicMock()
@@ -187,8 +227,15 @@ def test_human_audio_service_cache_hit_and_miss(tmp_path: Path, monkeypatch):
         assert asyncio.run(human_audio_service.fetch_or_get_human_audio("abandon", accent="uk")) is None
         assert mock_client.get.await_count == 1
 
+        # Upstream 503 raises UpstreamAudioError and does NOT poison miss cache
+        err_resp = MagicMock()
+        err_resp.status_code = 503
+        mock_client.get = AsyncMock(return_value=err_resp)
+        with pytest.raises(human_audio_service.UpstreamAudioError):
+            asyncio.run(human_audio_service.fetch_or_get_human_audio("transientword", accent="uk"))
 
-def test_human_audio_service_rejects_non_mp3(tmp_path: Path, monkeypatch):
+
+def test_human_audio_service_rejects_non_mp3_and_oversize_stream(tmp_path: Path, monkeypatch):
     import config
 
     monkeypatch.setattr(config, "AUDIO_CACHE_DIR", str(tmp_path))
@@ -206,16 +253,41 @@ def test_human_audio_service_rejects_non_mp3(tmp_path: Path, monkeypatch):
             }
         }
     }
-    bad_resp = MagicMock()
-    bad_resp.status_code = 200
-    bad_resp.url = "https://upload.wikimedia.org/wikipedia/commons/transcoded/a/b/En-uk-test.ogg/En-uk-test.ogg.mp3"
-    bad_resp.content = b"OggS" + b"\x00" * 512
+    bad_ctx = _make_stream_resp(
+        200,
+        "https://upload.wikimedia.org/wikipedia/commons/transcoded/a/b/En-uk-test.ogg/En-uk-test.ogg.mp3",
+        b"OggS" + b"\x00" * 512,
+    )
 
     mock_client = MagicMock()
-    mock_client.get = AsyncMock(side_effect=[meta_resp, bad_resp])
+    mock_client.get = AsyncMock(return_value=meta_resp)
+    mock_client.stream = MagicMock(return_value=bad_ctx)
 
     with patch.object(human_audio_service, "_get_http_client", return_value=mock_client):
         assert asyncio.run(human_audio_service.fetch_or_get_human_audio("test", accent="uk")) is None
+
+    # Oversize stream is aborted cleanly and rejected
+    oversize_ctx = _make_stream_resp(
+        200,
+        "https://upload.wikimedia.org/wikipedia/commons/transcoded/a/b/En-uk-test.ogg/En-uk-test.ogg.mp3",
+        b"ID3" + b"\x00" * (human_audio_service.MAX_AUDIO_BYTES + 1024),
+    )
+    meta_big = MagicMock()
+    meta_big.status_code = 200
+    meta_big.json.return_value = {
+        "query": {
+            "pages": {
+                "1": {
+                    "title": "File:en-uk-bigword.ogg",
+                    "imageinfo": [{"url": "https://upload.wikimedia.org/wikipedia/commons/a/b/En-uk-bigword.ogg"}],
+                }
+            }
+        }
+    }
+    mock_client.get = AsyncMock(return_value=meta_big)
+    mock_client.stream = MagicMock(return_value=oversize_ctx)
+    with patch.object(human_audio_service, "_get_http_client", return_value=mock_client):
+        assert asyncio.run(human_audio_service.fetch_or_get_human_audio("bigword", accent="uk")) is None
 
 
 def test_dict_human_audio_endpoint(tmp_path: Path, monkeypatch):
@@ -239,6 +311,12 @@ def test_dict_human_audio_endpoint(tmp_path: Path, monkeypatch):
 
     with patch("routes.dictionary_routes.fetch_or_get_human_audio", new=AsyncMock(return_value=None)):
         assert client.get("/api/dict/human-audio?word=nonexistentwordxyz&accent=uk").status_code == 404
+
+    with patch(
+        "routes.dictionary_routes.fetch_or_get_human_audio",
+        new=AsyncMock(side_effect=human_audio_service.UpstreamAudioError("timeout")),
+    ):
+        assert client.get("/api/dict/human-audio?word=timeoutword&accent=uk").status_code == 503
 
 
 def test_phonetics_validation_rejects_bad_word():

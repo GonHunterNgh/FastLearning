@@ -11,9 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-import os
 import re
-import tempfile
 import threading
 import time
 import urllib.parse
@@ -24,9 +22,13 @@ from typing import Literal
 import config
 import httpx
 
-from services.audio_serve import is_audio_cache_full, maybe_trigger_audio_cache_alert
+from services.audio_serve import admit_and_write_subpath_audio
 
 logger = logging.getLogger("quizfast.human_audio")
+
+
+class UpstreamAudioError(RuntimeError):
+    """Raised when Wiktionary/Wikimedia upstream fails transiently (429/5xx/network)."""
 
 WORD_RE = re.compile(r"^[a-zA-Z][a-zA-Z'\-]{0,48}$")
 ALLOWED_AUDIO_HOSTS = frozenset({"upload.wikimedia.org"})
@@ -282,35 +284,17 @@ def select_best_human_audio_url(
     return best_url
 
 
-def _atomic_write_mp3(dest: Path, data: bytes) -> bool:
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    cache_root = Path(config.AUDIO_CACHE_DIR)
-    full, stats = is_audio_cache_full(cache_root, incoming_bytes=len(data))
-    if full:
-        maybe_trigger_audio_cache_alert(cache_root, "full", stats)
-        return False
-    fd, tmp_name = tempfile.mkstemp(prefix=".human_", suffix=".tmp", dir=str(dest.parent))
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp_name, dest)
-        return True
-    except Exception as exc:
-        logger.warning("Failed atomic write for %s: %s", dest.name, exc)
-        if os.path.exists(tmp_name):
-            os.unlink(tmp_name)
-        return False
-
-
 async def fetch_or_get_human_audio(
     word: str,
     *,
     accent: str = "any",
     pos: str = "",
 ) -> tuple[Path, bool] | None:
-    """Return (mp3_path, cache_hit) for a single English word, or None on miss/error."""
+    """Return (mp3_path, cache_hit) for a single English word, None on genuine miss.
+
+    Raises UpstreamAudioError on transient upstream errors (429/5xx/network/download failure)
+    so callers return 502/503 instead of caching a false 404.
+    """
     w_low = normalize_word(word)
     acc = normalize_accent(accent)
     pos_norm = normalize_pos(pos)
@@ -336,16 +320,17 @@ async def fetch_or_get_human_audio(
     try:
         resp = await client.get(WIKTIONARY_API_URL, params=params)
         if resp.status_code != 200:
-            # Do not poison miss cache on transient 429/5xx
-            return None
+            raise UpstreamAudioError(f"Wiktionary lookup HTTP {resp.status_code}")
         data = resp.json()
         pages = ((data or {}).get("query") or {}).get("pages") or {}
         if not isinstance(pages, dict):
             _record_miss(mkey)
             return None
+    except UpstreamAudioError:
+        raise
     except Exception as exc:
         logger.debug("Wiktionary audio lookup failed for %s: %s", w_low, exc)
-        return None
+        raise UpstreamAudioError("Wiktionary lookup failed") from exc
 
     candidates: list[tuple[str, str]] = []
     for page in pages.values():
@@ -367,22 +352,37 @@ async def fetch_or_get_human_audio(
         return None
 
     try:
-        audio_resp = await client.get(chosen_url)
-        if audio_resp.status_code != 200:
-            return None
-        final_url = str(audio_resp.url)
-        if not is_allowed_audio_url(final_url):
-            logger.warning("Blocked disallowed redirect host for human audio: %s", final_url)
-            return None
-        audio_bytes = audio_resp.content
-        if len(audio_bytes) > MAX_AUDIO_BYTES or not is_valid_mp3(audio_bytes):
-            _record_miss(mkey)
-            return None
+        async with client.stream("GET", chosen_url) as audio_resp:
+            if audio_resp.status_code == 404:
+                _record_miss(mkey)
+                return None
+            if audio_resp.status_code != 200:
+                raise UpstreamAudioError(f"Wikimedia download HTTP {audio_resp.status_code}")
+            final_url = str(audio_resp.url)
+            if not is_allowed_audio_url(final_url):
+                logger.warning("Blocked disallowed redirect host for human audio: %s", final_url)
+                raise UpstreamAudioError("Disallowed redirect host")
+            chunks: list[bytes] = []
+            total = 0
+            async for chunk in audio_resp.aiter_bytes(chunk_size=16384):
+                total += len(chunk)
+                if total > MAX_AUDIO_BYTES:
+                    _record_miss(mkey)
+                    return None
+                chunks.append(chunk)
+            audio_bytes = b"".join(chunks)
+            if not is_valid_mp3(audio_bytes):
+                _record_miss(mkey)
+                return None
+    except UpstreamAudioError:
+        raise
     except Exception as exc:
         logger.debug("Wikimedia MP3 download failed for %s (%s): %s", w_low, chosen_url, exc)
-        return None
+        raise UpstreamAudioError("Wikimedia MP3 download failed") from exc
 
-    wrote = _atomic_write_mp3(dest, audio_bytes)
-    if not wrote and not dest.is_file():
+    written, _status, _stats = admit_and_write_subpath_audio(
+        Path(config.AUDIO_CACHE_DIR), "human", dest.name, audio_bytes
+    )
+    if not written and not dest.is_file():
         return None
     return dest, False

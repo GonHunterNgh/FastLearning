@@ -1508,13 +1508,15 @@ export class AudioEngine {
     }
   }
 
-  async playHumanWordOrKokoro(word, { accent = 'any', pos = '', ipa = '', lemmaId = null, rate = '0%' } = {}) {
+  async playHumanWordOrKokoro(word, { accent = 'any', pos = '', ipa = '', lemmaId = null, rate = null, localOnly = true } = {}) {
     const clean = cleanTextForTTS(String(word || '')).trim();
     if (!clean) return;
+    const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
+    const effectiveRate = rate || settings.speechRate || this.activeRate || '0%';
     const fallbackVoice = accent === 'us' ? 'en-US-JennyNeural' : 'en-GB-SoniaNeural';
     const isSingleWord = /^[a-zA-Z][a-zA-Z'-]{0,48}$/.test(clean);
     if (!isSingleWord || typeof fetch !== 'function') {
-      return this.play(clean, { voice: fallbackVoice, rate, ipa, lemmaId, skipHumanAudio: true });
+      return this.play(clean, { voice: fallbackVoice, rate: effectiveRate, ipa, lemmaId, skipHumanAudio: true, localOnly });
     }
 
     const normAccent = accent === 'uk' || accent === 'us' ? accent : 'any';
@@ -1559,8 +1561,11 @@ export class AudioEngine {
       try {
         const params = new URLSearchParams({ word: clean.toLowerCase(), accent: normAccent });
         if (humanPos) params.set('pos', humanPos);
+        const token = typeof this._getCurrentAuthToken === 'function' ? this._getCurrentAuthToken() : '';
+        const headers = token ? { Authorization: `Bearer ${token}` } : undefined;
         const resp = await fetch(`/api/dict/human-audio?${params.toString()}`, {
           method: 'GET',
+          headers,
           signal: controller ? controller.signal : undefined,
         });
         if (resp.ok) {
@@ -1589,8 +1594,8 @@ export class AudioEngine {
       return this.fallbackHTML5Play(blobUrl, 1.0);
     }
 
-    // 3. Seamless fallback to Kokoro On-Device with Cambridge IPA (Azure only if Kokoro unavailable)
-    return this.play(clean, { voice: fallbackVoice, rate, ipa, lemmaId, skipHumanAudio: true });
+    // 3. Seamless fallback to Kokoro On-Device with Cambridge IPA (blocks Azure when localOnly=true)
+    return this.play(clean, { voice: fallbackVoice, rate: effectiveRate, ipa, lemmaId, skipHumanAudio: true, localOnly });
   }
 
   async _fetchAzureAudioUrl(text, azureVoice, rate, settings, audioCtx, abortController, isCancelled, lemmaId = null) {
@@ -1709,7 +1714,8 @@ export class AudioEngine {
           pos: customOptions.pos || '',
           ipa: customOptions.ipa || '',
           lemmaId: customOptions.lemmaId || null,
-          rate: customOptions.rate || '0%',
+          rate: customOptions.rate || null,
+          localOnly: Boolean(customOptions.localOnly),
         });
       }
     }
@@ -1728,8 +1734,9 @@ export class AudioEngine {
     }
 
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
+    const localOnly = Boolean(customOptions.localOnly);
     // forceAzure: cổng nghe thử giọng khi Kokoro chưa ready -> đi thẳng server TTS, không tải model
-    const useKokoro = !customOptions.forceAzure && Boolean(settings.useLocalKokoroTTS);
+    const useKokoro = !customOptions.forceAzure && (localOnly || Boolean(settings.useLocalKokoroTTS));
     const requestedAccentLang = typeof customOptions.voice === 'string'
       ? (customOptions.voice.startsWith('en-GB-') ? 'en-gb' : customOptions.voice.startsWith('en-US-') ? 'en-us' : null)
       : null;
@@ -1907,6 +1914,9 @@ export class AudioEngine {
 
         if (isCancelled()) return null;
         if (useKokoro && this.blobCache.has(kokoroKey)) return this.blobCache.get(kokoroKey);
+        if (localOnly) {
+          throw new Error('KOKORO_LOCAL_ONLY_UNAVAILABLE');
+        }
         if (this.blobCache.has(azureKey)) return this.blobCache.get(azureKey);
         if (audioCtx?.state === 'running' && this.audioBufferCache.has(azureKey)) return this.blobCache.get(azureKey) || null;
         return this._getOrCreateAzureFetch(text, azureVoice, rate, settings, audioCtx, { timeoutMs: 12000, lemmaId: customLemmaId || null });
@@ -1949,6 +1959,7 @@ export class AudioEngine {
     }
 
     if (!resolvedUrl && playBufferKey) {
+      if (localOnly) return;
       // audioBufferCache hit nhưng blobCache đã evict và AudioContext chưa running -> lấy lại từ IDB/server tránh im lặng
       resolvedUrl = await this._raceWithSignal(
         this._getOrCreateAzureFetch(text, azureVoice, rate, settings, audioCtx, { timeoutMs: 12000, lemmaId: customLemmaId || null }),

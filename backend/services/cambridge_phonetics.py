@@ -51,19 +51,35 @@ _ORTHO_EXCEPTIONS: dict[str, str] = {
     "abdominal": "ab·dom·i·nal",
     "acquisition": "ac·qui·si·tion",
     "amusement": "a·muse·ment",
+    "area": "ar·e·a",
+    "being": "be·ing",
+    "client": "cli·ent",
     "comfortable": "com·fort·a·ble",
+    "create": "cre·ate",
+    "diet": "di·et",
+    "doing": "do·ing",
     "environment": "en·vi·ron·ment",
     "extraordinary": "ex·traor·di·nar·y",
     "fluid": "flu·id",
+    "giant": "gi·ant",
+    "going": "go·ing",
+    "idea": "i·de·a",
     "important": "im·por·tant",
     "interesting": "in·ter·est·ing",
+    "museum": "mu·se·um",
     "necessary": "nec·es·sar·y",
     "opportunity": "op·por·tu·ni·ty",
+    "poem": "po·em",
+    "poet": "po·et",
     "presentation": "pres·en·ta·tion",
     "pronunciation": "pro·nun·ci·a·tion",
+    "quiet": "qui·et",
+    "radio": "ra·di·o",
     "schedule": "sched·ule",
+    "science": "sci·ence",
     "temperature": "tem·per·a·ture",
     "vegetable": "veg·e·ta·ble",
+    "video": "vid·e·o",
     "vocabulary": "vo·cab·u·lar·y",
 }
 
@@ -213,7 +229,9 @@ def _syllabify_ipa_word(core: str, *, accent: str) -> str:
     tokens = _tokenize_ipa(norm)
     vowel_positions = [idx for idx, (kind, _) in enumerate(tokens) if kind == "vowel"]
     if len(vowel_positions) <= 1:
-        return "".join(val for _, val in tokens)
+        stress = next((val for kind, val in tokens if kind == "stress"), "")
+        body = "".join(val for kind, val in tokens if kind != "stress")
+        return f"{stress}{body}" if (vowel_positions and stress) else body
 
     # Identify stress attached to each vowel nucleus (either immediately before vowel
     # OR earlier in the preceding consonant cluster)
@@ -317,8 +335,8 @@ def normalize_to_cambridge_ipa(raw_ipa: str | None, *, accent: str = "uk", word:
             part_clean = part.strip().strip("/[]").strip()
             if not part_clean:
                 continue
-            # Keep optional POS tag like '(n)', '(v)', '(adj)' outside the IPA slashes
-            tag_m = re.search(r"\s*(\((?:n|v|adj|adv)\))\s*$", part_clean, flags=re.IGNORECASE)
+            # Keep optional POS tag like '(n)', '(n.)', '(v)', '(v.)', '(adj)' outside the IPA slashes
+            tag_m = re.search(r"\s*(\((?:n|v|adj|adv)\.?\))\s*$", part_clean, flags=re.IGNORECASE)
             tag_suffix = ""
             if tag_m:
                 tag_suffix = " " + tag_m.group(1)
@@ -344,10 +362,12 @@ def normalize_to_cambridge_ipa(raw_ipa: str | None, *, accent: str = "uk", word:
 
 
 def count_syllables_from_ipa(ipa: str | None) -> int:
-    """Count phonetic syllables (vowel nuclei) in an IPA transcription."""
+    """Count phonetic syllables (vowel nuclei) for the primary pronunciation variant."""
     if not ipa or not isinstance(ipa, str):
         return 0
-    inner = ipa.strip().strip("/[]").strip()
+    primary = ipa.split(";", 1)[0]
+    primary = re.sub(r"\((?:n|v|adj|adv)\.?\)", " ", primary, flags=re.IGNORECASE)
+    inner = primary.strip().strip("/[]").strip()
     if not inner:
         return 0
     total = 0
@@ -383,10 +403,10 @@ def syllabify_english_word(word: str | None) -> str:
     if not clean or " " in clean or not re.fullmatch(r"[A-Za-z]+", clean):
         return clean
     low = clean.lower()
-    if len(low) <= 3:
-        return clean
     if low in _ORTHO_EXCEPTIONS:
         return _ORTHO_EXCEPTIONS[low]
+    if len(low) <= 3:
+        return clean
 
     groups = [(m.start(), m.end()) for m in _VOWEL_GROUP_RE.finditer(low)]
     # Exclude silent trailing -e (unless word ends in -le like 'table', 'bottle')

@@ -36,7 +36,11 @@ from services.context_lookup_service import (
     infer_pos_from_context,
     lookup_word_with_context,
 )
-from services.human_audio_service import fetch_or_get_human_audio, normalize_word
+from services.human_audio_service import (
+    UpstreamAudioError,
+    fetch_or_get_human_audio,
+    normalize_word,
+)
 from services.phonetics_service import get_word_ipa
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -646,7 +650,10 @@ async def dict_human_audio(
     except ValueError:
         raise HTTPException(status_code=400, detail="Chỉ hỗ trợ phát âm người thật cho một từ tiếng Anh đơn.")
 
-    result = await fetch_or_get_human_audio(word, accent=accent, pos=pos)
+    try:
+        result = await fetch_or_get_human_audio(word, accent=accent, pos=pos)
+    except UpstreamAudioError:
+        raise HTTPException(status_code=503, detail="Nguồn âm thanh người thật đang bận, vui lòng thử lại sau.")
     if not result:
         raise HTTPException(status_code=404, detail="Không có bản thu âm người thật cho từ này.")
     mp3_path, cache_hit = result

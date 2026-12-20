@@ -324,12 +324,22 @@ test('kokoroWorker: PCM peak normalizer + 5ms micro-fade & isolated "the" citati
   normalizeKokoroPcm(tiny, 24000);
   assert.equal(tiny.length, 4);
 
-  // cambridgeIpaToKokoroPhonemes maps Cambridge dots/symbols & handles (r) per accent
+  // cambridgeIpaToKokoroPhonemes maps Cambridge dots/symbols & handles (r) per accent & POS labels
   const cambridgeIpaToKokoroPhonemes = sandbox.cambridgeIpaToKokoroPhonemes;
   assert.equal(typeof cambridgeIpaToKokoroPhonemes, 'function');
   assert.equal(cambridgeIpaToKokoroPhonemes('/əˈbæn.dən/', 'bf_emma'), 'əˈbændən.');
   assert.equal(cambridgeIpaToKokoroPhonemes('/kɑː(r)/', 'bf_emma'), 'kɑː.');
   assert.equal(cambridgeIpaToKokoroPhonemes('/kɑː(r)/', 'af_bella'), 'kɑːɹ.');
   assert.equal(cambridgeIpaToKokoroPhonemes('/ˈprez.ənt/; /prɪˈzent/', 'bf_emma'), 'ˈpɹɛzənt.');
+  assert.equal(cambridgeIpaToKokoroPhonemes('/maʊθ/ (n); /maʊð/ (v)', 'bf_emma'), 'maʊθ.');
+  assert.equal(cambridgeIpaToKokoroPhonemes('/maʊθ/ (n.); /maʊð/ (v.)', 'bf_emma'), 'maʊθ.');
   assert.equal(cambridgeIpaToKokoroPhonemes('/tʃeə(r)/', 'bf_emma'), 'ʧeə.');
+
+  // isTokenSupportedByTokenizer handles string[] vocab and Map tokens_to_ids (never Array hasOwnProperty!)
+  const isTokenSupportedByTokenizer = sandbox.isTokenSupportedByTokenizer;
+  assert.equal(typeof isTokenSupportedByTokenizer, 'function');
+  assert.equal(isTokenSupportedByTokenizer({ model: { vocab: ['ʃ', 'i', 'ː', 'p', '.'] } }, '.'), true);
+  assert.equal(isTokenSupportedByTokenizer({ model: { vocab: ['ʃ', 'i', 'ː', 'p', '.'] } }, 'Z'), false);
+  assert.equal(isTokenSupportedByTokenizer({ model: { tokens_to_ids: new Map([['.', 1], ['ʃ', 2]]) } }, '.'), true);
+  assert.equal(isTokenSupportedByTokenizer({ model: { tokens_to_ids: new Map([['.', 1], ['ʃ', 2]]) } }, 'x'), false);
 });

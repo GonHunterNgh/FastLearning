@@ -177,13 +177,14 @@ function cambridgeIpaToKokoroPhonemes(rawIpa, voice = 'af_bella') {
   if (!rawIpa || typeof rawIpa !== 'string') return '';
   // Take first variant if semicolon-separated heteronym IPA
   const first = rawIpa.split(';')[0] || '';
-  let s = first.trim().replace(/^[/[]+|[/\]]+$/g, '').trim();
-  if (!s) return '';
   const isUk = typeof voice === 'string' && (voice.startsWith('bf_') || voice.startsWith('bm_'));
-  // Handle optional linking (r): drop for British voices, pronounce for American voices
-  s = s.replace(/\(r\)/g, isUk ? '' : 'ɹ');
-  // Strip syllable dots, POS notes, whitespace
-  s = s.replace(/\([^)]*\)/g, '').replace(/\./g, '').replace(/\s+/g, '');
+  // Handle optional linking (r) FIRST, then strip POS labels like (n), (v.), (adj) BEFORE stripping outer /.../ or [...] delimiters
+  let s = first.replace(/\(r\)/g, isUk ? '' : 'ɹ');
+  s = s.replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+  s = s.replace(/^[/[]+|[/\]]+$/g, '').trim();
+  if (!s) return '';
+  // Strip syllable dots and whitespace
+  s = s.replace(/\./g, '').replace(/\s+/g, '');
   if (!s) return '';
   // Map Cambridge Learner IPA symbols to Kokoro/Misaki eSpeak symbols
   s = s
@@ -194,6 +195,26 @@ function cambridgeIpaToKokoroPhonemes(rawIpa, voice = 'af_bella') {
     .replace(/e(?![ɪə])/g, 'ɛ')
     .replace(/ːː/g, 'ː');
   return s ? `${s}.` : '';
+}
+
+function isTokenSupportedByTokenizer(tokenizer, ch) {
+  const model = tokenizer?.model;
+  if (!model) return true;
+  if (model.tokens_to_ids && typeof model.tokens_to_ids.has === 'function') {
+    return model.tokens_to_ids.has(ch);
+  }
+  const vocab = model.vocab;
+  if (!vocab) return true;
+  if (Array.isArray(vocab)) {
+    if (!model._quizfastVocabSet) {
+      model._quizfastVocabSet = new Set(vocab);
+    }
+    return model._quizfastVocabSet.has(ch);
+  }
+  if (vocab instanceof Set) {
+    return vocab.has(ch);
+  }
+  return Object.prototype.hasOwnProperty.call(vocab, ch);
 }
 
 self.onmessage = (e) => {
@@ -280,9 +301,8 @@ self.onmessage = (e) => {
           }
         } else if (ipa && bareWord && !/\s/.test(bareWord) && tts.tokenizer && typeof tts.generate_from_ids === 'function') {
           const kokoroPhonemes = cambridgeIpaToKokoroPhonemes(ipa, selectedVoice);
-          const vocab = tts.tokenizer?.model?.vocab;
-          const allCharsSupported = !vocab || !kokoroPhonemes || Array.from(kokoroPhonemes).every((ch) => (
-            Object.prototype.hasOwnProperty.call(vocab, ch) || ch === ' '
+          const allCharsSupported = !kokoroPhonemes || Array.from(kokoroPhonemes).every((ch) => (
+            ch === ' ' || isTokenSupportedByTokenizer(tts.tokenizer, ch)
           ));
           if (kokoroPhonemes && allCharsSupported) {
             try {
