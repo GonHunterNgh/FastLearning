@@ -826,3 +826,32 @@ html.dark .plab-tile-voice.is-voiced {
   .plab-choice-grid, .plab-chunk-grid { grid-template-columns: 1fr; }
   .dict-family-row { flex-direction: column; gap: 0.3rem; }
 }
+.dict-syllable-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  letter-spacing: 0.01em;
+}
+.dict-cambridge-link {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--accent-interactive-text, var(--brand-primary, var(--accent-blue)));
+  background: var(--accent-soft, var(--accent-blue-light));
+  border: 1px solid transparent;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.dict-cambridge-link:hover {
+  border-color: var(--brand-primary, var(--accent-blue));
+}
