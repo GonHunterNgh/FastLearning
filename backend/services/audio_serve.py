@@ -44,36 +44,41 @@ def _locked_file(lock_path: Path):
 
 
 def _scan_dir_usage(resolved_dir: Path, *, sweep_stale_tmp: bool = False) -> tuple[int, int, int]:
-    """Return (mp3_files, mp3_bytes, live_tmp_bytes) using os.scandir."""
+    """Return (mp3_files, mp3_bytes, live_tmp_bytes) across cache_dir and its `human/` subfolder."""
     audio_files = 0
     audio_bytes = 0
     tmp_bytes = 0
     if not resolved_dir.is_dir():
         return 0, 0, 0
     now = time.time()
-    try:
-        with os.scandir(resolved_dir) as entries:
-            for entry in entries:
-                if not entry.is_file(follow_symlinks=False):
-                    continue
-                name = entry.name
-                try:
-                    st = entry.stat(follow_symlinks=False)
-                except OSError:
-                    continue
-                if name.endswith(".mp3"):
-                    audio_files += 1
-                    audio_bytes += st.st_size
-                elif name.endswith(".tmp"):
-                    if sweep_stale_tmp and (now - st.st_mtime) > STALE_TMP_SECONDS:
-                        try:
-                            Path(entry.path).unlink(missing_ok=True)
-                        except OSError:
+    dirs_to_scan = [resolved_dir]
+    human_dir = resolved_dir / "human"
+    if human_dir.is_dir() and not human_dir.is_symlink():
+        dirs_to_scan.append(human_dir)
+    for scan_dir in dirs_to_scan:
+        try:
+            with os.scandir(scan_dir) as entries:
+                for entry in entries:
+                    if not entry.is_file(follow_symlinks=False):
+                        continue
+                    name = entry.name
+                    try:
+                        st = entry.stat(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    if name.endswith(".mp3"):
+                        audio_files += 1
+                        audio_bytes += st.st_size
+                    elif name.endswith(".tmp"):
+                        if sweep_stale_tmp and (now - st.st_mtime) > STALE_TMP_SECONDS:
+                            try:
+                                Path(entry.path).unlink(missing_ok=True)
+                            except OSError:
+                                tmp_bytes += st.st_size
+                        else:
                             tmp_bytes += st.st_size
-                    else:
-                        tmp_bytes += st.st_size
-    except OSError:
-        pass
+        except OSError:
+            pass
     return audio_files, audio_bytes, tmp_bytes
 
 
@@ -109,7 +114,12 @@ def _usage_paths(resolved_dir: Path) -> tuple[Path, Path]:
 def _dir_signature(resolved_dir: Path) -> list[int] | None:
     try:
         st = resolved_dir.stat()
-        return [int(st.st_mtime_ns), int(st.st_ctime_ns), int(st.st_size)]
+        sig = [int(st.st_mtime_ns), int(st.st_ctime_ns), int(st.st_size)]
+        human_dir = resolved_dir / "human"
+        if human_dir.is_dir() and not human_dir.is_symlink():
+            hst = human_dir.stat()
+            sig.extend([int(hst.st_mtime_ns), int(hst.st_ctime_ns), int(hst.st_size)])
+        return sig
     except OSError:
         return None
 
@@ -352,6 +362,79 @@ def admit_and_write_audio(
             written = False
         else:
             tmp_file = resolved_dir / f".{cache_key}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
+            try:
+                tmp_file.write_bytes(data)
+                os.replace(tmp_file, target)
+            except Exception:
+                try:
+                    tmp_file.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                raise
+
+            new_files = audio_files if existed else audio_files + 1
+            new_bytes = max(0, audio_bytes - existing_size + len(data))
+            _write_usage_state(
+                usage_path,
+                new_files,
+                new_bytes,
+                tmp_bytes,
+                scanned_at,
+                _dir_signature(resolved_dir),
+            )
+            final_stats = _build_stats(new_files, new_bytes, tmp_bytes)
+            written = True
+            if final_stats["audio_cache_status"] in ("warning", "full"):
+                alert_level = final_stats["audio_cache_status"]
+
+    if alert_level:
+        maybe_trigger_audio_cache_alert(resolved_dir, alert_level, final_stats)
+
+    return written, final_stats["audio_cache_status"], final_stats
+
+
+def admit_and_write_subpath_audio(
+    cache_dir: Path | None,
+    subdir: str,
+    filename: str,
+    data: bytes,
+) -> tuple[bool, str, dict[str, Any]]:
+    """Atomic ceiling check & write for a subdirectory (e.g. `human/`) inside AUDIO_CACHE_DIR.
+
+    Shares the exact same lock, usage ledger, and AUDIO_CACHE_MAX_BYTES ceiling as top-level cache files.
+    """
+    resolved_dir = _resolve_cache_dir(cache_dir)
+    lock_path, usage_path = _usage_paths(resolved_dir)
+
+    alert_level: str | None = None
+    final_stats: dict[str, Any]
+
+    with _locked_file(lock_path):
+        sub_dir = resolved_dir / subdir
+        sub_dir.mkdir(parents=True, exist_ok=True)
+        audio_files, audio_bytes, tmp_bytes, scanned_at = _get_usage_under_lock(
+            resolved_dir, usage_path, sweep_stale_tmp=True
+        )
+        target = sub_dir / filename
+        existing_size = 0
+        existed = False
+        try:
+            if target.exists():
+                existing_size = target.stat().st_size
+                existed = True
+        except OSError:
+            existing_size = 0
+            existed = False
+
+        max_bytes = max(1, int(getattr(config, "AUDIO_CACHE_MAX_BYTES", 1024 * 1024 * 1024)))
+        projected_with_tmp = audio_bytes + tmp_bytes - existing_size + len(data)
+        if projected_with_tmp > max_bytes:
+            final_stats = _build_stats(audio_files, audio_bytes, tmp_bytes)
+            final_stats["audio_cache_status"] = "full"
+            alert_level = "full"
+            written = False
+        else:
+            tmp_file = sub_dir / f".{filename}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
             try:
                 tmp_file.write_bytes(data)
                 os.replace(tmp_file, target)

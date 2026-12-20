@@ -8,8 +8,8 @@ from services.phonetics_service import get_batch_ipa, get_word_ipa
 
 def test_phonetics_service_single_word():
     assert get_word_ipa("adapt") == "/əˈdæpt/"
-    assert get_word_ipa("amusement") == "/əmˈjuzmənt/"
-    assert get_word_ipa("debtor") == "/ˈdɛtər/"
+    assert get_word_ipa("amusement") == "/əˈmjuz.mənt/"
+    assert get_word_ipa("debtor") == "/ˈdɛt.ər/"
 
 def test_phonetics_service_with_pos_and_example():
     ipa = get_word_ipa("adapt (v)\nThis movie was adapted from a famous novel.")
@@ -19,8 +19,8 @@ def test_phonetics_service_batch():
     terms = ["company (n)", "cover (v)", "fortune"]
     res = get_batch_ipa(terms)
     assert "company (n)" in res
-    assert res["company (n)"] == "/ˈkəmpəˌni/"
-    assert res["fortune"] == "/ˈfɔrʧən/"
+    assert res["company (n)"] == "/ˈkəm.pə.ni/"
+    assert res["fortune"] == "/ˈfɔr.tʃən/"
 
 def test_phonetics_service_multi_word():
     assert get_word_ipa("take off") == "/teɪk ɔf/"
@@ -29,19 +29,19 @@ def test_phonetics_service_multi_word():
 
 def test_phonetics_service_abbreviations():
     ipa_sb = get_word_ipa("look after sb")
-    assert "lʊk ˈæftər" in ipa_sb
+    assert "lʊk ˈæf.tər" in ipa_sb
     assert "səm" in ipa_sb or "sʌm" in ipa_sb
 
 def test_phonetics_service_full_pos_tags():
-    assert get_word_ipa("abandon (noun)") == "/əˈbændən/"
-    assert get_word_ipa("concentrate (verb)") == "/ˈkɑnsənˌtreɪt/"
-    assert get_word_ipa("extraordinary (adjective)") == "/ˌɛkstrəˈɔrdəˌnɛri/"
+    assert get_word_ipa("abandon (noun)") == "/əˈbæn.dən/"
+    assert get_word_ipa("concentrate (verb)") == "/ˈkɑn.sənˌtreɪt/"
+    assert get_word_ipa("extraordinary (adjective)") == "/ˌɛk.strəˈɔr.dəˌnɛr.i/"
 
 def test_phonetics_service_with_inline_quotes_example():
-    assert get_word_ipa('balance (n) "I checked my bank balance online."') == "/ˈbæləns/"
+    assert get_word_ipa('balance (n) "I checked my bank balance online."') == "/ˈbæl.əns/"
 
 def test_phonetics_service_with_inline_unquoted_sentence_after_pos():
-    assert get_word_ipa('balance (n) I checked my bank balance online.') == "/ˈbæləns/"
+    assert get_word_ipa('balance (n) I checked my bank balance online.') == "/ˈbæl.əns/"
 
 def test_normalize_single_card_multiline_and_ipa_brackets():
     from services.quizlet_scraper import normalize_single_card
@@ -110,9 +110,9 @@ def test_phonetics_service_strips_inline_ipa_and_oov_returns_empty():
     from services.quizlet_scraper import decompose_definition
 
     # Bracketed and slash-enclosed IPA must not pollute get_word_ipa into duplicate tokens
-    assert get_word_ipa("phenomenon [fəˈnɑməˌnɑn] (n)") == "/fəˈnɑməˌnɑn/"
-    assert get_word_ipa("fluid [ˈfluːɪd] (n)") == "/fluɪd/"
-    assert get_word_ipa("fluid /ˈfluːɪd/ (n)") == "/fluɪd/"
+    assert get_word_ipa("phenomenon [fəˈnɑməˌnɑn] (n)") == "/fəˈnɑ.məˌnɑn/"
+    assert get_word_ipa("fluid [ˈfluːɪd] (n)") == "/flu.ɪd/"
+    assert get_word_ipa("fluid /ˈfluːɪd/ (n)") == "/flu.ɪd/"
 
     # OOV words must return empty string "", never wrap raw English word as "/electroreception/"
     assert get_word_ipa("electroreception (n)") == ""

@@ -273,7 +273,11 @@ function Card3DContainer({
           className={`qf-paper-speak-btn btn-audio ${isPlayingAudio ? 'playing' : ''}`}
           onClick={(e) => {
             e.stopPropagation();
-            handleSpeak(parsedFront?.cleanWord || currentCard?.term, e);
+            handleSpeak(parsedFront?.cleanWord || currentCard?.term, e, {
+              preferHumanWord: true,
+              ipa: displayIpa || '',
+              pos: effectivePos?.tag || '',
+            });
           }}
           onTouchStart={(e) => e.stopPropagation()}
           title="Nghe phát âm (S)"

@@ -173,8 +173,52 @@ function normalizeKokoroPcm(samples, sampleRate = 24000) {
   return samples;
 }
 
+function cambridgeIpaToKokoroPhonemes(rawIpa, voice = 'af_bella') {
+  if (!rawIpa || typeof rawIpa !== 'string') return '';
+  // Take first variant if semicolon-separated heteronym IPA
+  const first = rawIpa.split(';')[0] || '';
+  const isUk = typeof voice === 'string' && (voice.startsWith('bf_') || voice.startsWith('bm_'));
+  // Handle optional linking (r) FIRST, then strip POS labels like (n), (v.), (adj) BEFORE stripping outer /.../ or [...] delimiters
+  let s = first.replace(/\(r\)/g, isUk ? '' : 'ɹ');
+  s = s.replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+  s = s.replace(/^[/[]+|[/\]]+$/g, '').trim();
+  if (!s) return '';
+  // Strip syllable dots and whitespace
+  s = s.replace(/\./g, '').replace(/\s+/g, '');
+  if (!s) return '';
+  // Map Cambridge Learner IPA symbols to Kokoro/Misaki eSpeak symbols
+  s = s
+    .replace(/tʃ/g, 'ʧ')
+    .replace(/dʒ/g, 'ʤ')
+    .replace(/r/g, 'ɹ')
+    .replace(/g/g, 'ɡ')
+    .replace(/e(?![ɪə])/g, 'ɛ')
+    .replace(/ːː/g, 'ː');
+  return s ? `${s}.` : '';
+}
+
+function isTokenSupportedByTokenizer(tokenizer, ch) {
+  const model = tokenizer?.model;
+  if (!model) return true;
+  if (model.tokens_to_ids && typeof model.tokens_to_ids.has === 'function') {
+    return model.tokens_to_ids.has(ch);
+  }
+  const vocab = model.vocab;
+  if (!vocab) return true;
+  if (Array.isArray(vocab)) {
+    if (!model._quizfastVocabSet) {
+      model._quizfastVocabSet = new Set(vocab);
+    }
+    return model._quizfastVocabSet.has(ch);
+  }
+  if (vocab instanceof Set) {
+    return vocab.has(ch);
+  }
+  return Object.prototype.hasOwnProperty.call(vocab, ch);
+}
+
 self.onmessage = (e) => {
-  const { id, type, text, voice, speed, emotion } = e.data || {};
+  const { id, type, text, voice, speed, emotion, ipa } = e.data || {};
 
   if (type === 'ping') {
     self.postMessage({ id, type: 'pong' });
@@ -254,6 +298,22 @@ self.onmessage = (e) => {
           }
           if (!audio) {
             textToSpeak = targetEmotion === 'energetic' ? 'thee!' : 'thee.';
+          }
+        } else if (ipa && bareWord && !/\s/.test(bareWord) && tts.tokenizer && typeof tts.generate_from_ids === 'function') {
+          const kokoroPhonemes = cambridgeIpaToKokoroPhonemes(ipa, selectedVoice);
+          const allCharsSupported = !kokoroPhonemes || Array.from(kokoroPhonemes).every((ch) => (
+            ch === ' ' || isTokenSupportedByTokenizer(tts.tokenizer, ch)
+          ));
+          if (kokoroPhonemes && allCharsSupported) {
+            try {
+              const { input_ids } = tts.tokenizer(kokoroPhonemes, { truncation: true });
+              audio = await tts.generate_from_ids(input_ids, {
+                voice: selectedVoice,
+                speed: numericSpeed,
+              });
+            } catch (_) {
+              audio = null;
+            }
           }
         }
         if (!audio) {

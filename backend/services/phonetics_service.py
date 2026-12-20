@@ -4,6 +4,8 @@ import sqlite3
 from functools import lru_cache
 from pathlib import Path
 
+from services.cambridge_phonetics import normalize_to_cambridge_ipa
+
 logger = logging.getLogger("phonetics_service")
 
 
@@ -162,7 +164,7 @@ def _lookup_cleaned_ipa(cleaned_lower: str) -> str:
             if "*" in raw_conv:
                 return ""
             converted = raw_conv.strip()
-            return f"/{converted}/" if converted else ""
+            return normalize_to_cambridge_ipa(f"/{converted}/", accent="us", word=words[0]) if converted else ""
 
         # Multi-word phrase: convert word by word to avoid whole-phrase failure
         converted_words = []
@@ -179,7 +181,7 @@ def _lookup_cleaned_ipa(cleaned_lower: str) -> str:
         if not any_in_vocab:
             return ""
         joined = " ".join(converted_words)
-        return f"/{joined}/" if joined else ""
+        return normalize_to_cambridge_ipa(f"/{joined}/", accent="us") if joined else ""
     except Exception:
         return ""
 

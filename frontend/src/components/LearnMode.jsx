@@ -484,7 +484,7 @@ function LearnMode({
   const lastSpeakTimeRef = useRef(0);
   // Speak handler with 500ms spam cooldown
   const handleSpeak = useCallback(
-    async (text, e) => {
+    async (text, e, extraOptions = {}) => {
       if (e) e.stopPropagation();
       if (!text) return;
       const now = Date.now();
@@ -496,7 +496,7 @@ function LearnMode({
       setIsPlayingAudio(true);
       setAudioError(null);
       try {
-        await playAudio(text);
+        await playAudio(text, extraOptions);
       } catch (err) {
         console.error('Audio error:', err);
         const msg = (typeof navigator !== 'undefined' && !navigator.onLine)
@@ -566,7 +566,11 @@ function LearnMode({
 
     if (justAppearedEnglish) {
       const word = parsedFront?.cleanWord || currentCard.term;
-      handleSpeak(word);
+      handleSpeak(word, null, {
+        preferHumanWord: true,
+        ipa: displayIpa || '',
+        pos: effectivePos?.tag || '',
+      });
     }
   }, [
     currentCard?.id,
@@ -577,6 +581,8 @@ function LearnMode({
     isDefinitionFirst,
     parsedFront?.cleanWord,
     currentCard?.term,
+    displayIpa,
+    effectivePos?.tag,
     handleSpeak,
   ]);
 
@@ -997,6 +1003,8 @@ function LearnMode({
     isFlipped,
     isSingleGlance,
     parsedFront,
+    displayIpa,
+    effectivePos,
     currentCard,
     handleUndo,
     handleStudyWeakCards,
@@ -1056,7 +1064,11 @@ function LearnMode({
         // Speak English word
         const isShowingEnglish = state.isSingleGlance || (!state.isDefinitionFirst ? !state.isFlipped : state.isFlipped);
         if (isShowingEnglish && (state.parsedFront?.cleanWord || state.currentCard?.term)) {
-          state.handleSpeak(state.parsedFront?.cleanWord || state.currentCard?.term);
+          state.handleSpeak(state.parsedFront?.cleanWord || state.currentCard?.term, null, {
+            preferHumanWord: true,
+            ipa: state.displayIpa || '',
+            pos: state.effectivePos?.tag || '',
+          });
         }
       } else if ((e.key === 'v' || e.key === 'V') && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();

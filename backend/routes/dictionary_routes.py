@@ -16,19 +16,30 @@ import random
 import re
 import threading
 import time
-from typing import Any
+from typing import Any, Literal
 
 from database import get_db
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import FileResponse
 from middleware.rate_limiter import (
     get_authenticated_user_payload,
     limiter,
     resolve_client_ip,
 )
 from models import DictMiss, WordBankLemma, utcnow
+from services.cambridge_phonetics import (
+    count_syllables_from_ipa,
+    normalize_to_cambridge_ipa,
+    syllabify_english_word,
+)
 from services.context_lookup_service import (
     infer_pos_from_context,
     lookup_word_with_context,
+)
+from services.human_audio_service import (
+    UpstreamAudioError,
+    fetch_or_get_human_audio,
+    normalize_word,
 )
 from services.phonetics_service import get_word_ipa
 from sqlalchemy import func
@@ -206,12 +217,16 @@ def _safe_json_loads(raw: Any, default: Any) -> Any:
 
 
 def _serialize_lemma(row: WordBankLemma) -> dict[str, Any]:
+    ipa_uk = row.ipa or ""
+    ipa_us = row.ipa_us or ""
     return {
         "lemma_id": row.lemma_id,
         "word": row.word,
+        "syllables": syllabify_english_word(row.word),
+        "syllable_count": count_syllables_from_ipa(ipa_uk or ipa_us),
         "pos": row.pos,
-        "ipa": row.ipa or "",
-        "ipa_us": row.ipa_us or "",
+        "ipa": ipa_uk,
+        "ipa_us": ipa_us,
         "cefr": row.cefr or "",
         "frequency_rank": row.frequency_rank,
         "meaning_en": row.meaning_en or "",
@@ -414,11 +429,15 @@ async def dict_lookup(
     if isinstance(fallback, dict) and fallback.get("ok") is True:
         fb_word = fallback.get("lemma") or fallback.get("term") or norm
         fb_pos = fallback.get("posTag") or ""
-        fb_ipa = fallback.get("ipa") or ""
-        fb_ipa_us = fallback.get("ipaUs") or fb_ipa
+        raw_fb_ipa = fallback.get("ipa") or ""
+        raw_fb_ipa_us = fallback.get("ipaUs") or raw_fb_ipa
+        fb_ipa = normalize_to_cambridge_ipa(raw_fb_ipa, accent="uk", word=fb_word) if raw_fb_ipa else ""
+        fb_ipa_us = normalize_to_cambridge_ipa(raw_fb_ipa_us, accent="us", word=fb_word) if raw_fb_ipa_us else fb_ipa
         fallback_entry = {
             "lemma_id": None,
             "word": fb_word,
+            "syllables": syllabify_english_word(fb_word),
+            "syllable_count": count_syllables_from_ipa(fb_ipa or fb_ipa_us),
             "pos": fb_pos,
             "ipa": fb_ipa,
             "ipa_us": fb_ipa_us,
@@ -595,3 +614,55 @@ def dict_random(
         if row:
             items.append(_serialize_lemma(row))
     return {"items": items}
+
+
+def _check_human_audio_rate_limit(request: Request) -> None:
+    payload = get_authenticated_user_payload(request)
+    if isinstance(payload, dict) and payload.get("sub"):
+        if payload.get("role") == "admin":
+            return
+        if limiter.is_rate_limited(f"user:{payload['sub']}:human_audio", 120, 60):
+            raise HTTPException(
+                status_code=429,
+                detail="Bạn nghe âm thanh hơi nhanh, vui lòng thử lại sau giây lát.",
+                headers={"Retry-After": "60"},
+            )
+        return
+    ip = resolve_client_ip(request)
+    if limiter.is_rate_limited(f"guest:{ip}:human_audio", 45, 60):
+        raise HTTPException(
+            status_code=429,
+            detail="Bạn nghe âm thanh quá nhanh, vui lòng thử lại sau ít phút.",
+            headers={"Retry-After": "60"},
+        )
+
+
+@router.get("/human-audio")
+async def dict_human_audio(
+    request: Request,
+    word: str = Query(..., min_length=1, max_length=50, description="Single English word"),
+    accent: Literal["uk", "us", "any"] = Query("any", description="Preferred accent: uk, us, or any"),
+    pos: str = Query("", max_length=16, description="Optional POS hint: n, v, adj, adv"),
+):
+    await asyncio.to_thread(_check_human_audio_rate_limit, request)
+    try:
+        normalize_word(word)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Chỉ hỗ trợ phát âm người thật cho một từ tiếng Anh đơn.")
+
+    try:
+        result = await fetch_or_get_human_audio(word, accent=accent, pos=pos)
+    except UpstreamAudioError:
+        raise HTTPException(status_code=503, detail="Nguồn âm thanh người thật đang bận, vui lòng thử lại sau.")
+    if not result:
+        raise HTTPException(status_code=404, detail="Không có bản thu âm người thật cho từ này.")
+    mp3_path, cache_hit = result
+    return FileResponse(
+        path=mp3_path,
+        media_type="audio/mpeg",
+        headers={
+            "Cache-Control": "public, max-age=31536000, immutable",
+            "X-Audio-Source": "human-wiktionary",
+            "X-Audio-Cached": "true" if cache_hit else "false",
+        },
+    )

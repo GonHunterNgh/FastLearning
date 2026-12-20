@@ -59,22 +59,26 @@ export async function fetchRandomDictionaryWords(cefr = '', limit = 1) {
   return Array.isArray(data?.items) ? data.items : [];
 }
 
-export async function playDictionaryAudio(text, { accent = 'uk', lemmaId = null } = {}) {
+export async function playDictionaryAudio(text, { accent = 'uk', lemmaId = null, pos = '', ipa = '' } = {}) {
   const clean = String(text || '').trim();
   if (!clean) return;
-  const mySeq = ++playSeq;
-
-  const voice = accent === 'us' ? 'en-US-JennyNeural' : 'en-GB-SoniaNeural';
+  ++playSeq;
   try {
-    await audioEngine.play(clean, {
-      forceAzure: true,
-      voice,
-      rate: '0%',
+    await audioEngine.playHumanWordOrKokoro(clean, {
+      accent: accent === 'us' ? 'us' : 'uk',
+      pos,
+      ipa,
       lemmaId,
+      rate: '0%',
     });
-  } catch (_) {
-    if (mySeq === playSeq) {
-      await audioEngine.play(clean, { voice, rate: '0%', lemmaId }).catch(() => {});
-    }
-  }
+  } catch (_) {}
+}
+
+export async function playPhonemeAudio(phonemeId) {
+  const cleanId = String(phonemeId || '').trim();
+  if (!cleanId) return;
+  ++playSeq;
+  try {
+    await audioEngine.playStaticAudio(`/audio/ipa/${cleanId}.mp3`, `ipa_phoneme:${cleanId}`);
+  } catch (_) {}
 }
