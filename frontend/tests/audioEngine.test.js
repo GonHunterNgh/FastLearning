@@ -1254,3 +1254,99 @@ test('Mục 10: Prefetch Pha 3 giới hạn tối đa MAX_PHASE3_CARDS (30 thẻ
     globalThis.localStorage.getItem = origGetItem;
   }
 });
+
+test('playStaticAudio fetches static IPA clip directly and never calls /api/tts', async () => {
+  const engine = new AudioEngine();
+  const fetched = [];
+  const origFetch = globalThis.fetch;
+  const origPlayFromBuffer = engine._playFromBuffer;
+  const origFallbackPlay = engine.fallbackHTML5Play;
+  const origIngest = engine.ingestAudioBlob;
+  let playedKey = null;
+
+  globalThis.fetch = async (url) => {
+    fetched.push(String(url));
+    return {
+      ok: true,
+      status: 200,
+      blob: async () => new Blob([new Uint8Array(64)], { type: 'audio/mpeg' }),
+    };
+  };
+  engine.ingestAudioBlob = async (_t, _v, _b, _k, key) => {
+    engine.blobCache.set(key, 'blob:mock-ipa');
+    return 'blob:mock-ipa';
+  };
+  engine._playFromBuffer = async (key) => { playedKey = key; };
+  engine.fallbackHTML5Play = async () => { playedKey = 'html5'; };
+
+  try {
+    await engine.playStaticAudio('/audio/ipa/mon-i-long.mp3', 'ipa_phoneme:mon-i-long');
+    assert.deepEqual(fetched, ['/audio/ipa/mon-i-long.mp3']);
+    assert.ok(playedKey === 'html5' || playedKey === 'ipa_phoneme:mon-i-long');
+    assert.equal(fetched.some((u) => u.includes('/api/tts')), false);
+  } finally {
+    globalThis.fetch = origFetch;
+    engine._playFromBuffer = origPlayFromBuffer;
+    engine.fallbackHTML5Play = origFallbackPlay;
+    engine.ingestAudioBlob = origIngest;
+  }
+});
+
+test('playHumanWordOrKokoro plays free human MP3 on 200 and falls back WITHOUT forceAzure on 404', async () => {
+  const engine = new AudioEngine();
+  const fetched = [];
+  const fallbackCalls = [];
+  const origFetch = globalThis.fetch;
+  const origPlay = engine.play.bind(engine);
+  const origIngest = engine.ingestAudioBlob;
+  const origFallbackPlay = engine.fallbackHTML5Play;
+
+  globalThis.fetch = async (url) => {
+    const s = String(url);
+    fetched.push(s);
+    if (s.includes('word=sheep')) {
+      return {
+        ok: true,
+        status: 200,
+        blob: async () => new Blob([new Uint8Array(128)], { type: 'audio/mpeg' }),
+      };
+    }
+    return { ok: false, status: 404 };
+  };
+  engine.ingestAudioBlob = async (_t, _v, _b, _k, key) => {
+    engine.blobCache.set(key, 'blob:mock-human');
+    return 'blob:mock-human';
+  };
+  engine.fallbackHTML5Play = async () => {};
+  engine.play = async (word, opts) => {
+    fallbackCalls.push({ word, opts });
+  };
+
+  try {
+    // 1. 200 OK -> serves human audio, never calls engine.play or /api/tts
+    await engine.playHumanWordOrKokoro('sheep', { accent: 'uk', ipa: '/ʃiːp/' });
+    assert.equal(fetched.length, 1);
+    assert.match(fetched[0], /^\/api\/dict\/human-audio\?word=sheep&accent=uk$/);
+    assert.equal(fallbackCalls.length, 0);
+
+    // 2. 404 -> caches miss & falls back to engine.play with NO forceAzure, forwarding ipa & UK voice
+    await engine.playHumanWordOrKokoro('obscureword', { accent: 'uk', ipa: '/əbˈskjʊə/' });
+    assert.equal(fetched.length, 2);
+    assert.equal(fallbackCalls.length, 1);
+    assert.equal(fallbackCalls[0].word, 'obscureword');
+    assert.equal(fallbackCalls[0].opts.voice, 'en-GB-SoniaNeural');
+    assert.equal(fallbackCalls[0].opts.ipa, '/əbˈskjʊə/');
+    assert.equal(Boolean(fallbackCalls[0].opts.forceAzure), false);
+    assert.equal(fallbackCalls[0].opts.skipHumanAudio, true);
+
+    // 3. Second call for cached miss skips outbound fetch immediately
+    await engine.playHumanWordOrKokoro('obscureword', { accent: 'uk', ipa: '/əbˈskjʊə/' });
+    assert.equal(fetched.length, 2, 'Cached 404 miss must not re-fetch upstream');
+    assert.equal(fallbackCalls.length, 2);
+  } finally {
+    globalThis.fetch = origFetch;
+    engine.play = origPlay;
+    engine.ingestAudioBlob = origIngest;
+    engine.fallbackHTML5Play = origFallbackPlay;
+  }
+});

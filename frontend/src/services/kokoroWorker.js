@@ -173,8 +173,31 @@ function normalizeKokoroPcm(samples, sampleRate = 24000) {
   return samples;
 }
 
+function cambridgeIpaToKokoroPhonemes(rawIpa, voice = 'af_bella') {
+  if (!rawIpa || typeof rawIpa !== 'string') return '';
+  // Take first variant if semicolon-separated heteronym IPA
+  const first = rawIpa.split(';')[0] || '';
+  let s = first.trim().replace(/^[/[]+|[/\]]+$/g, '').trim();
+  if (!s) return '';
+  const isUk = typeof voice === 'string' && (voice.startsWith('bf_') || voice.startsWith('bm_'));
+  // Handle optional linking (r): drop for British voices, pronounce for American voices
+  s = s.replace(/\(r\)/g, isUk ? '' : 'ɹ');
+  // Strip syllable dots, POS notes, whitespace
+  s = s.replace(/\([^)]*\)/g, '').replace(/\./g, '').replace(/\s+/g, '');
+  if (!s) return '';
+  // Map Cambridge Learner IPA symbols to Kokoro/Misaki eSpeak symbols
+  s = s
+    .replace(/tʃ/g, 'ʧ')
+    .replace(/dʒ/g, 'ʤ')
+    .replace(/r/g, 'ɹ')
+    .replace(/g/g, 'ɡ')
+    .replace(/e(?![ɪə])/g, 'ɛ')
+    .replace(/ːː/g, 'ː');
+  return s ? `${s}.` : '';
+}
+
 self.onmessage = (e) => {
-  const { id, type, text, voice, speed, emotion } = e.data || {};
+  const { id, type, text, voice, speed, emotion, ipa } = e.data || {};
 
   if (type === 'ping') {
     self.postMessage({ id, type: 'pong' });
@@ -254,6 +277,23 @@ self.onmessage = (e) => {
           }
           if (!audio) {
             textToSpeak = targetEmotion === 'energetic' ? 'thee!' : 'thee.';
+          }
+        } else if (ipa && bareWord && !/\s/.test(bareWord) && tts.tokenizer && typeof tts.generate_from_ids === 'function') {
+          const kokoroPhonemes = cambridgeIpaToKokoroPhonemes(ipa, selectedVoice);
+          const vocab = tts.tokenizer?.model?.vocab;
+          const allCharsSupported = !vocab || !kokoroPhonemes || Array.from(kokoroPhonemes).every((ch) => (
+            Object.prototype.hasOwnProperty.call(vocab, ch) || ch === ' '
+          ));
+          if (kokoroPhonemes && allCharsSupported) {
+            try {
+              const { input_ids } = tts.tokenizer(kokoroPhonemes, { truncation: true });
+              audio = await tts.generate_from_ids(input_ids, {
+                voice: selectedVoice,
+                speed: numericSpeed,
+              });
+            } catch (_) {
+              audio = null;
+            }
           }
         }
         if (!audio) {

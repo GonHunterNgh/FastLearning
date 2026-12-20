@@ -189,26 +189,29 @@ test('Components & CSS: QuizFast TTS only, no raw JSX ->, DictionaryView sub-tab
   assert.equal(css12.toLowerCase().includes('!important'), false, '12-dictionary.css must contain zero !important');
 });
 
-test('PronunciationLabView CodeRabbit fixes: human Neural UK voice for IPA/minimal pairs, empty meaning_en, randomized targetSide, no em-dash', () => {
+test('PronunciationLabView zero-Azure human audio: 44 static IPA MP3s, human word audio for minimal pairs, empty meaning_en, randomized targetSide, no em-dash', () => {
   const labSrc = readFrontend('src/components/PronunciationLabView.jsx');
 
-  // 1. Removed hardcoded bf_emma override; IPA chart & minimal pairs prefer studio Neural UK TTS with user-voice fallback
+  // 1. ZERO forceAzure in PronunciationLabView; isolated phonemes use static Wikimedia MP3s, words use free human audio -> Kokoro with IPA
   assert.doesNotMatch(labSrc, /UK_IPA_VOICE_OPTIONS/);
   assert.doesNotMatch(labSrc, /bf_emma/);
-  assert.match(labSrc, /playAudio\(cleaned,\s*\{\s*forceAzure:\s*true,\s*voice:\s*'en-GB-SoniaNeural'\s*\}\)\.catch/);
+  assert.doesNotMatch(labSrc, /forceAzure/);
+  assert.match(labSrc, /playPhonemeAudio\(phoneme\.id\)/);
+  assert.match(labSrc, /playDictionaryAudio\(cleaned,\s*\{\s*accent:\s*'uk',\s*ipa\s*\}\)/);
   assert.doesNotMatch(labSrc, / — /, 'PronunciationLabView must not use spaced em-dashes');
 
   const ipaPanelMatch = labSrc.match(/function IpaLabPanel[\s\S]*?^function ChunkDrillCard/m);
   assert.ok(ipaPanelMatch, 'IpaLabPanel block must be present');
   const ipaPanelSrc = ipaPanelMatch[0];
-  assert.match(ipaPanelSrc, /speakIpaText\(/, 'IpaLabPanel must play audio via UK speakIpaText');
+  assert.match(ipaPanelSrc, /speakIpaWord\(/, 'IpaLabPanel must play words via UK speakIpaWord');
+  assert.match(ipaPanelSrc, /playPhonemeAudio\(/, 'IpaLabPanel must play isolated phonemes via playPhonemeAudio');
   assert.doesNotMatch(ipaPanelSrc, /\bspeakText\(/, 'IpaLabPanel must not bypass UK voice with bare speakText');
 
   const chunkSectionMatch = labSrc.match(/function ChunkDrillCard[\s\S]*$/);
   assert.ok(chunkSectionMatch, 'Chunking panels must be present');
   const chunkSectionSrc = chunkSectionMatch[0];
   assert.match(chunkSectionSrc, /\bspeakText\(/, 'Chunking mode must keep user default voice via speakText');
-  assert.doesNotMatch(chunkSectionSrc, /speakIpaText\(/, 'Chunking mode must not force UK IPA voice');
+  assert.doesNotMatch(chunkSectionSrc, /speakIpaWord\(/, 'Chunking mode must not force UK IPA voice');
 
   // 2. toChunkCardEntry must NOT pollute meaning_en with Vietnamese usageNoteVi
   const chunkEntryMatch = labSrc.match(/function toChunkCardEntry[\s\S]*?^\}/m);
@@ -224,14 +227,38 @@ test('PronunciationLabView CodeRabbit fixes: human Neural UK voice for IPA/minim
   assert.doesNotMatch(ipaPanelSrc, /%\s*2\s*===\s*0/, 'Must not use broken even-parity modulo formula for targetSide');
 });
 
-test('Dictionary audio & IPA repair: no speechSynthesis/bf_emma fallback, slash repair & "the" normalization', () => {
+test('All 44 static Wikimedia IPA phoneme MP3s exist with valid headers and < 1 MB total', () => {
+  const ipaDir = path.join(FRONTEND_DIR, 'public', 'audio', 'ipa');
+  assert.ok(fs.existsSync(ipaDir), 'public/audio/ipa directory must exist');
+  assert.ok(fs.existsSync(path.join(ipaDir, 'ATTRIBUTION.md')), 'ATTRIBUTION.md must exist');
+
+  let totalBytes = 0;
+  for (const item of ALL_IPA_PHONEMES) {
+    const fp = path.join(ipaDir, `${item.id}.mp3`);
+    assert.ok(fs.existsSync(fp), `Missing phoneme clip: ${item.id}.mp3`);
+    const buf = fs.readFileSync(fp);
+    assert.ok(buf.length > 1000, `Clip too small: ${item.id}.mp3 (${buf.length} B)`);
+    const isId3 = buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33;
+    const isMpegSync = buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0;
+    assert.ok(isId3 || isMpegSync, `Invalid MP3 header in ${item.id}.mp3`);
+    totalBytes += buf.length;
+  }
+  assert.ok(totalBytes < 1024 * 1024, `Total IPA clip size must be < 1 MB, got ${totalBytes} B`);
+});
+
+test('Dictionary audio & IPA repair: zero forceAzure/speechSynthesis/bf_emma, slash repair & "the" normalization', () => {
   const dictApiSrc = readFrontend('src/services/dictionaryApi.js');
   assert.doesNotMatch(dictApiSrc, /speakBrowserFallback/);
   assert.doesNotMatch(dictApiSrc, /speechSynthesis/);
   assert.doesNotMatch(dictApiSrc, /bf_emma/);
-  assert.match(dictApiSrc, /forceAzure:\s*true/);
-  assert.match(dictApiSrc, /accent === 'us' \? 'en-US-JennyNeural' : 'en-GB-SoniaNeural'/);
-  assert.match(dictApiSrc, /if \(mySeq === playSeq\)\s*\{\s*await audioEngine\.play\(clean,\s*\{\s*voice,\s*rate:\s*'0%',\s*lemmaId\s*\}\)\.catch/);
+  assert.doesNotMatch(dictApiSrc, /forceAzure/);
+  assert.match(dictApiSrc, /audioEngine\.playHumanWordOrKokoro\(/);
+  assert.match(dictApiSrc, /audioEngine\.playStaticAudio\(/);
+
+  // DictionaryView shows syllable chip & Cambridge reference link without forceAzure
+  const dictViewSrc = readFrontend('src/components/DictionaryView.jsx');
+  assert.match(dictViewSrc, /dict-syllable-chip/);
+  assert.match(dictViewSrc, /dictionary\.cambridge\.org\/dictionary\/english\//);
 
   // extractDualIpa repairs unbalanced slashes and stressed single-schwa on "the"
   const theDual = extractDualIpa({ word: 'the', ipa: '/ðə', ipa_us: '/ˈðə/' });
@@ -296,4 +323,13 @@ test('kokoroWorker: PCM peak normalizer + 5ms micro-fade & isolated "the" citati
   const tiny = new Float32Array([0.5, -0.5, 0.5, -0.5]);
   normalizeKokoroPcm(tiny, 24000);
   assert.equal(tiny.length, 4);
+
+  // cambridgeIpaToKokoroPhonemes maps Cambridge dots/symbols & handles (r) per accent
+  const cambridgeIpaToKokoroPhonemes = sandbox.cambridgeIpaToKokoroPhonemes;
+  assert.equal(typeof cambridgeIpaToKokoroPhonemes, 'function');
+  assert.equal(cambridgeIpaToKokoroPhonemes('/əˈbæn.dən/', 'bf_emma'), 'əˈbændən.');
+  assert.equal(cambridgeIpaToKokoroPhonemes('/kɑː(r)/', 'bf_emma'), 'kɑː.');
+  assert.equal(cambridgeIpaToKokoroPhonemes('/kɑː(r)/', 'af_bella'), 'kɑːɹ.');
+  assert.equal(cambridgeIpaToKokoroPhonemes('/ˈprez.ənt/; /prɪˈzent/', 'bf_emma'), 'ˈpɹɛzənt.');
+  assert.equal(cambridgeIpaToKokoroPhonemes('/tʃeə(r)/', 'bf_emma'), 'ʧeə.');
 });

@@ -527,17 +527,21 @@ export class AudioEngine {
     return this.activeVoice;
   }
 
-  getCacheKey(text, voice = this.activeVoice, rate = this.activeRate) {
+  getCacheKey(text, voice = this.activeVoice, rate = this.activeRate, lemmaId = '') {
     const cleanStr = (text || '').trim().toLowerCase();
-    return `${cleanStr}__${voice}__${rate}`;
+    const base = `${cleanStr}__${voice}__${rate}`;
+    const cleanLemma = typeof lemmaId === 'string' ? lemmaId.trim() : '';
+    return cleanLemma ? `${base}__${cleanLemma}` : base;
   }
 
-  getKokoroBufferKey(text, voice = DEFAULT_KOKORO_VOICE, speed = 1.0, emotion = DEFAULT_KOKORO_EMOTION) {
+  getKokoroBufferKey(text, voice = DEFAULT_KOKORO_VOICE, speed = 1.0, emotion = DEFAULT_KOKORO_EMOTION, ipa = '') {
     if (kokoroClient && typeof kokoroClient._buildCacheKey === 'function') {
-      return kokoroClient._buildCacheKey(text, voice, speed, emotion);
+      return kokoroClient._buildCacheKey(text, voice, speed, emotion, ipa);
     }
     const cleanStr = (text || '').trim().toLowerCase();
-    return `kokoro:${voice}:${speed}:${emotion}:${cleanStr}`;
+    const cleanIpa = typeof ipa === 'string' ? ipa.trim() : '';
+    const base = `kokoro:${voice}:${speed}:${emotion}:${cleanStr}`;
+    return cleanIpa ? `${base}:${cleanIpa}` : base;
   }
 
   extractWords(card, options = {}) {
@@ -770,8 +774,8 @@ export class AudioEngine {
     });
   }
 
-  _getOrCreateAzureFetch(text, azureVoice, rate, settings, audioCtx, { timeoutMs = 12000 } = {}) {
-    const azureKey = this.getCacheKey(text, azureVoice, rate);
+  _getOrCreateAzureFetch(text, azureVoice, rate, settings, audioCtx, { timeoutMs = 12000, lemmaId = null } = {}) {
+    const azureKey = this.getCacheKey(text, azureVoice, rate, lemmaId || '');
     if (this.inFlightAudioPromises.has(azureKey)) {
       return this.inFlightAudioPromises.get(azureKey);
     }
@@ -791,7 +795,8 @@ export class AudioEngine {
           settings,
           audioCtx,
           fetchController,
-          () => Boolean(fetchController?.signal?.aborted)
+          () => Boolean(fetchController?.signal?.aborted),
+          lemmaId
         );
         if (result === null && timedOut) {
           const timeoutErr = new Error('Azure TTS request timed out');
@@ -1461,8 +1466,135 @@ export class AudioEngine {
     }
   }
 
-  async _fetchAzureAudioUrl(text, azureVoice, rate, settings, audioCtx, abortController, isCancelled) {
-    const azureKey = this.getCacheKey(text, azureVoice, rate);
+  async playStaticAudio(url, explicitCacheKey = null) {
+    if (!url || typeof fetch !== 'function') return;
+    this.primeMobileAudio();
+    this.stop();
+    const currentToken = this.playbackToken;
+    const cacheKey = explicitCacheKey || `static:${url}`;
+    const audioCtx = this.getOrCreateAudioContext();
+    if (audioCtx && (audioCtx.state === 'suspended' || audioCtx.state === 'interrupted') && typeof audioCtx.resume === 'function') {
+      try {
+        await audioCtx.resume();
+        this.needsResumeOnUserGesture = false;
+      } catch (err) {
+        if (this.isNotAllowedError(err)) {
+          this.needsResumeOnUserGesture = true;
+          this.initAutoUnlock();
+        }
+      }
+    }
+    if (currentToken !== this.playbackToken) return;
+
+    let blobUrl = this.blobCache.get(cacheKey) || null;
+    if (audioCtx && audioCtx.state === 'running' && this.audioBufferCache.has(cacheKey)) {
+      return this._playFromBuffer(cacheKey, false, 1.0, audioCtx, blobUrl);
+    }
+    if (!blobUrl) {
+      const resp = await fetch(url);
+      if (!resp.ok) {
+        throw new Error(`Static audio failed (${resp.status})`);
+      }
+      const blob = await resp.blob();
+      if (currentToken !== this.playbackToken) return;
+      blobUrl = await this.ingestAudioBlob(url, 'static', blob, false, cacheKey, { skipIdbSave: true });
+    }
+    if (currentToken !== this.playbackToken) return;
+    if (audioCtx && audioCtx.state === 'running' && this.audioBufferCache.has(cacheKey)) {
+      return this._playFromBuffer(cacheKey, false, 1.0, audioCtx, blobUrl);
+    }
+    if (blobUrl) {
+      return this.fallbackHTML5Play(blobUrl, 1.0);
+    }
+  }
+
+  async playHumanWordOrKokoro(word, { accent = 'any', pos = '', ipa = '', lemmaId = null, rate = '0%' } = {}) {
+    const clean = cleanTextForTTS(String(word || '')).trim();
+    if (!clean) return;
+    const fallbackVoice = accent === 'us' ? 'en-US-JennyNeural' : 'en-GB-SoniaNeural';
+    const isSingleWord = /^[a-zA-Z][a-zA-Z'-]{0,48}$/.test(clean);
+    if (!isSingleWord || typeof fetch !== 'function') {
+      return this.play(clean, { voice: fallbackVoice, rate, ipa, lemmaId, skipHumanAudio: true });
+    }
+
+    const normAccent = accent === 'uk' || accent === 'us' ? accent : 'any';
+    const normPos = String(pos || '').trim().toLowerCase().replace(/\.$/, '');
+    const humanPos = ['n', 'v', 'adj', 'adv'].includes(normPos) ? normPos : '';
+    const humanKey = `human:${normAccent}:${humanPos || 'any'}:${clean.toLowerCase()}`;
+
+    this.primeMobileAudio();
+    this.stop();
+    const currentToken = this.playbackToken;
+    const audioCtx = this.getOrCreateAudioContext();
+    if (audioCtx && (audioCtx.state === 'suspended' || audioCtx.state === 'interrupted') && typeof audioCtx.resume === 'function') {
+      try {
+        await audioCtx.resume();
+        this.needsResumeOnUserGesture = false;
+      } catch (err) {
+        if (this.isNotAllowedError(err)) {
+          this.needsResumeOnUserGesture = true;
+          this.initAutoUnlock();
+        }
+      }
+    }
+    if (currentToken !== this.playbackToken) return;
+
+    // 1. Check in-memory buffer / blob / IndexedDB (0ms offline replay)
+    let blobUrl = this.blobCache.get(humanKey) || null;
+    if (audioCtx && audioCtx.state === 'running' && this.audioBufferCache.has(humanKey)) {
+      return this._playFromBuffer(humanKey, false, 1.0, audioCtx, blobUrl);
+    }
+    if (!blobUrl) {
+      const cachedBlob = await getLocalAudio(humanKey).catch(() => null);
+      if (currentToken !== this.playbackToken) return;
+      if (cachedBlob) {
+        blobUrl = await this.ingestAudioBlob(clean, `human-${normAccent}`, cachedBlob, false, humanKey, { skipIdbSave: true });
+      }
+    }
+
+    // 2. Fetch free human recording from backend proxy (CC BY-SA 3.0 MP3)
+    if (!blobUrl && !this._humanMissCache?.has(humanKey)) {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 3500) : null;
+      try {
+        const params = new URLSearchParams({ word: clean.toLowerCase(), accent: normAccent });
+        if (humanPos) params.set('pos', humanPos);
+        const resp = await fetch(`/api/dict/human-audio?${params.toString()}`, {
+          method: 'GET',
+          signal: controller ? controller.signal : undefined,
+        });
+        if (resp.ok) {
+          const blob = await resp.blob();
+          if (currentToken !== this.playbackToken) return;
+          if (blob && blob.size > 0) {
+            blobUrl = await this.ingestAudioBlob(clean, `human-${normAccent}`, blob, false, humanKey);
+          }
+        } else if (resp.status === 404 || resp.status === 400) {
+          this._humanMissCache = this._humanMissCache || new Set();
+          if (this._humanMissCache.size > 1000) this._humanMissCache.clear();
+          this._humanMissCache.add(humanKey);
+        }
+      } catch (_) {
+        // Timeout or offline -> fall through cleanly to Kokoro On-Device with IPA
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+
+    if (currentToken !== this.playbackToken) return;
+    if (audioCtx && audioCtx.state === 'running' && this.audioBufferCache.has(humanKey)) {
+      return this._playFromBuffer(humanKey, false, 1.0, audioCtx, blobUrl);
+    }
+    if (blobUrl) {
+      return this.fallbackHTML5Play(blobUrl, 1.0);
+    }
+
+    // 3. Seamless fallback to Kokoro On-Device with Cambridge IPA (Azure only if Kokoro unavailable)
+    return this.play(clean, { voice: fallbackVoice, rate, ipa, lemmaId, skipHumanAudio: true });
+  }
+
+  async _fetchAzureAudioUrl(text, azureVoice, rate, settings, audioCtx, abortController, isCancelled, lemmaId = null) {
+    const azureKey = this.getCacheKey(text, azureVoice, rate, lemmaId || '');
     const cachedBlob = await getLocalAudio(azureKey);
     if (isCancelled()) return null;
     if (cachedBlob) return this.ingestAudioBlob(text, azureVoice, cachedBlob, false, azureKey, { skipIdbSave: true });
@@ -1472,6 +1604,7 @@ export class AudioEngine {
       voice: azureVoice,
       rate,
     };
+    if (lemmaId) payload.lemma_id = lemmaId;
     if (settings.speechKey) payload.speech_key = settings.speechKey;
     if (settings.speechRegion) payload.speech_region = settings.speechRegion;
 
@@ -1565,6 +1698,22 @@ export class AudioEngine {
     const text = cleanTextForTTS(rawText, { preserveNewlines: true });
     if (!text || !text.trim()) return;
 
+    if (customOptions.preferHumanWord && !customOptions.skipHumanAudio && !customOptions.forceAzure) {
+      const trimmed = text.trim();
+      if (/^[a-zA-Z][a-zA-Z'-]{0,48}$/.test(trimmed)) {
+        const inferredAccent = typeof customOptions.voice === 'string' && customOptions.voice.startsWith('en-US-')
+          ? 'us'
+          : (typeof customOptions.voice === 'string' && customOptions.voice.startsWith('en-GB-') ? 'uk' : 'any');
+        return this.playHumanWordOrKokoro(trimmed, {
+          accent: customOptions.accent || inferredAccent,
+          pos: customOptions.pos || '',
+          ipa: customOptions.ipa || '',
+          lemmaId: customOptions.lemmaId || null,
+          rate: customOptions.rate || '0%',
+        });
+      }
+    }
+
     const audioCtx = this.getOrCreateAudioContext();
     if (audioCtx && (audioCtx.state === 'suspended' || audioCtx.state === 'interrupted' || this.needsResumeOnUserGesture) && typeof audioCtx.resume === 'function') {
       try {
@@ -1592,8 +1741,10 @@ export class AudioEngine {
     const azureVoice = customOptions.voice || settings.speechVoice || this.activeVoice || 'en-GB-SoniaNeural';
     const rate = customOptions.rate || settings.speechRate || this.activeRate;
     const numericSpeed = rateToKokoroSpeed(rate, kokoroEmotion);
-    const kokoroKey = this.getKokoroBufferKey(text.trim(), kokoroVoice, numericSpeed, kokoroEmotion);
-    const azureKey = this.getCacheKey(text, azureVoice, rate);
+    const customIpa = typeof customOptions.ipa === 'string' ? customOptions.ipa.trim() : '';
+    const customLemmaId = typeof customOptions.lemmaId === 'string' ? customOptions.lemmaId.trim() : '';
+    const kokoroKey = this.getKokoroBufferKey(text.trim(), kokoroVoice, numericSpeed, kokoroEmotion, customIpa);
+    const azureKey = this.getCacheKey(text, azureVoice, rate, customLemmaId);
     const cacheKey = useKokoro ? kokoroKey : azureKey;
 
     // Tìm buffer hoặc blob cache (ưu tiên đúng voice/emotion key để tránh lẫn giọng)
@@ -1672,7 +1823,7 @@ export class AudioEngine {
         if (useKokoro && !hasKokoroError) {
           const customTimeout = typeof customOptions.kokoroTimeoutMs === 'number' ? customOptions.kokoroTimeoutMs : null;
           const joinedInFlight = Boolean(kokoroClient && typeof kokoroClient.hasInFlightRequest === 'function'
-            && kokoroClient.hasInFlightRequest(text, kokoroVoice, rate, kokoroEmotion));
+            && kokoroClient.hasInFlightRequest(text, kokoroVoice, rate, kokoroEmotion, customIpa));
           const shouldBypassLoading = Boolean(
             kokoroClient &&
             kokoroClient.status === 'loading' &&
@@ -1717,7 +1868,7 @@ export class AudioEngine {
                   if (loaded === false) throw new Error('KOKORO_LOCAL_BLOCKED');
                 }
                 if (!kokoroClient.worker) throw new Error('KOKORO_WORKER_UNAVAILABLE');
-                const blob = await kokoroClient.synthesize(text, kokoroVoice, rate, false, kokoroEmotion);
+                const blob = await kokoroClient.synthesize(text, kokoroVoice, rate, false, kokoroEmotion, customIpa);
                 if (!blob) throw new Error('KOKORO_AUDIO_UNAVAILABLE');
                 this._kokoroErrorCache?.delete(kokoroKey);
                 return this.ingestAudioBlob(text, kokoroVoice, blob, true, kokoroKey, { numericSpeed, emotion: kokoroEmotion, skipIdbSave: true });
@@ -1758,7 +1909,7 @@ export class AudioEngine {
         if (useKokoro && this.blobCache.has(kokoroKey)) return this.blobCache.get(kokoroKey);
         if (this.blobCache.has(azureKey)) return this.blobCache.get(azureKey);
         if (audioCtx?.state === 'running' && this.audioBufferCache.has(azureKey)) return this.blobCache.get(azureKey) || null;
-        return this._getOrCreateAzureFetch(text, azureVoice, rate, settings, audioCtx, { timeoutMs: 12000 });
+        return this._getOrCreateAzureFetch(text, azureVoice, rate, settings, audioCtx, { timeoutMs: 12000, lemmaId: customLemmaId || null });
       })();
 
       this.inFlightAudioPromises.set(targetKey, fetchPromise);
@@ -1800,7 +1951,7 @@ export class AudioEngine {
     if (!resolvedUrl && playBufferKey) {
       // audioBufferCache hit nhưng blobCache đã evict và AudioContext chưa running -> lấy lại từ IDB/server tránh im lặng
       resolvedUrl = await this._raceWithSignal(
-        this._getOrCreateAzureFetch(text, azureVoice, rate, settings, audioCtx, { timeoutMs: 12000 }),
+        this._getOrCreateAzureFetch(text, azureVoice, rate, settings, audioCtx, { timeoutMs: 12000, lemmaId: customLemmaId || null }),
         playController?.signal
       );
       if (currentToken !== this.playbackToken || playController?.signal?.aborted) return;

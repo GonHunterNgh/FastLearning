@@ -657,7 +657,7 @@ export class KokoroClient {
     return KOKORO_VOICES.some((v) => v.id === voice) ? voice : DEFAULT_KOKORO_VOICE;
   }
 
-  _buildCacheKey(cleanWord, selectedVoice, speedOrRate = null, maybeEmotion = null) {
+  _buildCacheKey(cleanWord, selectedVoice, speedOrRate = null, maybeEmotion = null, ipa = '') {
     const lower = (cleanWord || '').trim().toLowerCase();
     const voice = selectedVoice || DEFAULT_KOKORO_VOICE;
 
@@ -680,7 +680,9 @@ export class KokoroClient {
       targetSpeed = rateToKokoroSpeed('0%', targetEmotion);
     }
 
-    return `kokoro:${voice}:${targetSpeed}:${targetEmotion}:${lower}`;
+    const cleanIpa = typeof ipa === 'string' ? ipa.trim() : '';
+    const base = `kokoro:${voice}:${targetSpeed}:${targetEmotion}:${lower}`;
+    return cleanIpa ? `${base}:${cleanIpa}` : base;
   }
 
   /**
@@ -690,18 +692,20 @@ export class KokoroClient {
    * @param {string|number} rateOrSpeed - Tốc độ đọc ('-20%', '0%', '+20%' hoặc 0.8..1.2)
    * @param {boolean} [isPrefetch=false] - Cờ đánh dấu yêu cầu từ hàng đợi prefetch ngầm
    * @param {string} [emotion=null] - Sắc thái (articulate | energetic | natural)
+   * @param {string} [ipa=''] - Phiên âm IPA chuẩn Cambridge tùy chọn để truyền thẳng vào Kokoro
    * @returns {Promise<Blob>}
    */
-  synthesize(text, voice = DEFAULT_KOKORO_VOICE, rateOrSpeed = '0%', isPrefetch = false, emotion = null) {
+  synthesize(text, voice = DEFAULT_KOKORO_VOICE, rateOrSpeed = '0%', isPrefetch = false, emotion = null, ipa = '') {
     const cleanWord = (text || '').trim();
     if (!cleanWord) {
       return Promise.reject(new Error('Văn bản rỗng'));
     }
 
+    const cleanIpa = typeof ipa === 'string' ? ipa.trim() : '';
     const selectedVoice = this._resolveVoice(voice);
     const selectedEmotion = emotion || this.currentEmotion || DEFAULT_KOKORO_EMOTION;
     const numericSpeed = rateToKokoroSpeed(rateOrSpeed, selectedEmotion);
-    const cacheKey = this._buildCacheKey(cleanWord, selectedVoice, numericSpeed, selectedEmotion);
+    const cacheKey = this._buildCacheKey(cleanWord, selectedVoice, numericSpeed, selectedEmotion, cleanIpa);
 
     // 1. In-Flight Request Deduplication: Nếu cùng cacheKey đang được sinh, trả về ngay Promise đang chạy
     if (this.inFlightPromises.has(cacheKey)) {
@@ -760,6 +764,7 @@ export class KokoroClient {
               voice: selectedVoice,
               speed: numericSpeed,
               emotion: selectedEmotion,
+              ...(cleanIpa ? { ipa: cleanIpa } : {}),
             });
           });
         } else {
@@ -820,13 +825,13 @@ export class KokoroClient {
    * Xây cacheKey đúng từng bước như synthesize() để engine biết mà chờ luôn audio sắp xong,
    * thay vì hết timeout ngắn rồi rẽ sang Azure.
    */
-  hasInFlightRequest(text, voice = DEFAULT_KOKORO_VOICE, rateOrSpeed = '0%', emotion = null) {
+  hasInFlightRequest(text, voice = DEFAULT_KOKORO_VOICE, rateOrSpeed = '0%', emotion = null, ipa = '') {
     const cleanWord = (text || '').trim();
     if (!cleanWord) return false;
     const selectedVoice = this._resolveVoice(voice);
     const selectedEmotion = emotion || this.currentEmotion || DEFAULT_KOKORO_EMOTION;
     const numericSpeed = rateToKokoroSpeed(rateOrSpeed, selectedEmotion);
-    const cacheKey = this._buildCacheKey(cleanWord, selectedVoice, numericSpeed, selectedEmotion);
+    const cacheKey = this._buildCacheKey(cleanWord, selectedVoice, numericSpeed, selectedEmotion, ipa);
     return this.inFlightPromises.has(cacheKey);
   }
 

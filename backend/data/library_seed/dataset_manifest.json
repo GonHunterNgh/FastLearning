@@ -1,7 +1,7 @@
 {
-  "dataset_version": "2026.12.16-r2",
-  "generated_at": "2026-12-16T15:37:35.434118+00:00",
-  "word_bank_sha256": "6912e9695d2c6b9e2a316819d5f70f2a8d5a377c8fd9b97b0ce943a41654257f",
+  "dataset_version": "2026.12.20-r1",
+  "generated_at": "2026-12-20T01:06:01.808663+00:00",
+  "word_bank_sha256": "43e3c8e394acf21d68987a29a219cbec5f57d91d2eca44393c4dacf58bc51dd6",
   "total_lemmas": 5586,
   "source_kind_counts": {
     "ai": 0,

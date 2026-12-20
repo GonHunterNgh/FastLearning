@@ -353,6 +353,12 @@ function DictionaryCard({
       <header className="dict-card-header">
         <div className="dict-headword-row">
           <h2 className="dict-headword">{primary.word}</h2>
+          {primary.syllables && primary.syllables.includes('·') && (
+            <span className="dict-syllable-chip" title="Tách âm tiết">
+              {primary.syllables}
+              {primary.syllable_count > 1 ? ` · ${primary.syllable_count} âm tiết` : ''}
+            </span>
+          )}
           {primary.cefr && <span className="dict-cefr-pill">{primary.cefr}</span>}
           {primary.register && primary.register !== 'neutral' && (
             <span className="dict-register-pill">{primary.register}</span>
@@ -360,6 +366,15 @@ function DictionaryCard({
           <span className={`dict-source-badge ${badge.cls}`} title={badge.title}>
             {badge.label}
           </span>
+          <a
+            className="dict-cambridge-link"
+            href={`https://dictionary.cambridge.org/dictionary/english/${encodeURIComponent(String(primary.word || '').trim().toLowerCase())}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Đối chiếu trên Cambridge Dictionary"
+          >
+            Cambridge ↗
+          </a>
         </div>
 
         {variantHint && <p className="dict-hint-line">{variantHint}</p>}
@@ -382,7 +397,7 @@ function DictionaryCard({
               type="button"
               className="dict-speak-btn"
               aria-label={`Nghe giọng Anh-Anh của ${primary.word}`}
-              onClick={() => playDictionaryAudio(primary.word, { accent: 'uk', lemmaId: primary.lemma_id })}
+              onClick={() => playDictionaryAudio(primary.word, { accent: 'uk', lemmaId: primary.lemma_id, pos: primary.pos, ipa: dualIpa.uk })}
             >
               <Volume2 size={16} />
             </button>
@@ -394,7 +409,7 @@ function DictionaryCard({
               type="button"
               className="dict-speak-btn"
               aria-label={`Nghe giọng Anh-Mỹ của ${primary.word}`}
-              onClick={() => playDictionaryAudio(primary.word, { accent: 'us', lemmaId: primary.lemma_id })}
+              onClick={() => playDictionaryAudio(primary.word, { accent: 'us', lemmaId: primary.lemma_id, pos: primary.pos, ipa: dualIpa.us })}
             >
               <Volume2 size={16} />
             </button>
@@ -434,7 +449,7 @@ function DictionaryCard({
                   <button
                     type="button"
                     className="dict-sense-speak-mini"
-                    onClick={() => playDictionaryAudio(entry.word, { accent: 'uk', lemmaId: entry.lemma_id })}
+                    onClick={() => playDictionaryAudio(entry.word, { accent: 'uk', lemmaId: entry.lemma_id, pos: entry.pos, ipa: entry.ipa })}
                   >
                     <Volume2 size={14} /> {entry.ipa}
                   </button>

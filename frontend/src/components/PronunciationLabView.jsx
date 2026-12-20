@@ -11,6 +11,7 @@ import {
   Download,
 } from 'lucide-react';
 import { playAudio } from '../services/api';
+import { playDictionaryAudio, playPhonemeAudio } from '../services/dictionaryApi';
 import { cleanTextForTTS } from '../services/termParser';
 import { IPA_SECTIONS, MINIMAL_PAIRS } from '../services/ipaPhonemeData';
 import { CHUNKING_TOPICS } from '../services/chunkingCatalogData';
@@ -21,12 +22,10 @@ function speakText(text) {
   playAudio(cleaned).catch(() => {});
 }
 
-function speakIpaText(text) {
+function speakIpaWord(text, ipa = '') {
   const cleaned = cleanTextForTTS(text);
   if (!cleaned) return;
-  playAudio(cleaned, { forceAzure: true, voice: 'en-GB-SoniaNeural' }).catch(() => {
-    playAudio(cleaned, { voice: 'en-GB-SoniaNeural' }).catch(() => {});
-  });
+  playDictionaryAudio(cleaned, { accent: 'uk', ipa }).catch(() => {});
 }
 
 function pickRandomTargetSide() {
@@ -78,12 +77,13 @@ function IpaLabPanel({ onLookupWord }) {
 
   const handleSelectPhoneme = useCallback((phoneme) => {
     setActivePhoneme(phoneme);
-    speakIpaText(phoneme.exampleWord);
+    playPhonemeAudio(phoneme.id).catch(() => {});
   }, []);
 
   const handlePlaySecret = useCallback(() => {
     const secretWord = targetSide === 'A' ? currentPair.wordA : currentPair.wordB;
-    speakIpaText(secretWord);
+    const secretIpa = targetSide === 'A' ? currentPair.ipaA : currentPair.ipaB;
+    speakIpaWord(secretWord, secretIpa);
   }, [currentPair, targetSide]);
 
   const handlePickChoice = useCallback((side) => {
@@ -132,7 +132,15 @@ function IpaLabPanel({ onLookupWord }) {
                 <button
                   type="button"
                   className="btn btn-primary btn-sm plab-action-btn"
-                  onClick={() => speakIpaText(activePhoneme.exampleWord)}
+                  onClick={() => playPhonemeAudio(activePhoneme.id)}
+                >
+                  <Volume2 size={15} />
+                  <span>Nghe âm /{activePhoneme.symbol}/</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm plab-action-btn"
+                  onClick={() => speakIpaWord(activePhoneme.exampleWord, activePhoneme.ipa)}
                 >
                   <Volume2 size={15} />
                   <span>Nghe “{activePhoneme.exampleWord}” ({activePhoneme.ipa})</span>
@@ -149,7 +157,7 @@ function IpaLabPanel({ onLookupWord }) {
                     type="button"
                     className="plab-practice-play"
                     aria-label={`Nghe từ ${pw.word}`}
-                    onClick={() => speakIpaText(pw.word)}
+                    onClick={() => speakIpaWord(pw.word, pw.word === activePhoneme.exampleWord ? activePhoneme.ipa : '')}
                   >
                     <Volume2 size={14} />
                     <strong>{pw.word}</strong>
@@ -231,11 +239,11 @@ function IpaLabPanel({ onLookupWord }) {
               <Headphones size={17} />
               <span>Nghe từ bí mật</span>
             </button>
-            <button type="button" className="btn btn-secondary plab-compare-btn" onClick={() => speakIpaText(currentPair.wordA)}>
+            <button type="button" className="btn btn-secondary plab-compare-btn" onClick={() => speakIpaWord(currentPair.wordA, currentPair.ipaA)}>
               <Volume2 size={15} />
               <span>Nghe A ({currentPair.wordA})</span>
             </button>
-            <button type="button" className="btn btn-secondary plab-compare-btn" onClick={() => speakIpaText(currentPair.wordB)}>
+            <button type="button" className="btn btn-secondary plab-compare-btn" onClick={() => speakIpaWord(currentPair.wordB, currentPair.ipaB)}>
               <Volume2 size={15} />
               <span>Nghe B ({currentPair.wordB})</span>
             </button>
