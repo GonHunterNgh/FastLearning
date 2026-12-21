@@ -1,13 +1,57 @@
 
 /* ==========================================================================
-   Lobby & Session Deck Selector (MatchMode & SpellingMode)
+   Unified Custom Select Controls (Light + Dark, Desktop + Mobile)
    ========================================================================== */
+.form-select,
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  cursor: pointer;
+  min-height: 42px;
+  border-radius: 10px;
+  padding: 10px 38px 10px 14px;
+  background-color: var(--bg-input, var(--bg-primary));
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23a6afcc' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 16px 16px;
+  color: var(--text-primary);
+  font-weight: 500;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+
+.form-select:hover,
+select:hover {
+  border-color: var(--border-active);
+}
+
+/* ==========================================================================
+   Lobby & Session Deck Selector (MatchMode, SpellingMode, ShadowingMode)
+   ========================================================================== */
+.lobby-config-group {
+  width: 100%;
+  background: var(--bg-primary);
+  border-radius: 14px;
+  padding: 18px 20px;
+  margin: 0 0 20px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  text-align: left;
+  box-sizing: border-box;
+}
+
+.lobby-config-group .lobby-deck-selector-box {
+  margin: 0;
+}
+
 .lobby-deck-selector-box {
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  padding: 12px 16px;
-  margin: 16px 0 20px 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  margin: 0 0 16px 0;
   text-align: left;
 }
 
@@ -16,27 +60,80 @@
   align-items: center;
   gap: 6px;
   font-size: 13px;
-  font-weight: 700;
-  color: var(--text-primary);
+  font-weight: 600;
+  color: var(--text-secondary);
   margin-bottom: 8px;
 }
 
 .lobby-deck-select {
   width: 100%;
-  padding: 8px 12px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-primary);
+  min-height: 44px;
+  padding: 10px 38px 10px 14px;
+  border-radius: 10px;
+  background-color: var(--bg-input, var(--bg-secondary));
   border: 1px solid var(--border-color);
   color: var(--text-primary);
   font-size: 14px;
   font-weight: 500;
   outline: none;
   cursor: pointer;
-  transition: border-color 0.2s ease;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.lobby-deck-select:hover {
+  border-color: var(--border-active);
 }
 
 .lobby-deck-select:focus {
   border-color: var(--accent-blue);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.lobby-deck-select-compact {
+  width: auto;
+  min-height: 38px;
+  padding: 7px 34px 7px 12px;
+  font-size: 13px;
+  border-radius: 10px;
+}
+
+.lobby-pair-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lobby-pair-pill {
+  flex: 1 1 auto;
+  min-width: 68px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.lobby-pair-pill:hover {
+  border-color: var(--border-active);
+  color: var(--text-primary);
+}
+
+.lobby-pair-pill.active {
+  background: var(--accent-blue);
+  border-color: var(--accent-blue);
+  color: #ffffff;
+}
+
+.lobby-pair-pill:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: 2px;
 }
 
 .spelling-deck-pill-row {

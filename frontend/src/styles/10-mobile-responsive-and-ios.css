@@ -346,10 +346,17 @@ textarea:focus-visible,
 }
 
 [data-theme="light"] .form-input,
-[data-theme="light"] .form-textarea,
+[data-theme="light"] .form-textarea {
+  background-color: #ffffff;
+  border-color: var(--border-color);
+  color: var(--text-primary);
+}
+
 [data-theme="light"] .form-select,
-[data-theme="light"] select {
-  background: #ffffff;
+[data-theme="light"] select,
+[data-theme="light"] select.form-input {
+  background-color: #ffffff;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235b6474' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   border-color: var(--border-color);
   color: var(--text-primary);
 }

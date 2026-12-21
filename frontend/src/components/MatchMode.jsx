@@ -330,39 +330,82 @@ export default function MatchMode({
             Nhiệm vụ của bạn là ghép nối các cặp <strong>Từ tiếng Anh</strong> và <strong>Nghĩa tiếng Việt</strong> tương ứng càng nhanh càng tốt.
           </p>
 
-          {/* Deck selector in Lobby (AGENTS 2.14) */}
-          <LobbyDeckSelector
-            id="match-lobby-deck-select"
-            label="Bộ từ ghép thẻ:"
-            selectedDeckSource={selectedDeckSource}
-            setSelectedDeckSource={setSelectedDeckSource}
-            set={set}
-            sets={sets}
-            recentLearnedCards={recentLearnedCards}
-            weakCards={weakDeckCards}
-            minCards={4}
-            onSelectSet={onSelectSet}
-            style={{ width: '100%', marginBottom: 12 }}
-          />
+          {/* Unified Lobby Config Panel: Deck + Pair Count */}
+          <div className="lobby-config-group">
+            <LobbyDeckSelector
+              id="match-lobby-deck-select"
+              label="Bộ từ ghép thẻ"
+              selectedDeckSource={selectedDeckSource}
+              setSelectedDeckSource={setSelectedDeckSource}
+              set={set}
+              sets={sets}
+              recentLearnedCards={recentLearnedCards}
+              weakCards={weakDeckCards}
+              minCards={4}
+              onSelectSet={onSelectSet}
+            />
 
-          {/* Pair count selector */}
-          <div className="lobby-deck-selector-box">
-            <label className="lobby-deck-label" htmlFor="match-pair-count-select">
-              <Gamepad2 size={15} color="var(--accent-blue)" />
-              <span>Số cặp mỗi ván:</span>
-            </label>
-            <select
-              id="match-pair-count-select"
-              className="lobby-deck-select"
-              value={pairCountChoice}
-              onChange={(e) => setPairCountChoice(Number(e.target.value))}
-            >
-              <option value={4}>4 cặp (vừa màn nhỏ)</option>
-              <option value={6}>6 cặp</option>
-              <option value={12}>12 cặp</option>
-              <option value={18}>18 cặp</option>
-              <option value={effectiveCards.length}>Tất cả (tối đa 18/ván)</option>
-            </select>
+            <div className="lobby-deck-selector-box">
+              <span className="lobby-deck-label" id="match-pair-count-label">
+                <Gamepad2 size={15} color="var(--accent-blue)" />
+                <span>Số cặp mỗi ván</span>
+              </span>
+              <div
+                className="lobby-pair-pills"
+                role="radiogroup"
+                aria-labelledby="match-pair-count-label"
+              >
+                {(() => {
+                  const pairOptions = [
+                    ...[4, 6, 12, 18]
+                      .filter((n) => n < effectiveCards.length)
+                      .map((n) => ({ value: n, label: `${n} cặp` })),
+                    {
+                      value: effectiveCards.length,
+                      label: effectiveCards.length > 18 ? 'Tất cả (18/ván)' : `Tất cả (${effectiveCards.length})`,
+                    },
+                  ];
+                  const handleRadioKeyDown = (e, idx) => {
+                    let nextIdx = null;
+                    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+                      nextIdx = (idx + 1) % pairOptions.length;
+                    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+                      nextIdx = (idx - 1 + pairOptions.length) % pairOptions.length;
+                    } else if (e.key === 'Home') {
+                      nextIdx = 0;
+                    } else if (e.key === 'End') {
+                      nextIdx = pairOptions.length - 1;
+                    }
+                    if (nextIdx === null) return;
+                    e.preventDefault();
+                    setPairCountChoice(pairOptions[nextIdx].value);
+                    const group = e.currentTarget.parentElement;
+                    const radios = group?.querySelectorAll('[role="radio"]');
+                    radios?.[nextIdx]?.focus();
+                  };
+                  return pairOptions.map((opt, idx) => {
+                    const isActive =
+                      opt.value === effectiveCards.length
+                        ? pairCountChoice >= effectiveCards.length
+                        : pairCountChoice === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={isActive}
+                        tabIndex={isActive ? 0 : -1}
+                        className={`lobby-pair-pill ${isActive ? 'active' : ''}`}
+                        onClick={() => setPairCountChoice(opt.value)}
+                        onKeyDown={(e) => handleRadioKeyDown(e, idx)}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  });
+                })()}
+              </div>
+            </div>
           </div>
 
           {highScore !== null && (

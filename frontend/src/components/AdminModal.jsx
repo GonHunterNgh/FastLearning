@@ -655,10 +655,10 @@ export default function AdminModal({
                     loadClassProgress(cls);
                   }}
                   style={{
-                    background: 'var(--bg-secondary)',
+                    backgroundColor: 'var(--bg-secondary)',
                     border: '1px solid var(--border-color)',
                     color: 'var(--text-primary)',
-                    padding: '6px 12px',
+                    padding: '6px 34px 6px 12px',
                     borderRadius: 8,
                     fontSize: 13,
                     fontWeight: 600,

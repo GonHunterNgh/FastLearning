@@ -596,8 +596,8 @@ export default function QuizMode({
           value={Math.min(questionCountChoice, effectiveCards.length || 1)}
           onChange={(e) => setQuestionCountChoice(Number(e.target.value))}
           title="Chọn số câu hỏi"
-          style={{ maxWidth: 140, minHeight: 40, padding: '8px 12px', fontSize: 13, borderRadius: 8 }}
-          className="lobby-deck-select quiz-header-count-select"
+          style={{ maxWidth: 150 }}
+          className="lobby-deck-select lobby-deck-select-compact quiz-header-count-select"
         >
           {effectiveCards.length >= 5 && <option value={5}>5 câu</option>}
           {effectiveCards.length >= 10 && <option value={10}>10 câu</option>}

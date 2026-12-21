@@ -871,8 +871,7 @@ export default function ShadowingMode({
             aria-label="Giọng nhận diện"
             value={speechLang}
             onChange={(e) => setSpeechLang(e.target.value)}
-            className="lobby-deck-select"
-            style={{ width: 'auto', minHeight: 40, padding: '6px 10px', fontSize: 13, borderRadius: 8 }}
+            className="lobby-deck-select lobby-deck-select-compact"
           >
             <option value="en-US">Anh - Mỹ (en-US)</option>
             <option value="en-GB">Anh - Anh (en-GB)</option>
