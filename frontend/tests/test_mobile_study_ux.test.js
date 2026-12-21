@@ -122,9 +122,10 @@ test('SpellingMode: removes hardcoded crimson #c0392b clash in Dark mode, raises
 });
 
 test('MatchMode, QuizMode, ShadowingMode: mobile 4-pair default & >=40px controls', () => {
-  // MatchMode defaults to 4 pairs on short/narrow mobile viewports and exposes 4-pair option
+  // MatchMode defaults to 4 pairs on short/narrow mobile viewports and exposes 4-pair pill option
   assert.match(matchJsx, /window\.innerHeight < 720 \|\| window\.innerWidth <= 430/);
-  assert.match(matchJsx, /<option value=\{4\}>/);
+  assert.match(matchJsx, /\[4,\s*6,\s*12,\s*18\]/);
+  assert.match(matchJsx, /lobby-pair-pill/);
   assert.ok(declValues(css03, '.game-exit-btn', 'min-height').some((v) => pxNumber(v) >= 40));
 
   // QuizMode chips & select >= 40px

@@ -44,23 +44,23 @@ export default function LobbyDeckSelector({
         }}
       >
         <option value="current">
-          📁 Bộ hiện tại: {set?.title || 'Chưa chọn'} ({currentCardCount} từ)
+          Bộ hiện tại: {set?.title || 'Chưa chọn'} ({currentCardCount} từ)
         </option>
         {weakCount >= minCards && (
           <option value="weak">
-            🔥 Từ hay quên ({weakCount})
+            Từ hay quên ({weakCount} từ)
           </option>
         )}
         {recentCount >= minCards && (
           <option value="recent">
-            ⭐ Các từ vừa học gần nhất ({recentCount} từ)
+            Các từ vừa học gần nhất ({recentCount} từ)
           </option>
         )}
         {sets
           .filter((s) => s.id !== set?.id && Array.isArray(s.cards) && s.cards.length >= minCards)
           .map((s) => (
             <option key={s.id} value={s.id}>
-              📚 {s.title} ({s.cards.length} từ)
+              {s.title} ({s.cards.length} từ)
             </option>
           ))}
       </select>

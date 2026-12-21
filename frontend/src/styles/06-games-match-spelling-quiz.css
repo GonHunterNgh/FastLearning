@@ -20,7 +20,19 @@
   }
 
   .lobby-deck-select {
-    min-height: 40px;
+    min-height: 44px;
+    padding: 9px 36px 9px 12px !important;
+  }
+
+  .lobby-config-group {
+    padding: 14px 14px;
+    gap: 14px;
+  }
+
+  .match-lobby-card,
+  .match-victory-card {
+    padding: 26px 18px;
+    margin: 16px auto;
   }
 
   /* QuizMode: Ẩn deck selector trên header khi đang làm bài trên mobile để chống tràn thanh điều hướng */
@@ -754,11 +766,16 @@
      Giữ nguyên màn hình: mọi ô nhập trên mobile phải >= 16px. */
   .form-input:not(.terms-search-input),
   .form-textarea,
-  .form-select,
-  select,
   .input-field {
     font-size: 16px !important;
     padding: 7px 10px !important;
+  }
+
+  .form-select,
+  select {
+    font-size: 16px !important;
+    min-height: 44px;
+    padding: 9px 36px 9px 12px !important;
   }
 
   .terms-search-input {
