@@ -21,7 +21,7 @@
 
   .lobby-deck-select {
     min-height: 44px;
-    padding: 9px 36px 9px 12px !important;
+    padding: 9px 36px 9px 12px;
   }
 
   .lobby-config-group {
@@ -767,15 +767,14 @@
   .form-input:not(.terms-search-input),
   .form-textarea,
   .input-field {
-    font-size: 16px !important;
-    padding: 7px 10px !important;
+    font-size: 16px;
+    padding: 7px 10px;
   }
 
   .form-select,
   select {
-    font-size: 16px !important;
     min-height: 44px;
-    padding: 9px 36px 9px 12px !important;
+    padding: 9px 36px 9px 12px;
   }
 
   .terms-search-input {

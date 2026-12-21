@@ -355,32 +355,55 @@ export default function MatchMode({
                 role="radiogroup"
                 aria-labelledby="match-pair-count-label"
               >
-                {[
-                  ...[4, 6, 12, 18]
-                    .filter((n) => n < effectiveCards.length)
-                    .map((n) => ({ value: n, label: `${n} cặp` })),
-                  {
-                    value: effectiveCards.length,
-                    label: effectiveCards.length > 18 ? 'Tất cả (18/ván)' : `Tất cả (${effectiveCards.length})`,
-                  },
-                ].map((opt) => {
-                  const isActive =
-                    opt.value === effectiveCards.length
-                      ? pairCountChoice >= effectiveCards.length
-                      : pairCountChoice === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      role="radio"
-                      aria-checked={isActive}
-                      className={`lobby-pair-pill ${isActive ? 'active' : ''}`}
-                      onClick={() => setPairCountChoice(opt.value)}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
+                {(() => {
+                  const pairOptions = [
+                    ...[4, 6, 12, 18]
+                      .filter((n) => n < effectiveCards.length)
+                      .map((n) => ({ value: n, label: `${n} cặp` })),
+                    {
+                      value: effectiveCards.length,
+                      label: effectiveCards.length > 18 ? 'Tất cả (18/ván)' : `Tất cả (${effectiveCards.length})`,
+                    },
+                  ];
+                  const handleRadioKeyDown = (e, idx) => {
+                    let nextIdx = null;
+                    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+                      nextIdx = (idx + 1) % pairOptions.length;
+                    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+                      nextIdx = (idx - 1 + pairOptions.length) % pairOptions.length;
+                    } else if (e.key === 'Home') {
+                      nextIdx = 0;
+                    } else if (e.key === 'End') {
+                      nextIdx = pairOptions.length - 1;
+                    }
+                    if (nextIdx === null) return;
+                    e.preventDefault();
+                    setPairCountChoice(pairOptions[nextIdx].value);
+                    const group = e.currentTarget.parentElement;
+                    const radios = group?.querySelectorAll('[role="radio"]');
+                    radios?.[nextIdx]?.focus();
+                  };
+                  return pairOptions.map((opt, idx) => {
+                    const isActive =
+                      opt.value === effectiveCards.length
+                        ? pairCountChoice >= effectiveCards.length
+                        : pairCountChoice === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={isActive}
+                        tabIndex={isActive ? 0 : -1}
+                        className={`lobby-pair-pill ${isActive ? 'active' : ''}`}
+                        onClick={() => setPairCountChoice(opt.value)}
+                        onKeyDown={(e) => handleRadioKeyDown(e, idx)}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  });
+                })()}
               </div>
             </div>
           </div>

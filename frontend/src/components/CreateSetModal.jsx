@@ -814,8 +814,8 @@ export default function CreateSetModal({
                   onChange={(e) => setSelectedFolderId(e.target.value)}
                   style={{
                     width: '100%',
-                    padding: '10px 12px',
-                    background: 'var(--bg-secondary)',
+                    padding: '10px 36px 10px 12px',
+                    backgroundColor: 'var(--bg-secondary)',
                     border: '1px solid var(--border-color)',
                     borderRadius: 6,
                     color: 'var(--text-primary)',
@@ -981,8 +981,8 @@ export default function CreateSetModal({
                         onChange={(e) => handleUpdateCard(card.id, 'pos', e.target.value)}
                         style={{
                           width: '100%',
-                          padding: '8px 10px',
-                          background: 'var(--bg-secondary)',
+                          padding: '8px 34px 8px 10px',
+                          backgroundColor: 'var(--bg-secondary)',
                           border: '1px solid var(--border-color)',
                           borderRadius: 6,
                           color: 'var(--text-primary)',

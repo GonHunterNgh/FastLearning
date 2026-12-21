@@ -650,7 +650,7 @@ export default function SettingsModal({
                     handleChange('kokoroVoice', e.target.value);
                     handleChange('useLocalKokoroTTS', true);
                   }}
-                  style={{ fontSize: 13, padding: '7px 10px' }}
+                  style={{ fontSize: 13, padding: '7px 34px 7px 10px' }}
                 >
                   {KOKORO_VOICES.map((v) => (
                     <option key={v.id} value={v.id}>{v.label}</option>
@@ -664,7 +664,7 @@ export default function SettingsModal({
                   className="form-input"
                   value={settings.speechRate || '0%'}
                   onChange={(e) => handleChange('speechRate', e.target.value)}
-                  style={{ fontSize: 13, padding: '7px 10px' }}
+                  style={{ fontSize: 13, padding: '7px 34px 7px 10px' }}
                 >
                   {SPEED_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -686,7 +686,7 @@ export default function SettingsModal({
                 className="form-input"
                 value={settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION}
                 onChange={(e) => handleChange('kokoroEmotion', e.target.value)}
-                style={{ fontSize: 13, padding: '7px 10px' }}
+                style={{ fontSize: 13, padding: '7px 34px 7px 10px' }}
               >
                 {KOKORO_EMOTIONS.map((e) => (
                   <option key={e.id} value={e.id}>{e.label}</option>
@@ -789,7 +789,7 @@ export default function SettingsModal({
                 className="form-input"
                 value={settings.cardFrontSide || 'term'}
                 onChange={(e) => handleChange('cardFrontSide', e.target.value)}
-                style={{ fontSize: 13, padding: '7px 10px' }}
+                style={{ fontSize: 13, padding: '7px 34px 7px 10px' }}
               >
                 <option value="term">Từ tiếng Anh trước</option>
                 <option value="definition">Nghĩa tiếng Việt trước</option>
@@ -804,7 +804,7 @@ export default function SettingsModal({
                 className="form-input"
                 value={settings.examplePlacement || 'back_only'}
                 onChange={(e) => handleChange('examplePlacement', e.target.value)}
-                style={{ fontSize: 13, padding: '7px 10px' }}
+                style={{ fontSize: 13, padding: '7px 34px 7px 10px' }}
               >
                 <option value="back_only">Chỉ hiển thị ở mặt sau (Mặc định)</option>
                 <option value="both">Hiển thị ở cả mặt trước & mặt sau</option>
@@ -829,7 +829,7 @@ export default function SettingsModal({
                 className="form-input"
                 value={exportTargetSetId}
                 onChange={(e) => setExportTargetSetId(e.target.value)}
-                style={{ fontSize: 12, padding: '6px 8px' }}
+                style={{ fontSize: 12, padding: '6px 32px 6px 8px' }}
               >
                 {sets.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -869,7 +869,7 @@ export default function SettingsModal({
                   className="form-input"
                   value={exportTargetFolderId || folders[0]?.id || ''}
                   onChange={(e) => setExportTargetFolderId(e.target.value)}
-                  style={{ fontSize: 12, padding: '6px 8px', flex: '1 1 180px' }}
+                  style={{ fontSize: 12, padding: '6px 32px 6px 8px', flex: '1 1 180px' }}
                   disabled={folders.length === 0}
                 >
                   {folders.length === 0 ? (

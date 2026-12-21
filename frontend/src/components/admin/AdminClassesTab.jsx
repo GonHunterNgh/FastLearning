@@ -105,12 +105,12 @@ export default function AdminClassesTab({
                           value={tempClassName}
                           onChange={(e) => setTempClassName(e.target.value)}
                           style={{
-                            background: 'var(--bg-input)',
+                            backgroundColor: 'var(--bg-input)',
                             border: '1px solid var(--border-color)',
                             color: 'var(--text-primary)',
                             borderRadius: 4,
                             fontSize: 12,
-                            padding: '2px 4px',
+                            padding: '2px 28px 2px 6px',
                           }}
                         >
                           {availableClasses.map((cls) => (
