@@ -8,7 +8,13 @@ set -euo pipefail
 
 APP_DIR="${APP_DIR:-/opt/quizfast/app}"
 BACKEND_DIR="$APP_DIR/backend"
-VENV_DIR="$BACKEND_DIR/venv"
+if [ -z "${VENV_DIR:-}" ]; then
+  if [ -x "/opt/quizfast/venv/bin/python" ]; then
+    VENV_DIR="/opt/quizfast/venv"
+  else
+    VENV_DIR="$BACKEND_DIR/venv"
+  fi
+fi
 MODEL_DIR="/opt/quizfast/models"
 SERVICE_USER="${SERVICE_USER:-ubuntu}"
 

@@ -540,7 +540,7 @@ test('Storage Integrity & Account Isolation Audit Test Suite', async (suite) => 
       JSON.stringify({ speechVoice: 'en-GB-SoniaNeural' })
     );
     const defaultSettings = getAppSettings();
-    assert.equal(defaultSettings.useLocalKokoroTTS, true, 'Undefined should default to true');
+    assert.equal(defaultSettings.useLocalKokoroTTS, false, 'Undefined should default to false (VPS Server TTS primary)');
   });
 
   await suite.test('guest deletion retains undeleted decks and persists the filtered library', () => {

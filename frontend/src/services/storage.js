@@ -569,7 +569,7 @@ export function getAppSettings() {
       autoPlayAudio: false,
       cardFrontSide: 'term', // 'term': Tiếng Anh trước, 'definition': Tiếng Việt trước
       examplePlacement: 'back_only', // 'back_only': Chỉ đặt ví dụ ở mặt sau, 'both': Đặt ví dụ ở cả mặt trước và mặt sau
-      useLocalKokoroTTS: isBrowser,
+      useLocalKokoroTTS: false,
       kokoroVoice: 'af_bella',
       kokoroEmotion: 'articulate',
     };
@@ -578,9 +578,9 @@ export function getAppSettings() {
       parsed.groqApiKey = parsed.opencodeApiKey;
     }
 
-    // Auto policy ngầm trong trình duyệt: Luôn kích hoạt offline TTS nếu chưa tắt tường minh (chỉ default khi undefined, tôn trọng explicit false)
-    if (isBrowser && parsed.useLocalKokoroTTS === undefined) {
-      parsed.useLocalKokoroTTS = true;
+    // Mặc định phát từ VPS Server Kokoro (0 MB tải model, 0% CPU/RAM client); chỉ dùng browser Kokoro khi user tự bật Offline.
+    if (parsed.useLocalKokoroTTS === undefined) {
+      parsed.useLocalKokoroTTS = false;
     }
 
     // Khóa duy nhất giọng Azure: mọi cấu hình cũ đều chuẩn hóa về en-GB-SoniaNeural
@@ -628,7 +628,7 @@ export function getAppSettings() {
       opencodeModel: 'zen-default',
       autoPlayAudio: false,
       cardFrontSide: 'term',
-      useLocalKokoroTTS: isBrowser,
+      useLocalKokoroTTS: false,
       kokoroVoice: 'af_bella',
       kokoroEmotion: 'articulate',
     };
