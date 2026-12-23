@@ -14,6 +14,7 @@ import {
 import { syncUserData } from '../services/auth.js';
 import { assignSetToFolder } from '../services/exportFolderEngine.js';
 import { parseCardTerm } from '../services/termParser.js';
+import { detectQuizFastExtension, scrapeQuizletViaExtension } from '../services/extensionBridge.js';
 import { toast } from '../services/toast.js';
 import { saveSetsAsync } from '../services/storageAdapter.js';
 import {
@@ -24,6 +25,34 @@ import {
   buildBatchSetDescription,
   sendQuizletNotification,
 } from '../services/batchImportHelpers.js';
+
+function normalizeExtensionCards(rawCards, idPrefix) {
+  return (Array.isArray(rawCards) ? rawCards : [])
+    .filter((t) => t && String(t.term || '').trim() && String(t.definition || '').trim())
+    .map((t, cIdx) => {
+      const parsed = parseCardTerm(t.term);
+      const headword = parsed.pos ? `${parsed.cleanWord} (${parsed.pos.tag})` : (parsed.cleanWord || String(t.term).trim());
+      let cleanDef = String(t.definition || '').trim();
+      let example = t.example || parsed.exampleText || '';
+      if (!example && cleanDef) {
+        const exMatch = cleanDef.match(/^(?:(.*?)(?:\s*[|\n;–—]\s*|\s+-\s+|\s+))?(?:ví\s*dụ|example|ex)\s*[:：]\s*(.+)$/i);
+        if (exMatch && exMatch[2]?.trim()) {
+          cleanDef = (exMatch[1] || '').replace(/[|;\-–—\s]+$/, '').trim() || cleanDef;
+          example = exMatch[2].trim();
+        }
+      }
+      const initialIpa = t.ipa || parsed.inlineIpa || '';
+      return {
+        id: `${idPrefix}-${cIdx}`,
+        term: headword,
+        definition: cleanDef,
+        ipa: initialIpa,
+        example,
+        example_vi: t.example_vi || '',
+        isStarred: false,
+      };
+    });
+}
 
 export function useBackgroundImportQueue({
   activeImportJob,
@@ -219,6 +248,15 @@ export function useBackgroundImportQueue({
     let lastCreatedSetId = '';
     const processedQids = new Set();
 
+    let ext = { available: false, version: null };
+    try {
+      ext = await detectQuizFastExtension(300);
+    } catch {
+      ext = { available: false, version: null };
+    }
+    if (!isRunAlive()) return;
+    const useExtension = Boolean(ext && ext.available);
+
     for (let i = 0; i < total; i++) {
       if (!isRunAlive()) break;
 
@@ -277,22 +315,46 @@ export function useBackgroundImportQueue({
         continue;
       }
 
+      let usedExtensionThisItem = false;
       try {
-        const enq = await enqueueQuizletImport(item.quizletUrl, autoGenerateIpa, selectedFolderId || null, abortController.signal);
-        if (!isRunAlive()) {
-          if (enq?.job_id) cancelQuizletImport(enq.job_id).catch(() => {});
-          break;
-        }
-        activeBatchServerJobIdRef.current = enq?.job_id || null;
-        const scraped = await pollQuizletImportUntilDone(enq.job_id, { signal: abortController.signal });
-        if (activeBatchServerJobIdRef.current === enq?.job_id) {
-          activeBatchServerJobIdRef.current = null;
-        }
-        if (!isRunAlive()) break;
+        let cards = [];
+        let scrapedTitle = '';
 
-        if (scraped && scraped.terms && scraped.terms.length > 0) {
-          let cards = mapQuizletTermsToCards(scraped.terms, `c-${Date.now()}-${i}`, parseCardTerm, { useInlineIpa: true });
+        if (useExtension) {
+          try {
+            const extResult = await scrapeQuizletViaExtension(item.quizletUrl, 60000, abortController.signal);
+            if (!isRunAlive()) break;
+            if (extResult && Array.isArray(extResult.cards) && extResult.cards.length > 0) {
+              usedExtensionThisItem = true;
+              scrapedTitle = extResult.title || '';
+              cards = normalizeExtensionCards(extResult.cards, `c-${Date.now()}-${i}`);
+            }
+          } catch (extErr) {
+            if (!isRunAlive()) break;
+            console.warn(`Extension batch scrape fallback to VPS for ${item.quizletUrl}:`, extErr);
+          }
+        }
 
+        if (cards.length === 0) {
+          const enq = await enqueueQuizletImport(item.quizletUrl, autoGenerateIpa, selectedFolderId || null, abortController.signal);
+          if (!isRunAlive()) {
+            if (enq?.job_id) cancelQuizletImport(enq.job_id).catch(() => {});
+            break;
+          }
+          activeBatchServerJobIdRef.current = enq?.job_id || null;
+          const scraped = await pollQuizletImportUntilDone(enq.job_id, { signal: abortController.signal });
+          if (activeBatchServerJobIdRef.current === enq?.job_id) {
+            activeBatchServerJobIdRef.current = null;
+          }
+          if (!isRunAlive()) break;
+
+          if (scraped && scraped.terms && scraped.terms.length > 0) {
+            scrapedTitle = scraped.title || '';
+            cards = mapQuizletTermsToCards(scraped.terms, `c-${Date.now()}-${i}`, parseCardTerm, { useInlineIpa: true });
+          }
+        }
+
+        if (cards.length > 0) {
           if (autoGenerateIpa) {
             const missingTerms = cards.filter((c) => !c.ipa).map((c) => c.term);
             if (missingTerms.length > 0) {
@@ -311,7 +373,7 @@ export function useBackgroundImportQueue({
 
           if (!isRunAlive()) break;
 
-          const finalTitle = item.title || scraped.title || `Học phần ${i + 1}`;
+          const finalTitle = item.title || scrapedTitle || `Học phần ${i + 1}`;
           const newSetId = `set-${Date.now()}-${i}`;
           const newSet = {
             id: newSetId,
@@ -367,7 +429,8 @@ export function useBackgroundImportQueue({
       }
 
       if (i < total - 1 && isRunAlive()) {
-        const slept = await sleepWithAbort(1200, abortController.signal);
+        const paceMs = usedExtensionThisItem ? 2500 : 1200;
+        const slept = await sleepWithAbort(paceMs, abortController.signal);
         if (!slept || !isRunAlive()) break;
       }
     }

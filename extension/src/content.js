@@ -12,7 +12,7 @@
 (() => {
   'use strict';
 
-  const EXTENSION_VERSION = '1.7.0';
+  const EXTENSION_VERSION = '1.7.1';
   const isProdQuizFast = location.origin === 'https://quizfast.nntz.tech';
   const isTopFrame = (!window.top || window === window.top);
   const isQuizFastBridgeOrigin = (

@@ -361,7 +361,7 @@ export default function CatalogWorkspace({
   const ieltsTopics = Array.isArray(manifest?.ieltsTopics) ? manifest.ieltsTopics : [];
 
   return (
-    <div className="catalog-workspace">
+    <div className="catalog-workspace" data-subview={subView}>
       {/* Top Primary Switcher — Clean text-only tabs per AGENTS.md Rule 2.27 */}
       <nav className="catalog-top-switcher" aria-label="Điều hướng không gian học tập">
         <div className="catalog-switcher-pills" role="tablist">
@@ -464,50 +464,6 @@ export default function CatalogWorkspace({
         </Suspense>
       ) : subView === 'my_sets' ? (
         <div className="catalog-mysets-wrap">
-          {enrolledSets.length > 0 && (
-            <section className="catalog-enrolled-strip" aria-label="Bộ từ thư viện đang theo học">
-              <div className="catalog-strip-head">
-                <h2 className="catalog-section-title">Bộ từ thư viện đang theo học ({enrolledSets.length})</h2>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => switchTab('catalog')}>
-                  Khám phá thêm →
-                </button>
-              </div>
-              <div className="catalog-grid">
-                {enrolledSets.map((s) => {
-                  const pct = s.lemmaCount > 0 ? Math.round((s.learnedCount / s.lemmaCount) * 100) : 0;
-                  return (
-                    <div key={s.id} className="catalog-set-card enrolled">
-                      <div className="catalog-card-top">
-                        <span className={s.cefrBand ? `catalog-cefr-pill cefr-${s.cefrBand.charAt(0).toLowerCase()}` : 'catalog-track-badge'}>{s.cefrBand || s.track}</span>
-                        <span className="catalog-count-meta">{s.lemmaCount} thẻ</span>
-                      </div>
-                      <h3 className="catalog-card-title">{formatCatalogText(s.title)}</h3>
-                      <div className="catalog-progress-bar">
-                        <div className="catalog-progress-fill" style={{ width: `${pct}%` }} />
-                      </div>
-                      <div className="catalog-progress-text">
-                        Đã học {s.learnedCount}/{s.lemmaCount} từ{s.reviewDueCount > 0 ? ` • ${s.reviewDueCount} cần ôn` : ''}
-                      </div>
-                      <div className="catalog-card-actions">
-                        <button type="button" className="btn btn-primary btn-sm" onClick={() => handleStartStudy(s)}>
-                          Học tiếp
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          onClick={(e) => handleUnenroll(e, s.id)}
-                          onTouchStart={(e) => e.stopPropagation()}
-                        >
-                          Bỏ lưu
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          )}
-
           <Suspense fallback={<WorkspaceFallback label="Đang tải thư viện của tôi..." />}>
             <LibraryHome
               folders={folders}
@@ -515,12 +471,16 @@ export default function CatalogWorkspace({
               activeSetId={activeSetId}
               activeFolderId={activeFolderId}
               currentUser={currentUser}
+              enrolledLibrarySets={enrolledSets}
+              onOpenLibrarySet={handleStartStudy}
+              onUnenrollLibrarySet={handleUnenroll}
+              onBrowseCatalog={() => switchTab('catalog')}
               {...libraryHomeProps}
             />
           </Suspense>
         </div>
       ) : (
-        <div className="catalog-browse-body">
+        <div className="catalog-browse-body qf-catalog-shell">
           {/* Primary Hero & Unified Search */}
           <div className="catalog-hero-bar">
             <div className="catalog-hero-copy">
@@ -562,6 +522,11 @@ export default function CatalogWorkspace({
                   const pct = s.lemmaCount > 0 ? Math.round((s.learnedCount / s.lemmaCount) * 100) : 0;
                   return (
                     <div key={s.id} className="catalog-continue-card">
+                      {s.cefrBand && (
+                        <div className="catalog-card-top">
+                          <span className={`catalog-cefr-pill cefr-${s.cefrBand.charAt(0).toLowerCase()}`}>{s.cefrBand}</span>
+                        </div>
+                      )}
                       <div className="catalog-card-title">{formatCatalogText(s.title)}</div>
                       <div className="catalog-progress-bar">
                         <div className="catalog-progress-fill" style={{ width: `${pct}%` }} />

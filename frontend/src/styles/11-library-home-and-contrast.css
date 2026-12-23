@@ -9,8 +9,9 @@
   gap: 20px;
   min-width: 0;
   width: 100%;
-  max-width: var(--workspace-max-width, 1120px);
+  max-width: 1040px;
   margin: 0 auto;
+  padding: 20px clamp(16px, 2.8vw, 36px) 24px;
 }
 
 .quizlet-top-search-wrap {
@@ -424,6 +425,31 @@
 
   .quizlet-mobile-folders-bar {
     display: flex !important;
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 4px 0 6px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .quizlet-mobile-folders-bar .btn {
+    border-radius: 999px;
+    font-size: 12px;
+    padding: 5px 12px;
+    white-space: nowrap;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .lib-mobile-create-folder-box {
+    display: block;
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    padding: 10px 12px;
   }
 
   /* Chống tràn ngang header tại dải 769px-960px khi tên bộ từ dài */
@@ -617,6 +643,14 @@
    Built-In Vocabulary Library Catalog Workspace (Zero !important)
    ============================================================ */
 .catalog-workspace { width: 100%; max-width: none; margin: 0; padding: 12px 24px 36px; }
+.catalog-workspace[data-subview="my_sets"] { padding: 0 0 36px; }
+.catalog-workspace[data-subview="my_sets"] .catalog-top-switcher {
+  margin-bottom: 0;
+  padding: 10px 24px;
+  justify-content: center;
+}
+.catalog-workspace[data-subview="my_sets"] .catalog-top-actions { display: none; }
+.catalog-workspace[data-subview="my_sets"] .catalog-footer { padding: 12px 24px 0; }
 .catalog-workspace .qf-catalog-shell { width: 100%; max-width: var(--workspace-max-width, 1120px); margin: 0 auto; padding: 4px 0 24px; gap: 14px; }
 .catalog-workspace .qf-hero-deck, .catalog-workspace .qf-featured-card, .catalog-workspace .qf-topic-card { border-radius: 14px; border: 1px solid var(--border-color); box-shadow: none; }
 .catalog-workspace .qf-featured-title, .catalog-workspace .qf-topic-title { text-wrap: balance; }
@@ -1371,4 +1405,514 @@
   .catalog-topic-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
   .catalog-topic-card { padding: 10px; }
   .catalog-topic-card .catalog-card-actions .btn { padding-inline: 6px; font-size: 12px; }
+}
+
+/* ============================================================
+   App Shell & My Sets Reorganization (Workstream 2)
+   ============================================================ */
+.lib-sidebar-heading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  letter-spacing: 0.04em;
+}
+
+.lib-sidebar-add-btn {
+  padding: 4px 6px;
+  min-width: 28px;
+  min-height: 28px;
+}
+
+.lib-sidebar-inline-form {
+  flex-direction: column;
+  align-items: stretch;
+  margin: 4px 0 8px;
+  padding: 6px;
+  background: var(--bg-secondary);
+  border-radius: 10px;
+}
+
+.lib-sidebar-inline-form .form-input {
+  font-size: 12.5px;
+  padding: 6px 8px;
+}
+
+.lib-sidebar-inline-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.lib-sidebar-empty-hint {
+  font-size: 12px;
+  color: var(--text-secondary);
+  padding: 6px 12px;
+  line-height: 1.45;
+}
+
+.quizlet-sidebar-feedback-group {
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-color);
+}
+
+.lib-workspace-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.lib-workspace-heading-group {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.lib-workspace-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: var(--text-primary);
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+.lib-workspace-subtitle {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.lib-workspace-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.lib-workspace-controls .quizlet-top-search-box {
+  width: 240px;
+  max-width: 100%;
+}
+
+.lib-workspace-cta-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lib-create-wrapper {
+  position: relative;
+}
+
+.lib-primary-cta-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.lib-create-dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 268px;
+  z-index: 60;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lib-create-dropdown .header-create-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lib-create-dropdown .header-create-item:hover {
+  background: var(--bg-secondary);
+}
+
+.lib-dropdown-item-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.lib-dropdown-item-desc {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+@media (min-width: 961px) {
+  .lib-mobile-create-folder-box {
+    display: none;
+  }
+}
+
+.lib-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.lib-section-head .quizlet-section-heading {
+  margin: 0;
+}
+
+.lib-section-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.lib-continue-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.quizlet-jump-card.is-unified {
+  flex: none;
+  width: 100%;
+  height: 100%;
+  padding: 16px 18px;
+  gap: 12px;
+}
+
+.quizlet-jump-card.is-unified .quizlet-jump-card-left {
+  gap: 10px;
+}
+
+.quizlet-jump-card.is-unified .quizlet-jump-title {
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.quizlet-jump-card.is-unified .quizlet-jump-progress-wrap {
+  max-width: none;
+  gap: 6px;
+}
+
+.quizlet-jump-card.is-unified .quizlet-jump-progress-track {
+  height: 8px;
+}
+
+.quizlet-jump-card.is-unified .quizlet-jump-cta-btn {
+  padding: 8px 16px;
+  font-size: 13px;
+}
+
+.lib-continue-card-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 26px;
+}
+
+.lib-continue-card-meta-row .catalog-cefr-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 9px;
+  line-height: 1.3;
+}
+
+.lib-continue-folder-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lib-unenroll-btn {
+  font-size: 12px;
+  color: var(--text-secondary);
+  padding: 2px 8px;
+  min-height: 28px;
+  min-width: auto;
+}
+
+.lib-sets-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lib-sets-section .quizlet-recent-header-row {
+  margin-top: 0;
+}
+
+.lib-sets-section .quizlet-section-heading {
+  margin: 0;
+}
+
+.lib-sort-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--bg-secondary);
+  padding: 3px;
+  border-radius: 999px;
+}
+
+.lib-sort-pill {
+  min-height: 34px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.lib-sort-pill.active {
+  background: var(--bg-card);
+  color: var(--accent-interactive-text);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
+}
+
+.lib-set-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.lib-meta-folder {
+  color: var(--text-secondary);
+  font-size: 11.5px;
+}
+
+.lib-set-row.is-menu-open {
+  position: relative;
+  z-index: 30;
+}
+
+.lib-overflow-wrap {
+  position: relative;
+}
+
+.lib-overflow-trigger {
+  min-width: 36px;
+  min-height: 36px;
+}
+
+.lib-row-overflow-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  min-width: 184px;
+  z-index: 50;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  box-shadow: var(--shadow-card);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lib-overflow-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 10px;
+  min-height: 38px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lib-overflow-item:hover {
+  background: var(--bg-secondary);
+}
+
+.lib-overflow-item.lib-danger {
+  color: #dc2626;
+}
+
+[data-theme="dark"] .lib-overflow-item.lib-danger {
+  color: #f87171;
+}
+
+.lib-overflow-submenu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0 4px 14px;
+  border-left: 1px solid var(--border-color);
+  margin: 2px 0 4px 10px;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.lib-overflow-subitem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lib-overflow-subitem:hover,
+.lib-overflow-subitem.is-current {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+@media (max-width: 1080px) {
+  .lib-continue-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .catalog-workspace[data-subview="my_sets"] {
+    padding: 8px 12px calc(84px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .catalog-workspace[data-subview="my_sets"] .catalog-top-switcher {
+    padding: 0 0 8px;
+    margin-bottom: 10px;
+  }
+
+  .catalog-workspace[data-subview="my_sets"] .catalog-footer {
+    padding: 12px 0 0;
+  }
+
+  .quizlet-dashboard-main {
+    padding: 4px 0 16px;
+  }
+
+  .lib-workspace-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .lib-workspace-heading-group {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+
+  .lib-workspace-title {
+    font-size: 20px;
+  }
+
+  .lib-workspace-controls {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+  }
+
+  .lib-workspace-controls .quizlet-top-search-box {
+    width: 100%;
+    max-width: none;
+  }
+
+  .lib-workspace-cta-group {
+    width: 100%;
+  }
+
+  .lib-workspace-cta-group .lib-create-wrapper,
+  .lib-workspace-cta-group > .btn {
+    flex: 1 1 auto;
+  }
+
+  .lib-workspace-cta-group .lib-primary-cta-btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .lib-create-dropdown {
+    left: 0;
+    right: auto;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .lib-continue-grid {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    gap: 10px;
+    padding-bottom: 4px;
+  }
+
+  .lib-continue-grid::-webkit-scrollbar {
+    display: none;
+  }
+
+  .lib-continue-grid .quizlet-jump-card.is-unified {
+    flex: 0 0 86%;
+    scroll-snap-align: start;
+  }
+
+  .lib-continue-grid .quizlet-jump-card.is-unified .lib-continue-card-meta-row {
+    grid-column: 1 / -1;
+  }
+
+  .lib-sort-pills {
+    width: 100%;
+  }
+
+  .lib-sort-pill {
+    flex: 1;
+    min-height: 40px;
+    text-align: center;
+  }
 }
