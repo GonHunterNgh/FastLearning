@@ -492,3 +492,45 @@ async def test_scrape_quizlet_url_preserves_known_total_when_print_incomplete(mo
     assert res_more_but_partial.total_declared == 300
     assert res_more_but_partial.is_truncated is True
     assert persisted == []
+
+
+@pytest.mark.asyncio
+async def test_scrape_quizlet_url_skips_print_fallback_on_scraperapi_protected_500(monkeypatch):
+    import io
+    import urllib.error
+    import urllib.request
+
+    from services import quizlet_scraper as qs
+
+    url = "https://quizlet.com/vn/999888780/protected-set-flash-cards/"
+    monkeypatch.setattr(qs, "get_cached_quizlet_set", lambda _qid: None)
+    monkeypatch.setattr(qs, "_fetch_html_sync", lambda _u: (_ for _ in ()).throw(qs.QuizletBlockedException("403")))
+
+    async def _fail_pw(_u):
+        raise qs.QuizletBlockedException("cf")
+
+    monkeypatch.setattr(qs, "_fetch_html_playwright", _fail_pw)
+    monkeypatch.setattr(qs, "get_scraper_api_keys", lambda: ["fake_key_protected"])
+
+    urlopen_calls = []
+
+    def _fake_urlopen(req, timeout=30):
+        urlopen_calls.append(req.full_url)
+        raise urllib.error.HTTPError(
+            req.full_url,
+            500,
+            "Internal Server Error",
+            hdrs=None,
+            fp=io.BytesIO(
+                b"Request failed. For protected domains please enable premium=true or ultra_premium=true."
+            ),
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", _fake_urlopen)
+
+    with pytest.raises(qs.QuizletBlockedException):
+        await qs.scrape_quizlet_url(url)
+
+    assert len(urlopen_calls) == 1
+    assert "%2Fprint" not in urlopen_calls[0]
+

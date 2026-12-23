@@ -29,6 +29,7 @@ import {
 import { parseImportText, parseImportTextAsync, parseQuizletSlug } from '../services/importParser';
 export { parseQuizletSlug };
 import { parseCardTerm } from '../services/termParser';
+import { detectQuizFastExtension, scrapeQuizletViaExtension } from '../services/extensionBridge';
 import { useModalGuards } from '../hooks/useModalGuards';
 import { buildChatGPTVocabPrompt } from '../services/chatgptPromptBuilder';
 import { toast } from '../services/toast';
@@ -396,6 +397,64 @@ export default function ImportModal({
       const finalTitle = setTitle.trim() || 'Học phần Quizlet mới';
       const baseDesc = setDescription.trim();
       const quizletDesc = baseDesc ? `${baseDesc} [quizlet:${quizletId}]` : (quizletId ? `[quizlet:${quizletId}]` : '');
+
+      // Flow B: Ưu tiên trích xuất qua QuizFast Extension (chạy bằng trình duyệt thật của user) nếu đã cài
+      try {
+        const ext = await detectQuizFastExtension(300);
+        if (ext && ext.available) {
+          const extResult = await scrapeQuizletViaExtension(targetUrl);
+          if (extResult && Array.isArray(extResult.cards) && extResult.cards.length > 0) {
+            let cards = extResult.cards.map((t, cIdx) => {
+              const parsed = parseCardTerm(t.term);
+              const headword = parsed.pos ? `${parsed.cleanWord} (${parsed.pos.tag})` : (parsed.cleanWord || t.term);
+              const example = t.example || parsed.exampleText || '';
+              const initialIpa = t.ipa || parsed.inlineIpa || '';
+              return {
+                id: 'c-' + Date.now() + '-' + cIdx,
+                term: headword,
+                definition: t.definition,
+                ipa: initialIpa,
+                example,
+                example_vi: '',
+                isStarred: false,
+              };
+            });
+
+            if (autoGenerateIpa) {
+              const missingTerms = cards.filter((c) => !c.ipa).map((c) => c.term);
+              if (missingTerms.length > 0) {
+                try {
+                  const phoneticsMap = await fetchBatchPhonetics(missingTerms);
+                  cards = cards.map((c) => ({
+                    ...c,
+                    ipa: c.ipa || phoneticsMap[c.term] || '',
+                  }));
+                } catch {
+                  // Bỏ qua lỗi lấy IPA, vẫn lưu thẻ thành công
+                }
+              }
+            }
+
+            const resolvedTitle = setTitle.trim() || extResult.title || finalTitle;
+            onImportSet(
+              {
+                id: 'set-' + Date.now(),
+                title: resolvedTitle,
+                description: quizletDesc,
+                createdAt: new Date().toISOString(),
+                cards,
+              },
+              selectedFolderId || null
+            );
+            toast(`Đã nhập ${cards.length} từ qua Extension QuizFast!`, { type: 'success' });
+            setIsLoading(false);
+            onClose();
+            return;
+          }
+        }
+      } catch (extErr) {
+        console.warn('Extension Quizlet scrape fallback to VPS:', extErr);
+      }
 
       const enqueueData = await enqueueQuizletImport(
         targetUrl,
@@ -896,12 +955,47 @@ export default function ImportModal({
                     borderRadius: '8px',
                     fontSize: '13px',
                     display: 'flex',
-                    alignItems: 'flex-start',
+                    flexDirection: 'column',
                     gap: '10px',
                   }}
                 >
-                  <AlertCircle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
-                  <div>{errorMsg}</div>
+                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                    <AlertCircle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
+                    <div>{errorMsg}</div>
+                  </div>
+                  {activeTab === 'scrape' && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', paddingLeft: '28px' }}>
+                      <a
+                        href="/extension/"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-secondary btn-sm"
+                        style={{
+                          fontSize: '12px',
+                          fontWeight: 600,
+                          textDecoration: 'none',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        ⚡ Tải Extension (Nhập 1 chạm)
+                      </a>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => {
+                          setActiveTab('text');
+                          setErrorMsg('');
+                        }}
+                        style={{
+                          fontSize: '12px',
+                          fontWeight: 600,
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        📋 Dán text Quizlet ngay
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 

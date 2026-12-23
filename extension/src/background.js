@@ -813,6 +813,207 @@ async function sendTabMessage(tabId, message) {
   }
 }
 
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function isQuizletHostname(hostname) {
+  const h = String(hostname || '').toLowerCase();
+  return h === 'quizlet.com' || h.endsWith('.quizlet.com');
+}
+
+function isAllowedQuizletImportSender(sender) {
+  const origin = getSenderOrigin(sender);
+  if (!origin) return false;
+  try {
+    const u = new URL(origin);
+    const h = u.hostname.toLowerCase();
+    return isQuizletHostname(h) || h === 'localhost' || h === '127.0.0.1';
+  } catch (_) {
+    return false;
+  }
+}
+
+function isAllowedBridgeOrigin(origin) {
+  if (!origin) return false;
+  return origin === 'https://quizfast.nntz.tech' || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+}
+
+function validateScrapeTargetUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(String(rawUrl || '').trim());
+  } catch (_) {
+    return { ok: false, error: 'URL Quizlet không hợp lệ.' };
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return { ok: false, error: 'Chỉ hỗ trợ URL http/https thuộc quizlet.com.' };
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (isQuizletHostname(host)) {
+    return { ok: true, url: parsed.href };
+  }
+  if ((host === 'localhost' || host === '127.0.0.1') && parsed.pathname.includes('/__mock_quizlet__/')) {
+    return { ok: true, url: parsed.href };
+  }
+  return { ok: false, error: 'Chỉ hỗ trợ trích xuất URL thuộc quizlet.com.' };
+}
+
+function waitForTabComplete(tabId, timeoutMs = 18000) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (completed) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (chrome.tabs?.onUpdated?.removeListener) {
+        try { chrome.tabs.onUpdated.removeListener(onUpdated); } catch (_) {}
+      }
+      resolve(completed);
+    };
+
+    const onUpdated = (id, changeInfo) => {
+      if (id === tabId && changeInfo && changeInfo.status === 'complete') {
+        finish(true);
+      }
+    };
+
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    if (chrome.tabs?.onUpdated?.addListener) {
+      chrome.tabs.onUpdated.addListener(onUpdated);
+    }
+
+    if (typeof chrome.tabs?.get === 'function') {
+      Promise.resolve(chrome.tabs.get(tabId))
+        .then((tabInfo) => {
+          if (tabInfo && tabInfo.status === 'complete') finish(true);
+        })
+        .catch(() => {});
+    } else if (!chrome.tabs?.onUpdated?.addListener) {
+      finish(true);
+    }
+  });
+}
+
+async function handleImportQuizletSet(msg, sender) {
+  if (!isAllowedQuizletImportSender(sender)) {
+    return { ok: false, error: 'Untrusted sender origin' };
+  }
+  const cards = Array.isArray(msg?.cards) ? msg.cards.filter((c) => c && String(c.term || '').trim() && String(c.definition || '').trim()) : [];
+  if (cards.length === 0) {
+    return { ok: false, error: 'Không có thẻ từ hợp lệ để nhập.' };
+  }
+
+  let token = await getToken();
+  if (!token) {
+    const auto = await handleAutoConnect();
+    if (auto && auto.ok) {
+      token = await getToken();
+    }
+  }
+  if (!token) {
+    return { ok: false, needsAuth: true, needLogin: true, error: 'Chưa kết nối tài khoản QuizFast.' };
+  }
+
+  const apiBase = await getApiBase();
+  let res;
+  try {
+    res = await fetch(apiBase + '/api/extension/import-set', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + token,
+      },
+      body: JSON.stringify({
+        title: String(msg.title || 'Học phần Quizlet').trim(),
+        cards,
+        source_url: String(msg.sourceUrl || msg.source_url || '').trim(),
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch (_) {
+    return { ok: false, error: 'Không kết nối được máy chủ QuizFast.' };
+  }
+
+  if (res.status === 401) {
+    await chrome.storage.local.remove(['qfToken', 'qfUsername', ...CONTEXT_KEYS]);
+    return { ok: false, needsAuth: true, needLogin: true, error: 'Kết nối đã hết hạn. Hãy kết nối lại trong icon QuizFast.' };
+  }
+  let data = null;
+  try { data = await res.json(); } catch (_) {}
+  if (res.status !== 200 || !data?.ok) {
+    return { ok: false, error: (data && typeof data.detail === 'string' && data.detail) || `Lỗi nhập học phần (${res.status}).` };
+  }
+  const openPath = data.url || '/home';
+  const openUrl = openPath.startsWith('http://') || openPath.startsWith('https://')
+    ? openPath
+    : `${apiBase}${openPath.startsWith('/') ? '' : '/'}${openPath}`;
+  return {
+    ok: true,
+    set: data.set,
+    count: (data.set && typeof data.set.cards === 'number') ? data.set.cards : cards.length,
+    openUrl,
+  };
+}
+
+async function handleScrapeQuizletUrlInTab(msg, sender) {
+  const senderOrigin = getSenderOrigin(sender);
+  if (!isAllowedBridgeOrigin(senderOrigin)) {
+    return { ok: false, error: 'Untrusted sender origin' };
+  }
+  const check = validateScrapeTargetUrl(msg?.url);
+  if (!check.ok) {
+    return { ok: false, error: check.error };
+  }
+  if (!chrome.tabs?.create) {
+    return { ok: false, error: 'Extension không có quyền mở tab.' };
+  }
+
+  let tab = null;
+  try {
+    tab = await chrome.tabs.create({ url: check.url, active: false });
+    if (!tab || tab.id == null) {
+      return { ok: false, error: 'Không mở được tab Quizlet.' };
+    }
+
+    await waitForTabComplete(tab.id, 18000);
+
+    let sawChallenge = false;
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const extracted = await sendTabMessage(tab.id, { type: 'EXTRACT_QUIZLET_SET' });
+      if (extracted && extracted.ok && Array.isArray(extracted.cards) && extracted.cards.length > 0) {
+        return { ok: true, title: extracted.title || '', cards: extracted.cards };
+      }
+      if (extracted && extracted.isChallenge) {
+        sawChallenge = true;
+        break;
+      }
+      if (attempt < 9) await delay(600);
+    }
+
+    if (sawChallenge) {
+      if (typeof chrome.tabs?.update === 'function') {
+        await Promise.resolve(chrome.tabs.update(tab.id, { active: true })).catch(() => {});
+      }
+      const challengeDeadline = Date.now() + 25000;
+      while (Date.now() < challengeDeadline) {
+        await delay(1000);
+        const extracted = await sendTabMessage(tab.id, { type: 'EXTRACT_QUIZLET_SET' });
+        if (extracted && extracted.ok && Array.isArray(extracted.cards) && extracted.cards.length > 0) {
+          return { ok: true, title: extracted.title || '', cards: extracted.cards };
+        }
+      }
+      return { ok: false, error: 'Quizlet yêu cầu xác minh trình duyệt. Vui lòng thử lại hoặc mở trực tiếp trang Quizlet để bấm ⚡ Nhập vào QuizFast.' };
+    }
+
+    return { ok: false, error: 'Không tìm thấy thẻ từ trên trang Quizlet này.' };
+  } catch (err) {
+    return { ok: false, error: String((err && err.message) || 'Lỗi trích xuất Quizlet qua Extension.') };
+  } finally {
+    if (tab && tab.id != null && typeof chrome.tabs?.remove === 'function') {
+      await Promise.resolve(chrome.tabs.remove(tab.id)).catch(() => {});
+    }
+  }
+}
+
 async function migrateLegacyTokens() {
   try {
     const st = await chrome.storage.local.get(['qfToken', 'qfDetectedWebToken', 'qfUsername']);
@@ -962,6 +1163,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       if (msg && msg.type === 'AUTO_CONNECT') {
         sendResponse(await handleAutoConnect());
+        return;
+      }
+      if (msg && msg.type === 'IMPORT_QUIZLET_SET') {
+        sendResponse(await handleImportQuizletSet(msg, sender));
+        return;
+      }
+      if (msg && msg.type === 'SCRAPE_QUIZLET_URL_IN_TAB') {
+        sendResponse(await handleScrapeQuizletUrlInTab(msg, sender));
         return;
       }
       if (msg && msg.type === 'SYNC_QUIZFAST_ACCOUNT') {

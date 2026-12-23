@@ -91,6 +91,10 @@ class QuizletScrapeResult:
 class QuizletBlockedException(Exception):
     """Raised when Quizlet blocks automated requests with Cloudflare or 403"""
 
+
+class ScraperAPIProtectedError(RuntimeError):
+    """Raised when ScraperAPI rejects a target as a protected domain requiring premium/ultra_premium."""
+
 def clean_chinese_text(text: str) -> str:
     """
     Filters out Chinese Hanzi Unicode characters and CJK punctuation/symbols,
@@ -614,6 +618,7 @@ def _fetch_via_scraperapi(url: str, api_keys: list[str] | None = None) -> str:
     }
 
     last_err: Exception | None = None
+    protected_domain = False
     for idx, key in enumerate(keys):
         try:
             scraper_url = f"https://api.scraperapi.com?api_key={key.strip()}&url={urllib.parse.quote(url, safe='')}"
@@ -626,14 +631,21 @@ def _fetch_via_scraperapi(url: str, api_keys: list[str] | None = None) -> str:
             last_err = e
             err_body = ""
             try:
-                err_body = e.read().decode("utf-8", errors="ignore").strip()[:200]
+                err_body = e.read().decode("utf-8", errors="ignore").strip()[:500]
             except Exception:
                 pass
+            if e.code == 500:
+                lower_body = err_body.lower()
+                if any(
+                    marker in lower_body
+                    for marker in ("protected domains", "premium=true", "ultra_premium=true")
+                ):
+                    protected_domain = True
             logger.warning(
                 "[ScraperAPI] Key #%d trả HTTP %d: %s",
                 idx + 1,
                 e.code,
-                err_body or e.reason,
+                err_body[:200] or e.reason,
             )
             # 401/403/429 = invalid/exhausted/rate-limited; 500/502/503/504 = upstream failure -> rotate
             if e.code in (401, 403, 429, 500, 502, 503, 504):
@@ -644,6 +656,8 @@ def _fetch_via_scraperapi(url: str, api_keys: list[str] | None = None) -> str:
             print(f"⚠️ [ScraperAPI] Key #{idx + 1} gặp lỗi: {e}. Thử key tiếp theo...")
             continue
 
+    if protected_domain:
+        raise ScraperAPIProtectedError(f"Tất cả các key ScraperAPI đều bị chặn domain bảo vệ: {last_err}")
     raise RuntimeError(f"Tất cả các key ScraperAPI đều thất bại hoặc hết credit: {last_err}")
 
 def extract_quizlet_id(url: str) -> str | None:
@@ -804,9 +818,17 @@ async def scrape_quizlet_url(url: str, force_refetch: bool = False) -> QuizletSc
     if scraper_keys:
         logger.info("[Scraper Fallback] Kích hoạt ScraperAPI fallback với %d keys...", len(scraper_keys))
         result: QuizletScrapeResult | None = None
+        protected_blocked = False
         try:
             html_content = await asyncio.to_thread(_fetch_via_scraperapi, safe_url, scraper_keys)
             result = await asyncio.to_thread(parse_quizlet_html, html_content)
+        except ScraperAPIProtectedError as prot_err:
+            protected_blocked = True
+            logger.warning(
+                "[ScraperAPI] Protected domain blocked for %s, skipping /print fallback: %s",
+                safe_url,
+                prot_err,
+            )
         except Exception as std_err:
             logger.warning("[ScraperAPI] Standard URL attempt failed for %s: %s", safe_url, std_err)
 
@@ -817,7 +839,7 @@ async def scrape_quizlet_url(url: str, force_refetch: bool = False) -> QuizletSc
             or _is_unverified_preview(result)
         )
         verified_by_print = False
-        if needs_print and quizlet_id:
+        if needs_print and quizlet_id and not protected_blocked:
             print_url = f"https://quizlet.com/{quizlet_id}/print"
             try:
                 print_html = await asyncio.to_thread(_fetch_via_scraperapi, print_url, scraper_keys)
