@@ -168,16 +168,22 @@ export default function ImportModal({
   };
 
   const handleCopyChromeExtensions = async () => {
+    let copied = false;
     try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
         await navigator.clipboard.writeText('chrome://extensions');
+        copied = true;
       }
     } catch {
-      // Ignore clipboard permission errors
+      copied = false;
     }
-    setCopiedExtUrl(true);
-    if (copyFeedbackTimerRef.current) clearTimeout(copyFeedbackTimerRef.current);
-    copyFeedbackTimerRef.current = setTimeout(() => setCopiedExtUrl(false), 2000);
+    if (copied) {
+      setCopiedExtUrl(true);
+      if (copyFeedbackTimerRef.current) clearTimeout(copyFeedbackTimerRef.current);
+      copyFeedbackTimerRef.current = setTimeout(() => setCopiedExtUrl(false), 2000);
+    } else {
+      toast('Không tự sao chép được — bạn hãy tự gõ hoặc copy: chrome://extensions', { type: 'info' });
+    }
   };
 
   const detectedUrls = React.useMemo(() => {
@@ -471,7 +477,7 @@ export default function ImportModal({
         const ext = await detectQuizFastExtension(300);
         if (isRunCancelled()) return;
         if (ext && ext.available) {
-          const extResult = await scrapeQuizletViaExtension(targetUrl);
+          const extResult = await scrapeQuizletViaExtension(targetUrl, 60000, runController.signal);
           if (isRunCancelled()) return;
           if (extResult && Array.isArray(extResult.cards) && extResult.cards.length > 0) {
             let cards = extResult.cards.map((t, cIdx) => {
@@ -480,9 +486,9 @@ export default function ImportModal({
               let cleanDef = String(t.definition || '').trim();
               let example = t.example || parsed.exampleText || '';
               if (!example && cleanDef) {
-                const exMatch = cleanDef.match(/^(.*?)\s*(?:\||\n|\s+-\s+)?\s*(?:ví\s*dụ|example|ex)\s*[:：]\s*(.+)$/i);
+                const exMatch = cleanDef.match(/^(?:(.*?)(?:\s*[|\n;–—]\s*|\s+-\s+|\s+))?(?:ví\s*dụ|example|ex)\s*[:：]\s*(.+)$/i);
                 if (exMatch && exMatch[2]?.trim()) {
-                  cleanDef = exMatch[1].replace(/[|;\-–—\s]+$/, '').trim() || cleanDef;
+                  cleanDef = (exMatch[1] || '').replace(/[|;\-–—\s]+$/, '').trim() || cleanDef;
                   example = exMatch[2].trim();
                 }
               }
@@ -1511,7 +1517,7 @@ export default function ImportModal({
                     lineHeight: 1.45,
                   }}
                 >
-                  ✅ Extension QuizFast v{extStatus.version} đã sẵn sàng — Dán 1 hoặc nhiều link Quizlet là tự nhập ngầm (không bị chặn)
+                  ✅ Extension QuizFast v{extStatus.version || '1.7.1'} đã sẵn sàng — Dán 1 hoặc nhiều link Quizlet là tự nhập ngầm (ưu tiên fetch ngầm, tự mở tab nền khi cần)
                 </div>
               )}
 

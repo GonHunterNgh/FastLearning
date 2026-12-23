@@ -402,7 +402,7 @@ test('ImportModal.jsx: wires extensionBridge first with VPS fallback, 4-step gui
   const src = readFileSync(importModalPath, 'utf8');
   assert.match(src, /import\s*\{\s*detectQuizFastExtension,\s*scrapeQuizletViaExtension\s*\}\s*from\s*'\.\.\/services\/extensionBridge'/);
   assert.match(src, /detectQuizFastExtension\(/);
-  assert.match(src, /scrapeQuizletViaExtension\(targetUrl\)/);
+  assert.match(src, /scrapeQuizletViaExtension\(targetUrl,\s*60000,\s*runController\.signal\)/);
   assert.match(src, /enqueueQuizletImport\(/);
   assert.match(src, /⚡ Tải Extension \(Nhập 1 chạm\)/);
   assert.match(src, /href="\/extension\/"/);
@@ -420,7 +420,7 @@ test('useBackgroundImportQueue.js: wires sequential extension batch scrape with 
   const src = readFileSync(batchQueuePath, 'utf8');
   assert.match(src, /import\s*\{\s*detectQuizFastExtension,\s*scrapeQuizletViaExtension\s*\}\s*from\s*'\.\.\/services\/extensionBridge\.js'/);
   assert.match(src, /detectQuizFastExtension\(300\)/);
-  assert.match(src, /scrapeQuizletViaExtension\(item\.quizletUrl\)/);
+  assert.match(src, /scrapeQuizletViaExtension\(item\.quizletUrl,\s*60000,\s*abortController\.signal\)/);
   assert.match(src, /2500/);
   assert.match(src, /enqueueQuizletImport\(/);
 });

@@ -831,17 +831,17 @@ textarea:focus-visible,
   .main-content.has-dashboard,
   .main-content:has(.quizlet-dashboard-layout) {
     max-width: 100% !important;
-    padding-left: 0 !important;
-    padding-right: 0 !important;
+    padding-left: 0;
+    padding-right: 0;
   }
   .lib-home.quizlet-dashboard-layout {
-    max-width: none !important;
-    margin: 0 !important;
-    padding: 0 !important;
+    max-width: none;
+    margin: 0;
+    padding: 0;
   }
   .lib-home.quizlet-dashboard-layout.sidebar-collapsed {
-    max-width: 1040px !important;
-    margin: 0 auto !important;
+    max-width: 1040px;
+    margin: 0 auto;
   }
 }
 

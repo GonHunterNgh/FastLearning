@@ -27,29 +27,31 @@ import {
 } from '../services/batchImportHelpers.js';
 
 function normalizeExtensionCards(rawCards, idPrefix) {
-  return (Array.isArray(rawCards) ? rawCards : []).map((t, cIdx) => {
-    const parsed = parseCardTerm(t.term);
-    const headword = parsed.pos ? `${parsed.cleanWord} (${parsed.pos.tag})` : (parsed.cleanWord || t.term);
-    let cleanDef = String(t.definition || '').trim();
-    let example = t.example || parsed.exampleText || '';
-    if (!example && cleanDef) {
-      const exMatch = cleanDef.match(/^(.*?)\s*(?:\||\n|\s+-\s+)?\s*(?:ví\s*dụ|example|ex)\s*[:：]\s*(.+)$/i);
-      if (exMatch && exMatch[2]?.trim()) {
-        cleanDef = exMatch[1].replace(/[|;\-–—\s]+$/, '').trim() || cleanDef;
-        example = exMatch[2].trim();
+  return (Array.isArray(rawCards) ? rawCards : [])
+    .filter((t) => t && String(t.term || '').trim() && String(t.definition || '').trim())
+    .map((t, cIdx) => {
+      const parsed = parseCardTerm(t.term);
+      const headword = parsed.pos ? `${parsed.cleanWord} (${parsed.pos.tag})` : (parsed.cleanWord || String(t.term).trim());
+      let cleanDef = String(t.definition || '').trim();
+      let example = t.example || parsed.exampleText || '';
+      if (!example && cleanDef) {
+        const exMatch = cleanDef.match(/^(?:(.*?)(?:\s*[|\n;–—]\s*|\s+-\s+|\s+))?(?:ví\s*dụ|example|ex)\s*[:：]\s*(.+)$/i);
+        if (exMatch && exMatch[2]?.trim()) {
+          cleanDef = (exMatch[1] || '').replace(/[|;\-–—\s]+$/, '').trim() || cleanDef;
+          example = exMatch[2].trim();
+        }
       }
-    }
-    const initialIpa = t.ipa || parsed.inlineIpa || '';
-    return {
-      id: `${idPrefix}-${cIdx}`,
-      term: headword,
-      definition: cleanDef,
-      ipa: initialIpa,
-      example,
-      example_vi: t.example_vi || '',
-      isStarred: false,
-    };
-  });
+      const initialIpa = t.ipa || parsed.inlineIpa || '';
+      return {
+        id: `${idPrefix}-${cIdx}`,
+        term: headword,
+        definition: cleanDef,
+        ipa: initialIpa,
+        example,
+        example_vi: t.example_vi || '',
+        isStarred: false,
+      };
+    });
 }
 
 export function useBackgroundImportQueue({
@@ -320,7 +322,7 @@ export function useBackgroundImportQueue({
 
         if (useExtension) {
           try {
-            const extResult = await scrapeQuizletViaExtension(item.quizletUrl);
+            const extResult = await scrapeQuizletViaExtension(item.quizletUrl, 60000, abortController.signal);
             if (!isRunAlive()) break;
             if (extResult && Array.isArray(extResult.cards) && extResult.cards.length > 0) {
               usedExtensionThisItem = true;

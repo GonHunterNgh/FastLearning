@@ -225,14 +225,14 @@
         </div>
         <div class="flow-box">
           <div class="flow-title">Cách B — Dán 1 hoặc 10 link trên QuizFast</div>
-          <p style="margin:0;font-size:13.5px">Vào QuizFast → bấm <b>Thêm học phần → Link Quizlet</b> → dán 1 link hoặc dán cùng lúc nhiều link (ví dụ 10 link, mỗi link 1 dòng). Extension tự trích xuất ngầm lần lượt, không mở tab, không bị chặn.</p>
+          <p style="margin:0;font-size:13.5px">Vào QuizFast → bấm <b>Thêm học phần → Link Quizlet</b> → dán 1 link hoặc dán cùng lúc nhiều link (ví dụ 10 link, mỗi link 1 dòng). Extension ưu tiên trích xuất ngầm không mở tab, và chỉ tự động mở tab nền rồi đóng nếu Quizlet yêu cầu xác minh.</p>
         </div>
       </div>
     </div>
 
     <div class="card">
       <h2>Quyền riêng tư</h2>
-      <p style="margin:0">Extension chỉ đọc đoạn chữ bạn bôi đen khi bấm <b>Ctrl</b> hoặc trích xuất thẻ từ trang Quizlet khi chính bạn yêu cầu nhập. Không thu thập lịch sử duyệt web, không quảng cáo, không bán dữ liệu.</p>
+      <p style="margin:0">Extension chỉ đọc đoạn chữ bạn bôi đen khi bấm <b>Ctrl</b> hoặc trích xuất thẻ từ trang Quizlet khi chính bạn yêu cầu nhập (dùng phiên trình duyệt cục bộ của bạn, không bao giờ gửi cookie đi nơi khác). Không thu thập lịch sử duyệt web, không quảng cáo, không bán dữ liệu.</p>
     </div>
   </div>
 
@@ -240,10 +240,20 @@
     document.querySelectorAll('.copy-btn[data-copy]').forEach(function (btn) {
       var defaultLabel = btn.textContent;
       var timer = null;
-      btn.addEventListener('click', function () {
+      btn.addEventListener('click', async function () {
         var text = btn.getAttribute('data-copy');
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(text).catch(function () {});
+        var ok = false;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+            ok = true;
+          }
+        } catch (_) {
+          ok = false;
+        }
+        if (!ok) {
+          window.prompt('Sao chép đường dẫn này và dán lên thanh địa chỉ trình duyệt:', text);
+          return;
         }
         btn.textContent = '✓ Đã copy ' + text + '!';
         btn.classList.add('copied');

@@ -69,9 +69,13 @@ export default function LibraryHome({
       if (isCreateMenuOpen && createMenuRef.current && !createMenuRef.current.contains(e.target)) {
         setIsCreateMenuOpen(false);
       }
-      if (openRowMenuId && rowMenuRef.current && !rowMenuRef.current.contains(e.target)) {
-        setOpenRowMenuId(null);
-        setMoveSubmenuSetId(null);
+      if (openRowMenuId) {
+        const insideMenu = rowMenuRef.current && rowMenuRef.current.contains(e.target);
+        const insideWrap = e.target && typeof e.target.closest === 'function' && e.target.closest('.lib-overflow-wrap');
+        if (!insideMenu && !insideWrap) {
+          setOpenRowMenuId(null);
+          setMoveSubmenuSetId(null);
+        }
       }
     }
     function handleKeyDown(e) {
@@ -217,17 +221,33 @@ export default function LibraryHome({
     return items;
   }, [activeFolder, enrolledLibrarySets, visibleSets, sets, activeSetId, setStatsMap, setFolderMap]);
 
-  const visibleContinueItems = showAllContinue
-    ? unifiedContinueItems
-    : unifiedContinueItems.slice(0, 3);
+  const visibleContinueItems = useMemo(() => {
+    if (showAllContinue || unifiedContinueItems.length <= 3) return unifiedContinueItems;
+    const topThree = unifiedContinueItems.slice(0, 3);
+    const hasPersonalInTop = topThree.some((item) => item.kind === 'personal');
+    if (!hasPersonalInTop) {
+      const firstPersonal = unifiedContinueItems.find((item) => item.kind === 'personal');
+      if (firstPersonal) {
+        return [...topThree.slice(0, 2), firstPersonal];
+      }
+    }
+    return topThree;
+  }, [showAllContinue, unifiedContinueItems]);
+
+  const stripViDiacritics = (str) =>
+    String(str || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd');
 
   const filteredMainSets = useMemo(() => {
-    const q = mainSearchQuery.trim().toLowerCase();
+    const q = stripViDiacritics(mainSearchQuery.trim());
     const sourceList = q ? sets : visibleSets;
     const filtered = sourceList.filter((s) => {
       if (!q) return true;
-      const titleMatch = s.title && s.title.toLowerCase().includes(q);
-      const descMatch = s.description && s.description.toLowerCase().includes(q);
+      const titleMatch = s.title && stripViDiacritics(s.title).includes(q);
+      const descMatch = s.description && stripViDiacritics(s.description).includes(q);
       return Boolean(titleMatch || descMatch);
     });
 
@@ -281,8 +301,14 @@ export default function LibraryHome({
   };
 
   const handleMoveSetToFolder = (setId, targetFolderId) => {
+    const sourceFolderId = activeFolder?.id || null;
+    if (sourceFolderId && targetFolderId === sourceFolderId) {
+      setOpenRowMenuId(null);
+      setMoveSubmenuSetId(null);
+      return;
+    }
     if (onMoveSets) {
-      onMoveSets([setId], targetFolderId, activeFolder?.id || null);
+      onMoveSets([setId], targetFolderId, sourceFolderId);
     } else if (onToggleSetInFolder) {
       onToggleSetInFolder(targetFolderId, setId);
     }

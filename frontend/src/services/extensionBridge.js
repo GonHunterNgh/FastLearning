@@ -67,9 +67,12 @@ export function detectQuizFastExtension(timeoutMs = 300) {
   });
 }
 
-export function scrapeQuizletViaExtension(url, timeoutMs = 60000) {
+export function scrapeQuizletViaExtension(url, timeoutMs = 60000, signal = null) {
   if (typeof window === 'undefined' || typeof window.addEventListener !== 'function' || typeof window.postMessage !== 'function') {
     return Promise.reject(new Error('Trình duyệt không hỗ trợ cầu nối Extension.'));
+  }
+  if (signal && signal.aborted) {
+    return Promise.reject(new Error('Đã hủy tiến trình trích xuất.'));
   }
 
   return new Promise((resolve, reject) => {
@@ -79,6 +82,16 @@ export function scrapeQuizletViaExtension(url, timeoutMs = 60000) {
     const cleanup = () => {
       window.removeEventListener('message', onMessage);
       clearTimeout(timer);
+      if (signal && typeof signal.removeEventListener === 'function') {
+        signal.removeEventListener('abort', onAbort);
+      }
+    };
+
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error('Đã hủy tiến trình trích xuất.'));
     };
 
     const onMessage = (event) => {
@@ -104,6 +117,9 @@ export function scrapeQuizletViaExtension(url, timeoutMs = 60000) {
       reject(new Error('Quá thời gian chờ Extension trích xuất học phần Quizlet.'));
     }, timeoutMs);
 
+    if (signal && typeof signal.addEventListener === 'function') {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
     window.addEventListener('message', onMessage);
     window.postMessage(
       { source: WEB_SOURCE, type: 'SCRAPE_QUIZLET_VIA_EXTENSION', requestId, url: String(url || '') },
