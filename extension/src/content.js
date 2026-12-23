@@ -12,7 +12,7 @@
 (() => {
   'use strict';
 
-  const EXTENSION_VERSION = '1.7.1';
+  const EXTENSION_VERSION = '1.7.2';
   const isProdQuizFast = location.origin === 'https://quizfast.nntz.tech';
   const isTopFrame = (!window.top || window === window.top);
   const isQuizFastBridgeOrigin = (
@@ -38,12 +38,19 @@
   function extractQuizletSetFromPage() {
     const docTitle = String(document.title || '');
     const docTitleLower = docTitle.toLowerCase();
+    const bodyTextLower = String(document.body?.innerText || document.body?.textContent || '').slice(0, 1200).toLowerCase();
     const isChallenge = Boolean(
       docTitleLower.includes('just a moment') ||
       docTitleLower.includes('chờ một chút') ||
+      docTitleLower.includes('access to this page has been denied') ||
+      docTitleLower.includes('human verification') ||
+      bodyTextLower.includes('access to this page has been denied') ||
+      bodyTextLower.includes('press & hold') ||
+      bodyTextLower.includes('verify you are human') ||
       (typeof document.querySelector === 'function' && (
         document.querySelector('#challenge-running') ||
-        document.querySelector('.px-captcha')
+        document.querySelector('.px-captcha') ||
+        document.querySelector('#px-captcha')
       ))
     );
 

@@ -344,6 +344,13 @@ test('content.js: EXTRACT_QUIZLET_SET falls back to DOM and ld+json and detects 
   const chalRes = await chalCtx.callOnMessage({ type: 'EXTRACT_QUIZLET_SET' });
   assert.equal(chalRes.ok, false);
   assert.equal(chalRes.isChallenge, true);
+
+  const pxCtx = loadContentSandbox({
+    title: 'Access to this page has been denied',
+  });
+  const pxRes = await pxCtx.callOnMessage({ type: 'EXTRACT_QUIZLET_SET' });
+  assert.equal(pxRes.ok, false);
+  assert.equal(pxRes.isChallenge, true);
 });
 
 test('content.js: Flow B bridge sets dataset version and relays PING_EXTENSION & SCRAPE_QUIZLET_VIA_EXTENSION', () => {
@@ -360,7 +367,7 @@ test('content.js: Flow B bridge sets dataset version and relays PING_EXTENSION &
     },
   });
 
-  assert.equal(ctx.sandbox.document.documentElement.dataset.quizfastExtensionVersion, '1.7.1');
+  assert.equal(ctx.sandbox.document.documentElement.dataset.quizfastExtensionVersion, '1.7.2');
   assert.equal(
     ctx.appended.some((el) => el.id === 'quizfast-import-fab-host'),
     false,
@@ -388,7 +395,7 @@ test('content.js: Flow B bridge sets dataset version and relays PING_EXTENSION &
     source: 'QUIZFAST_EXT',
     type: 'PONG_EXTENSION',
     requestId: 'req-1',
-    version: '1.7.1',
+    version: '1.7.2',
   });
 
   const scrapeRes = ctx.posted.find((p) => p.data.type === 'SCRAPE_QUIZLET_RESULT');
@@ -409,7 +416,7 @@ test('ImportModal.jsx: wires extensionBridge first with VPS fallback, 4-step gui
   assert.match(src, /📋 Dán text Quizlet ngay/);
   // Beginner-proof 4-step guide + copy chrome://extensions + recheck
   assert.match(src, /Hướng dẫn cài Extension nhập Quizlet 1 chạm/);
-  assert.match(src, /href="\/extension\/quizfast-extension\.zip\?v=1\.7\.1"/);
+  assert.match(src, /href="\/extension\/quizfast-extension\.zip\?v=1\.7\.2"/);
   assert.match(src, /Copy chrome:\/\/extensions/);
   assert.match(src, /recheckExtension/);
   assert.match(src, /🔄 Kiểm tra lại/);
@@ -511,116 +518,69 @@ async function setupBackgroundHarness() {
   };
 }
 
-function makeNextDataHtml({ title = 'Unit 1', numTerms = 2, cards = [] }) {
-  const reduxState = {
-    setPage: { set: { title, numTerms } },
-    studyModesCommon: {
-      studiableData: {
-        studiableItems: cards.map((c) => ({
-          cardSides: [
-            { label: 'word', media: [{ type: 1, plainText: c.term }] },
-            { label: 'definition', media: [{ type: 1, plainText: c.definition }] },
-          ],
-        })),
-      },
-    },
-  };
-  const nextData = {
-    props: {
-      pageProps: {
-        dehydratedReduxStateKey: JSON.stringify(reduxState),
-      },
-    },
-  };
-  return `<!doctype html><html><head><title>${title} Flashcards | Quizlet</title></head><body><script id="__NEXT_DATA__" type="application/json">${JSON.stringify(nextData)}</script></body></html>`;
-}
-
-test('background.js: Tier-1 silent fetch extracts complete __NEXT_DATA__ with 0 tabs created', async () => {
+test('background.js: scrapes Quizlet via background tab directly without raw service-worker fetch', async () => {
   const h = await setupBackgroundHarness();
   try {
-    h.setFetch(async (url, opts) => {
-      assert.equal(opts?.credentials, 'include');
-      return {
-        ok: true,
-        status: 200,
-        text: async () =>
-          makeNextDataHtml({
-            title: 'IELTS Core',
-            numTerms: 2,
-            cards: [
-              { term: 'mitigate', definition: 'giảm nhẹ' },
-              { term: 'resilient', definition: 'kiên cường' },
-            ],
-          }),
-      };
+    let fetchCalled = false;
+    h.setFetch(async () => {
+      fetchCalled = true;
+      throw new Error('raw service-worker fetch must not be called for Quizlet');
     });
+    h.setTabSend(() => ({
+      ok: true,
+      title: 'IELTS Core',
+      cards: [
+        { term: 'mitigate', definition: 'giảm nhẹ' },
+        { term: 'resilient', definition: 'kiên cường' },
+      ],
+    }));
 
     const res = await h.send({
       type: 'SCRAPE_QUIZLET_URL_IN_TAB',
       url: 'https://quizlet.com/vn/847570547/ielts-core-flash-cards/',
     });
 
+    assert.equal(fetchCalled, false, 'must NOT issue raw service-worker fetch() to Quizlet (triggers PerimeterX)');
     assert.equal(res.ok, true);
-    assert.equal(res.mode, 'silent_fetch');
+    assert.equal(res.mode, 'background_tab');
     assert.equal(res.title, 'IELTS Core');
     assert.deepEqual(res.cards, [
       { term: 'mitigate', definition: 'giảm nhẹ' },
       { term: 'resilient', definition: 'kiên cường' },
     ]);
-    assert.equal(h.createdTabs.length, 0, 'Tier-1 silent fetch must NOT open any tab');
+    assert.equal(h.createdTabs.length, 1, 'must open 1 background tab');
+    assert.equal(h.createdTabs[0].active, false, 'tab must open in background (active: false)');
+    assert.equal(h.removedTabs.length, 1, 'must close background tab after extraction');
   } finally {
     h.cleanup();
   }
 });
 
-test('background.js: falls back to Tier-2 tab when Tier-1 fetch returns 403 or incomplete preview', async () => {
+test('background.js: foregrounds tab when challenge is detected and completes once verified', async () => {
   const h = await setupBackgroundHarness();
   try {
-    // Case 1: HTTP 403 challenge -> falls back to Tier-2 tab
-    h.setFetch(async () => ({ ok: false, status: 403, text: async () => '<html>Just a moment...</html>' }));
-    h.setTabSend(() => ({
-      ok: true,
-      title: 'Tab Fallback Set',
-      cards: [{ term: 'abandon', definition: 'từ bỏ' }],
-    }));
-
-    const res403 = await h.send({
-      type: 'SCRAPE_QUIZLET_URL_IN_TAB',
-      url: 'https://quizlet.com/vn/111111/test-403-flash-cards/',
+    let attempts = 0;
+    h.setTabSend(() => {
+      attempts += 1;
+      if (attempts === 1) {
+        return { ok: false, isChallenge: true, cards: [] };
+      }
+      return {
+        ok: true,
+        title: 'Verified Set',
+        cards: [{ term: 'abandon', definition: 'từ bỏ' }],
+      };
     });
-    assert.equal(res403.ok, true);
-    assert.equal(res403.title, 'Tab Fallback Set');
-    assert.equal(h.createdTabs.length, 1, 'must open Tier-2 tab on 403');
-    assert.equal(h.removedTabs.length, 1, 'must close Tier-2 tab after extraction');
 
-    // Case 2: Incomplete preview (1/20 terms) -> falls back to Tier-2 tab
-    h.setFetch(async () => ({
-      ok: true,
-      status: 200,
-      text: async () =>
-        makeNextDataHtml({
-          title: 'Preview Set',
-          numTerms: 20,
-          cards: [{ term: 'only-one', definition: 'chỉ có 1 thẻ' }],
-        }),
-    }));
-    h.setTabSend(() => ({
-      ok: true,
-      title: 'Full Tab Set',
-      cards: [
-        { term: 'card-1', definition: 'nghĩa 1' },
-        { term: 'card-2', definition: 'nghĩa 2' },
-      ],
-    }));
-
-    const resIncomplete = await h.send({
+    const res = await h.send({
       type: 'SCRAPE_QUIZLET_URL_IN_TAB',
-      url: 'https://quizlet.com/vn/222222/test-preview-flash-cards/',
+      url: 'https://quizlet.com/vn/111111/test-challenge-flash-cards/',
     });
-    assert.equal(resIncomplete.ok, true);
-    assert.equal(resIncomplete.title, 'Full Tab Set');
-    assert.equal(h.createdTabs.length, 2, 'must fall back to Tier-2 tab when Tier-1 preview is incomplete');
-    assert.equal(h.removedTabs.length, 2);
+    assert.equal(res.ok, true);
+    assert.equal(res.mode, 'background_tab');
+    assert.equal(res.title, 'Verified Set');
+    assert.equal(h.createdTabs.length, 1);
+    assert.equal(h.removedTabs.length, 1);
   } finally {
     h.cleanup();
   }
