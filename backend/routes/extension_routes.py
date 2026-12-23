@@ -404,12 +404,17 @@ def import_extension_set(
         row[0]
         for row in db.query(StudySet.title).filter(StudySet.user_id == current_user.id).all()
     }
-    unique_title = base_title
+    max_title_len = 255
+    unique_title = base_title[:max_title_len]
     if unique_title in existing_titles:
         n = 2
-        while f"{base_title} ({n})" in existing_titles:
+        while True:
+            suffix = f" ({n})"
+            candidate = f"{base_title[: max_title_len - len(suffix)].rstrip()}{suffix}"
+            if candidate not in existing_titles:
+                unique_title = candidate
+                break
             n += 1
-        unique_title = f"{base_title} ({n})"
 
     ts_ms = int(time.time() * 1000)
     parsed_cards: list[dict[str, Any]] = []

@@ -385,6 +385,12 @@ export default function ImportModal({
     setErrorMsg('');
     setSuccessMsg('');
     setIsLoading(true);
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const runController = new AbortController();
+    abortControllerRef.current = runController;
+    const isRunCancelled = () => runController.signal.aborted || abortControllerRef.current !== runController;
 
     let targetUrl = (detectedUrls[0] || quizletUrl).trim();
     if (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://')) {
@@ -401,18 +407,28 @@ export default function ImportModal({
       // Flow B: Ưu tiên trích xuất qua QuizFast Extension (chạy bằng trình duyệt thật của user) nếu đã cài
       try {
         const ext = await detectQuizFastExtension(300);
+        if (isRunCancelled()) return;
         if (ext && ext.available) {
           const extResult = await scrapeQuizletViaExtension(targetUrl);
+          if (isRunCancelled()) return;
           if (extResult && Array.isArray(extResult.cards) && extResult.cards.length > 0) {
             let cards = extResult.cards.map((t, cIdx) => {
               const parsed = parseCardTerm(t.term);
               const headword = parsed.pos ? `${parsed.cleanWord} (${parsed.pos.tag})` : (parsed.cleanWord || t.term);
-              const example = t.example || parsed.exampleText || '';
+              let cleanDef = String(t.definition || '').trim();
+              let example = t.example || parsed.exampleText || '';
+              if (!example && cleanDef) {
+                const exMatch = cleanDef.match(/^(.*?)\s*(?:\||\n|\s+-\s+)?\s*(?:ví\s*dụ|example|ex)\s*[:：]\s*(.+)$/i);
+                if (exMatch && exMatch[2]?.trim()) {
+                  cleanDef = exMatch[1].replace(/[|;\-–—\s]+$/, '').trim() || cleanDef;
+                  example = exMatch[2].trim();
+                }
+              }
               const initialIpa = t.ipa || parsed.inlineIpa || '';
               return {
                 id: 'c-' + Date.now() + '-' + cIdx,
                 term: headword,
-                definition: t.definition,
+                definition: cleanDef,
                 ipa: initialIpa,
                 example,
                 example_vi: '',
@@ -425,16 +441,19 @@ export default function ImportModal({
               if (missingTerms.length > 0) {
                 try {
                   const phoneticsMap = await fetchBatchPhonetics(missingTerms);
+                  if (isRunCancelled()) return;
                   cards = cards.map((c) => ({
                     ...c,
                     ipa: c.ipa || phoneticsMap[c.term] || '',
                   }));
                 } catch {
+                  if (isRunCancelled()) return;
                   // Bỏ qua lỗi lấy IPA, vẫn lưu thẻ thành công
                 }
               }
             }
 
+            if (isRunCancelled()) return;
             const resolvedTitle = setTitle.trim() || extResult.title || finalTitle;
             onImportSet(
               {
@@ -453,9 +472,11 @@ export default function ImportModal({
           }
         }
       } catch (extErr) {
+        if (isRunCancelled()) return;
         console.warn('Extension Quizlet scrape fallback to VPS:', extErr);
       }
 
+      if (isRunCancelled()) return;
       const enqueueData = await enqueueQuizletImport(
         targetUrl,
         autoGenerateIpa,

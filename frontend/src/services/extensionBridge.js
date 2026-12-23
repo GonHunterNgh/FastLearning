@@ -67,7 +67,7 @@ export function detectQuizFastExtension(timeoutMs = 300) {
   });
 }
 
-export function scrapeQuizletViaExtension(url, timeoutMs = 40000) {
+export function scrapeQuizletViaExtension(url, timeoutMs = 55000) {
   if (typeof window === 'undefined' || typeof window.addEventListener !== 'function' || typeof window.postMessage !== 'function') {
     return Promise.reject(new Error('Trình duyệt không hỗ trợ cầu nối Extension.'));
   }

@@ -17,7 +17,7 @@ if [ ! -d "${APP_DIR}/.git" ] && [ -d "${DEFAULT_APP_DIR}/.git" ]; then
 fi
 
 BRANCH="${BRANCH:-main}"
-GITHUB_REPO="${GITHUB_REPO:-NguyenThoaizippro/FastLearning}"
+GITHUB_REPO="${GITHUB_REPO:-GonHunterNgh/FastLearning}"
 GITHUB_API_URL="${GITHUB_API_URL:-https://api.github.com}"
 VENV_PIP="${VENV_PIP:-/opt/quizfast/venv/bin/pip}"
 SERVICE_NAME="${SERVICE_NAME:-quizfast}"
