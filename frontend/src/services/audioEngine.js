@@ -465,6 +465,9 @@ export class AudioEngine {
   }
 
   prewarm() {
+    if (!this._serverKokoroProbed && typeof window !== 'undefined' && typeof document !== 'undefined') {
+      this.probeServerKokoroCapabilities();
+    }
     return this.primeMobileAudio();
   }
 
@@ -690,9 +693,6 @@ export class AudioEngine {
       ? customOptions.headwordCount
       : rawWords.length;
 
-    if (!this._serverKokoroProbed && typeof window !== 'undefined') {
-      this.probeServerKokoroCapabilities();
-    }
     const useServerKokoro = this.shouldUseServerKokoro(settings, customOptions);
 
     if (settings.useLocalKokoroTTS && !customOptions.forceAzureFallback && !useServerKokoro) {
@@ -1787,9 +1787,6 @@ export class AudioEngine {
     }
 
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
-    if (!this._serverKokoroProbed && typeof window !== 'undefined') {
-      this.probeServerKokoroCapabilities();
-    }
     const localOnly = Boolean(customOptions.localOnly);
     const useServerKokoro = this.shouldUseServerKokoro(settings, customOptions);
     // forceAzure: cổng nghe thử giọng khi Kokoro chưa ready -> đi thẳng server TTS, không tải model

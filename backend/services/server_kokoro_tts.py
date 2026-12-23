@@ -14,8 +14,13 @@ import time
 from typing import Any
 
 import config
+
 from services.render_queue import cache_key_for
-from services.tts_service import build_tts_cache_input, get_shared_http_client, normalize_for_cache
+from services.tts_service import (
+    build_tts_cache_input,
+    get_shared_http_client,
+    normalize_for_cache,
+)
 
 logger = logging.getLogger(__name__)
 
