@@ -95,8 +95,8 @@ test('Catalog, My Sets, and Dictionary share unified layout width, search bar, a
   const css11 = read('src/styles/11-library-home-and-contrast.css');
   const css12 = read('src/styles/12-dictionary.css');
 
-  // Unified width, radius, and search height
-  assert.match(css11, /\.catalog-workspace\s*\{[^}]*max-width:\s*var\(--workspace-max-width,\s*1120px\)/);
+  // Unified width, radius, and search height (outer .catalog-workspace is full-bleed so desktop sidebar sits flush-left)
+  assert.match(css11, /\.qf-catalog-shell\s*\{[^}]*max-width:\s*var\(--workspace-max-width,\s*1120px\)/);
   assert.match(css11, /\.quizlet-dashboard-main\s*\{[^}]*max-width:\s*var\(--workspace-max-width,\s*1120px\)/);
   assert.match(css12, /\.dict-workspace\s*\{[^}]*max-width:\s*var\(--workspace-max-width,\s*1120px\)/);
   assert.match(css11, /\.catalog-search-box\s*\{[^}]*border-radius:\s*12px;[^}]*height:\s*44px;/);

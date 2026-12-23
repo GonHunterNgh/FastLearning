@@ -613,7 +613,7 @@ export default function ShadowingMode({
           const elapsed = startedAt ? Date.now() - startedAt : 0;
           recognitionRef.current = null;
 
-          // Nếu trình duyệt tự ngắt mic quá sớm (< 700ms) khi chưa nghe được gì -> tự retry 1 lần không bật VAD
+          // Nếu trình duyệt tự ngắt mic quá sớm (< 700ms) khi chưa nghe được gì thì tự retry 1 lần không bật VAD
           if (
             !isRetry &&
             !hadFatalError &&
