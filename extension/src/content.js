@@ -76,37 +76,77 @@
           ''
         );
 
+        let totalDeclared = 0;
+        const declaredCandidates = [
+          reduxState?.setPage?.set?.numTerms,
+          reduxState?.setPage?.pagingMeta?.total,
+          pageProps?.set?.numTerms,
+          pageProps?.studyable?.numTerms,
+          pageProps?.numTerms,
+        ];
+        for (const c of declaredCandidates) {
+          const parsedNum = Number(c);
+          if (Number.isFinite(parsedNum) && parsedNum > totalDeclared) {
+            totalDeclared = Math.floor(parsedNum);
+          }
+        }
+
+        const collectCards = (items, readPair) => {
+          const list = [];
+          const localSeen = new Set();
+          for (const item of items) {
+            const [rawT, rawD] = readPair(item);
+            const t = String(rawT || '').trim();
+            const d = String(rawD || '').trim();
+            if (!t || !d) continue;
+            const k = `${t}\u0000${d}`;
+            if (localSeen.has(k)) continue;
+            localSeen.add(k);
+            list.push({ term: t, definition: d });
+          }
+          return list;
+        };
+
+        let bestList = [];
         const studiableItems = reduxState?.studyModesCommon?.studiableData?.studiableItems;
         if (Array.isArray(studiableItems) && studiableItems.length > 0) {
-          for (const item of studiableItems) {
+          const readSideText = (side) => {
+            const media = Array.isArray(side?.media) ? side.media : [];
+            const textMedia = media.find((m) => m && m.type === 1 && m.plainText) || media.find((m) => m && m.plainText);
+            return textMedia ? textMedia.plainText : '';
+          };
+          const reduxList = collectCards(studiableItems, (item) => {
             const sides = Array.isArray(item?.cardSides) ? item.cardSides : [];
             const wordSide = sides.find((s) => s?.label === 'word') || sides[0];
             const defSide = sides.find((s) => s?.label === 'definition') || sides[1];
-            const readSideText = (side) => {
-              const media = Array.isArray(side?.media) ? side.media : [];
-              const textMedia = media.find((m) => m && m.type === 1 && m.plainText) || media.find((m) => m && m.plainText);
-              return textMedia ? textMedia.plainText : '';
-            };
-            pushCard(readSideText(wordSide), readSideText(defSide));
-          }
+            return [readSideText(wordSide), readSideText(defSide)];
+          });
+          if (reduxList.length > bestList.length) bestList = reduxList;
         }
 
-        if (cards.length === 0 && Array.isArray(pageProps.terms)) {
-          for (const t of pageProps.terms) {
-            pushCard(t?.word ?? t?.term, t?.definition);
-          }
+        if (Array.isArray(pageProps.terms) && pageProps.terms.length > bestList.length) {
+          const directList = collectCards(pageProps.terms, (t) => [t?.word ?? t?.term, t?.definition]);
+          if (directList.length > bestList.length) bestList = directList;
         }
 
-        if (cards.length === 0 && Array.isArray(pageProps?.set?.terms)) {
-          for (const t of pageProps.set.terms) {
-            pushCard(t?.word ?? t?.term, t?.definition);
-          }
+        if (Array.isArray(pageProps?.set?.terms) && pageProps.set.terms.length > bestList.length) {
+          const setList = collectCards(pageProps.set.terms, (t) => [t?.word ?? t?.term, t?.definition]);
+          if (setList.length > bestList.length) bestList = setList;
+        }
+
+        for (const c of bestList) {
+          pushCard(c.term, c.definition);
+        }
+        if (totalDeclared > 0) {
+          cards._totalDeclared = totalDeclared;
         }
       }
     } catch (_) {}
 
-    // Strategy 2: DOM fallback
-    if (cards.length === 0 && typeof document.querySelectorAll === 'function') {
+    const declaredTotal = Number(cards._totalDeclared) || 0;
+
+    // Strategy 2: DOM fallback (also runs if __NEXT_DATA__ returned a truncated preview)
+    if ((cards.length === 0 || (declaredTotal > 0 && cards.length < declaredTotal)) && typeof document.querySelectorAll === 'function') {
       try {
         const containerSelectors = [
           '.SetPageTerms-term',
@@ -174,10 +214,18 @@
       title = cleanQuizletTitle(docTitle) || 'Học phần Quizlet';
     }
 
+    delete cards._totalDeclared;
+    const isIncomplete = Boolean(declaredTotal > 0 && cards.length > 0 && cards.length < declaredTotal);
+
     return {
-      ok: cards.length > 0,
+      ok: cards.length > 0 && !isIncomplete,
       title,
       cards,
+      totalDeclared: declaredTotal || null,
+      isIncomplete,
+      error: isIncomplete
+        ? `Trang Quizlet chỉ mới hiển thị ${cards.length}/${declaredTotal} thẻ (bản xem trước). Hãy cuộn hết trang hoặc dùng 'Xuất/Export' để nhập đủ.`
+        : null,
       isChallenge,
       url: location.href,
     };
@@ -1134,8 +1182,8 @@
         }
         clearMsg();
         const extracted = extractQuizletSetFromPage();
-        if (!extracted.cards || extracted.cards.length === 0) {
-          showMsg('Không tìm thấy thẻ từ trên trang này');
+        if (!extracted.ok || !extracted.cards || extracted.cards.length === 0) {
+          showMsg(escapeHtml(extracted.error || 'Không tìm thấy thẻ từ trên trang này'));
           return;
         }
         importBtn.disabled = true;
