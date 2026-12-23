@@ -978,113 +978,6 @@ async function handleImportQuizletSet(msg, sender) {
   };
 }
 
-function cleanQuizletTitle(raw) {
-  return String(raw || '')
-    .replace(/\s*[-|–]\s*Quizlet.*$/i, '')
-    .replace(/\s*Flashcards\s*$/i, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function extractQuizletFromHtmlString(htmlStr, url) {
-  const html = String(htmlStr || '');
-  if (!html) {
-    return { ok: false, title: '', cards: [], isIncomplete: false };
-  }
-
-  const nextMatch = html.match(/<script\b[^>]*\bid=["']__NEXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/i);
-  if (!nextMatch || !nextMatch[1]) {
-    return { ok: false, title: '', cards: [], isIncomplete: false };
-  }
-
-  try {
-    const nextData = JSON.parse(nextMatch[1]);
-    const pageProps = nextData?.props?.pageProps || {};
-    let reduxState = null;
-    if (pageProps.dehydratedReduxStateKey) {
-      reduxState = typeof pageProps.dehydratedReduxStateKey === 'string'
-        ? JSON.parse(pageProps.dehydratedReduxStateKey)
-        : pageProps.dehydratedReduxStateKey;
-    }
-
-    const title = cleanQuizletTitle(
-      pageProps?.set?.title ||
-      reduxState?.setPage?.set?.title ||
-      reduxState?.studyModesCommon?.studiableData?.set?.title ||
-      ''
-    );
-
-    let totalDeclared = 0;
-    const declaredCandidates = [
-      reduxState?.setPage?.set?.numTerms,
-      reduxState?.setPage?.pagingMeta?.total,
-      pageProps?.set?.numTerms,
-      pageProps?.studyable?.numTerms,
-      pageProps?.numTerms,
-    ];
-    for (const c of declaredCandidates) {
-      const parsedNum = Number(c);
-      if (Number.isFinite(parsedNum) && parsedNum > totalDeclared) {
-        totalDeclared = Math.floor(parsedNum);
-      }
-    }
-
-    const collectCards = (items, readPair) => {
-      const list = [];
-      const seen = new Set();
-      for (const item of items) {
-        const [rawT, rawD] = readPair(item);
-        const t = String(rawT || '').trim();
-        const d = String(rawD || '').trim();
-        if (!t || !d) continue;
-        const k = `${t}\u0000${d}`;
-        if (seen.has(k)) continue;
-        seen.add(k);
-        list.push({ term: t, definition: d });
-      }
-      return list;
-    };
-
-    let bestList = [];
-    const studiableItems = reduxState?.studyModesCommon?.studiableData?.studiableItems;
-    if (Array.isArray(studiableItems) && studiableItems.length > 0) {
-      const readSideText = (side) => {
-        const media = Array.isArray(side?.media) ? side.media : [];
-        const textMedia = media.find((m) => m && m.type === 1 && m.plainText) || media.find((m) => m && m.plainText);
-        return textMedia ? textMedia.plainText : '';
-      };
-      const reduxList = collectCards(studiableItems, (item) => {
-        const sides = Array.isArray(item?.cardSides) ? item.cardSides : [];
-        const wordSide = sides.find((s) => s?.label === 'word') || sides[0];
-        const defSide = sides.find((s) => s?.label === 'definition') || sides[1];
-        return [readSideText(wordSide), readSideText(defSide)];
-      });
-      if (reduxList.length > bestList.length) bestList = reduxList;
-    }
-
-    if (Array.isArray(pageProps.terms) && pageProps.terms.length > bestList.length) {
-      const directList = collectCards(pageProps.terms, (t) => [t?.word ?? t?.term, t?.definition]);
-      if (directList.length > bestList.length) bestList = directList;
-    }
-
-    if (Array.isArray(pageProps?.set?.terms) && pageProps.set.terms.length > bestList.length) {
-      const setList = collectCards(pageProps.set.terms, (t) => [t?.word ?? t?.term, t?.definition]);
-      if (setList.length > bestList.length) bestList = setList;
-    }
-
-    const isIncomplete = Boolean(totalDeclared > 0 && bestList.length > 0 && bestList.length < totalDeclared);
-    return {
-      ok: bestList.length > 0 && !isIncomplete,
-      title: title || 'Học phần Quizlet',
-      cards: bestList,
-      isIncomplete,
-      url: url || '',
-    };
-  } catch (_) {
-    return { ok: false, title: '', cards: [], isIncomplete: false };
-  }
-}
-
 async function handleScrapeQuizletUrlInTab(msg, sender) {
   const senderOrigin = getSenderOrigin(sender);
   if (!isAllowedBridgeOrigin(senderOrigin)) {
@@ -1095,29 +988,8 @@ async function handleScrapeQuizletUrlInTab(msg, sender) {
     return { ok: false, error: check.error };
   }
 
-  // Tier 1 (100% Invisible — 0 tabs, 0 popups): silent fetch() with browser session
-  try {
-    const res = await fetch(check.url, {
-      credentials: 'include',
-      signal: AbortSignal.timeout(10000),
-    });
-    if (res && res.ok) {
-      const html = await res.text();
-      const parsed = extractQuizletFromHtmlString(html, check.url);
-      if (parsed.ok && parsed.cards.length > 0) {
-        return {
-          ok: true,
-          title: parsed.title || '',
-          cards: parsed.cards,
-          mode: 'silent_fetch',
-        };
-      }
-    }
-  } catch (_) {
-    // Fall through to Tier 2 background tab
-  }
-
-  // Tier 2 (Fallback): background tab extraction
+  // Open a real Chrome background tab (active: false) directly — avoids triggering
+  // PerimeterX/Cloudflare bot detection caused by service-worker fetch() calls.
   if (!chrome.tabs?.create) {
     return { ok: false, error: 'Extension không có quyền mở tab.' };
   }
@@ -1132,14 +1004,18 @@ async function handleScrapeQuizletUrlInTab(msg, sender) {
     await waitForTabComplete(tab.id, 18000);
 
     let sawChallenge = false;
+    let lastIncompleteError = '';
     for (let attempt = 0; attempt < 10; attempt += 1) {
       const extracted = await sendTabMessage(tab.id, { type: 'EXTRACT_QUIZLET_SET' });
       if (extracted && extracted.ok && Array.isArray(extracted.cards) && extracted.cards.length > 0) {
-        return { ok: true, title: extracted.title || '', cards: extracted.cards };
+        return { ok: true, title: extracted.title || '', cards: extracted.cards, mode: 'background_tab' };
       }
       if (extracted && extracted.isChallenge) {
         sawChallenge = true;
         break;
+      }
+      if (extracted && extracted.isIncomplete && extracted.error) {
+        lastIncompleteError = extracted.error;
       }
       if (attempt < 9) await delay(600);
     }
@@ -1153,12 +1029,15 @@ async function handleScrapeQuizletUrlInTab(msg, sender) {
         await delay(1000);
         const extracted = await sendTabMessage(tab.id, { type: 'EXTRACT_QUIZLET_SET' });
         if (extracted && extracted.ok && Array.isArray(extracted.cards) && extracted.cards.length > 0) {
-          return { ok: true, title: extracted.title || '', cards: extracted.cards };
+          return { ok: true, title: extracted.title || '', cards: extracted.cards, mode: 'background_tab' };
         }
       }
       return { ok: false, error: 'Quizlet yêu cầu xác minh trình duyệt. Vui lòng thử lại hoặc mở trực tiếp trang Quizlet để bấm ⚡ Nhập vào QuizFast.' };
     }
 
+    if (lastIncompleteError) {
+      return { ok: false, error: lastIncompleteError };
+    }
     return { ok: false, error: 'Không tìm thấy thẻ từ trên trang Quizlet này.' };
   } catch (err) {
     return { ok: false, error: String((err && err.message) || 'Lỗi trích xuất Quizlet qua Extension.') };

@@ -156,7 +156,7 @@ export default function ImportModal({
         version: res?.version || null,
       });
       if (available) {
-        toast(`✅ Extension QuizFast v${res.version || '1.7.1'} đã sẵn sàng!`, { type: 'success' });
+        toast(`✅ Extension QuizFast v${res.version || '1.7.2'} đã sẵn sàng!`, { type: 'success' });
       } else {
         toast('Chưa phát hiện Extension trên tab này. Nếu bạn vừa cài xong, hãy tải lại trang (F5) rồi bấm kiểm tra lại nhé!', { type: 'info' });
       }
@@ -1517,7 +1517,7 @@ export default function ImportModal({
                     lineHeight: 1.45,
                   }}
                 >
-                  ✅ Extension QuizFast v{extStatus.version || '1.7.1'} đã sẵn sàng — Dán 1 hoặc nhiều link Quizlet là tự nhập ngầm (ưu tiên fetch ngầm, tự mở tab nền khi cần)
+                  ✅ Extension QuizFast v{extStatus.version || '1.7.2'} đã sẵn sàng — Dán 1 hoặc nhiều link bên dưới để nhập qua tab nền tự đóng, hoặc mở thẳng trang <strong>quizlet.com</strong> bấm nút <strong>⚡ Nhập vào QuizFast</strong> ở góc dưới phải (nhanh 1 giây, 0% bị chặn bot).
                 </div>
               )}
 
@@ -1677,7 +1677,7 @@ export default function ImportModal({
                     >
                       <li>
                         <a
-                          href="/extension/quizfast-extension.zip?v=1.7.1"
+                          href="/extension/quizfast-extension.zip?v=1.7.2"
                           download
                           className="btn btn-primary btn-sm"
                           style={{
@@ -1725,6 +1725,9 @@ export default function ImportModal({
                           >
                             {isRecheckingExt ? 'Đang kiểm tra...' : '🔄 Kiểm tra lại'}
                           </button>
+                        </div>
+                        <div style={{ marginTop: 4, color: 'var(--text-secondary)', fontSize: 12 }}>
+                          Mẹo 0% bị chặn bot: sau khi cài xong, mở thẳng bộ từ trên <strong>quizlet.com</strong> → bấm nút <strong>⚡ Nhập vào QuizFast</strong> ở góc dưới phải (nhập trong 1 giây).
                         </div>
                       </li>
                     </ol>
