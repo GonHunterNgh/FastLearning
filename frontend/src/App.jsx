@@ -2441,6 +2441,7 @@ export default function App() {
                 sets={sets}
                 activeSetId={activeSet?.id}
                 activeFolderId={activeFolderId}
+                onOpenFeedback={() => handleOpenFeedback()}
                 onOpenSet={(id, mode) => {
                   const targetFolder = folders.find((f) => (f.setIds || []).includes(id));
                   if (targetFolder) setActiveFolderId(targetFolder.id);

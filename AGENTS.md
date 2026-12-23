@@ -6,7 +6,7 @@
 ---
 
 ## 1. Project Overview & Tech Stack
-- **Mục tiêu**: Ứng dụng học từ vựng tiếng Anh giao diện chuẩn 100% Quizlet, kiến trúc Thư mục dẫn đầu (Folder-First), tích hợp bộ phát âm đa tầng (Kokoro On-Device TTS Primary 290MB INT4 ONNX Web Worker + Azure Speech TTS fallback Sonia) và OpenCode Zen AI tự động sinh định nghĩa + ví dụ.
+- **Mục tiêu**: Ứng dụng học từ vựng tiếng Anh giao diện chuẩn 100% Quizlet, kiến trúc Thư mục dẫn đầu (Folder-First), tích hợp bộ phát âm đa tầng (Server-side Kokoro-82M trên VPS + Pre-gen tuần tự + Nginx Zero-CPU, tùy chọn Kokoro On-Device Offline, và Azure Speech TTS fallback) cùng AI tự động sinh định nghĩa + ví dụ.
 - **Backend**: Python 3.12+ / FastAPI / Uvicorn / `urllib` (scraper) / `httpx` (TTS REST client) / `playwright` (Chromium anti-bot fallback).
 - **Frontend**: React 18 / Vite / Vanilla CSS (Light theme mặc định chuẩn Quizlet kết hợp Dark mode tokens qua CSS variables).
 - **Audio & Cache**: In-browser Kokoro ONNX Web Worker (~290MB Q4) + IndexedDB `localAudioStorage.js` (LRU eviction) + Local disk cache (`cache/audio/<md5>.mp3`) + Frontend in-memory Blob/PCM cache.
@@ -37,13 +37,13 @@
 
 ---
 
-### 2.3. Danh sách Giọng đọc Tiếng Anh & Kokoro On-Device Primary
-- **Bối cảnh**: Hệ thống ưu tiên giải pháp On-Device TTS (Kokoro v1.0 INT4 ONNX Web Worker ~290MB) để đạt 0đ chi phí cloud và phản hồi 0ms. Khi Kokoro chưa tải xong hoặc client không hỗ trợ Web Worker/Wasm, hệ thống tự động fallback sang Azure TTS.
-- **CẤM**: Không hiển thị dropdown dài hàng chục giọng tiếng khác hoặc giọng robot chất lượng thấp; không gọi Azure nếu Kokoro đã có sẵn trong IndexedDB hoặc RAM buffer.
+### 2.3. Danh sách Giọng đọc Tiếng Anh & Server-Side Kokoro-82M Primary (Ưu tiên Giọng Mỹ)
+- **Bối cảnh**: Hệ thống ưu tiên **Server-side Kokoro-82M ONNX trên VPS** (`quizfast-kokoro.service` trên `127.0.0.1:8880` + `quizfast-audio-pregen.service` chạy tuần tự nền) kết hợp **Nginx `X-Accel-Redirect` Zero-CPU** để vừa 0đ chi phí cloud vừa không tốn RAM/CPU/pin trên máy người dùng. Kokoro On-Device Web Worker được giữ làm tùy chọn chế độ Offline.
+- **CẤM**: Không hiển thị dropdown dài hàng chục giọng tiếng khác hoặc giọng robot chất lượng thấp; không gọi Azure khi đã có file cache hoặc Server Kokoro đang hoạt động.
 - **ĐÚNG**: 
-  - Primary: Kokoro On-Device TTS (`kokoroWorker.js` chạy ngầm, xuất audio decoupled per-word, ưu tiên cặp từ-nghĩa trước ví dụ).
-  - Azure Fallback: Giọng đọc đơn vị duy nhất `en-GB-SoniaNeural` (Received Pronunciation thanh lịch, độ rõ cực cao).
-  - Local Server Voices: 3 giọng phụ (`local-nu-anh-nhe` mặc định, `local-nu-my-tre`, `local-nam-my-teen`).
+  - **Giọng chuẩn (ưu tiên giọng Mỹ)**: `af_bella` (🇺🇸 Nữ Mỹ — Mặc định), `af_heart` (🇺🇸 Nữ Mỹ — Hạng A), `bf_emma` (🇬🇧 Nữ Anh).
+  - **3 sắc thái (Emotion)**: `articulate` (Rõ âm đuôi & trọng âm — `0.92x`), `natural` (Tự nhiên — `1.0x`), `energetic` (Hào hứng — `1.05x`).
+  - **Azure Fallback**: `en-US-JennyNeural` (US) / `en-GB-SoniaNeural` (UK) chỉ dùng khi Server Kokoro không khả dụng hoặc user tự nhập BYOK.
 
 ---
 

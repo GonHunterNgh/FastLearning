@@ -36,6 +36,18 @@ from services.render_queue import (
     existing_audio_keys,
     lookup_db,
 )
+from services.server_kokoro_tts import (
+    DEFAULT_KOKORO_EMOTION,
+    SERVER_KOKORO_EMOTIONS,
+    SERVER_KOKORO_VOICE_META,
+    check_server_kokoro_health,
+    is_kokoro_voice,
+    is_server_kokoro_enabled,
+    kokoro_cache_key,
+    normalize_kokoro_emotion,
+    normalize_kokoro_voice,
+    synthesize_via_server_kokoro,
+)
 from services.tts_service import (
     PrefetchBudgetTracker,
     TTSService,
@@ -92,9 +104,10 @@ def _request_is_admin(request: Request, db: Session) -> bool:
 
 class TTSRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=500, description="Text to pronounce (max 500 chars)")
-    voice: str | None = Field("en-GB-SoniaNeural", description="Azure Voice name")
+    voice: str | None = Field("en-GB-SoniaNeural", description="Azure or Server Kokoro Voice name")
     rate: str | None = Field("0%", description="Speech rate adjust, e.g. -10% or 0%")
     pitch: str | None = Field("0%", description="Pitch adjustment")
+    emotion: str | None = Field(DEFAULT_KOKORO_EMOTION, description="Server Kokoro emotion preset: articulate | natural | energetic")
     lemma_id: str | None = Field(None, max_length=120, description="Optional WordBank lemma_id for server-resolved heteronym IPA")
     speech_key: str | None = Field(None, description="Optional override speech key")
     speech_region: str | None = Field(None, description="Optional override speech region")
@@ -121,9 +134,10 @@ def _resolve_server_ipa(db: Session, lemma_id: str | None, cleaned_text: str, vo
 
 class PrefetchRequest(BaseModel):
     words: list[str] = Field(..., min_length=1, max_length=30, description="List of terms to prefetch audio for (max 30 = 10 cards x 3 strings)")
-    voice: str | None = Field("en-GB-SoniaNeural", description="Azure Voice name")
+    voice: str | None = Field("en-GB-SoniaNeural", description="Azure or Server Kokoro Voice name")
     rate: str | None = Field("0%", description="Speech rate adjust")
     pitch: str | None = Field("0%", description="Pitch adjustment")
+    emotion: str | None = Field(DEFAULT_KOKORO_EMOTION, description="Server Kokoro emotion preset")
     speech_key: str | None = Field(None, description="Azure Speech API key")
     speech_region: str | None = Field(None, description="Azure Speech Region")
 
@@ -336,6 +350,20 @@ async def _synthesize_with_budget(
     return Response(content=audio_bytes, media_type="audio/mpeg", headers=headers)
 
 
+@router.get("/api/tts/capabilities")
+async def tts_capabilities():
+    """Advertise server-side TTS capabilities so clients know when VPS Kokoro is active."""
+    enabled = is_server_kokoro_enabled()
+    healthy = await check_server_kokoro_health() if enabled else False
+    return {
+        "server_kokoro_enabled": enabled,
+        "server_kokoro_healthy": healthy,
+        "default_voice": normalize_kokoro_voice(None),
+        "voices": SERVER_KOKORO_VOICE_META,
+        "emotions": list(SERVER_KOKORO_EMOTIONS.keys()),
+    }
+
+
 @router.post("/api/tts")
 async def text_to_speech(req: TTSRequest, request: Request):
     if not req.text or not req.text.strip():
@@ -355,6 +383,32 @@ async def text_to_speech(req: TTSRequest, request: Request):
             detail="Văn bản phát âm không hợp lệ hoặc chỉ chứa ký hiệu loại từ.",
         )
     try:
+        # Server-side Kokoro-82M fast path (VPS-hosted, 0đ Azure, Zero-CPU via Nginx X-Accel-Redirect)
+        if not req.speech_key and is_server_kokoro_enabled() and is_kokoro_voice(req.voice):
+            k_voice = normalize_kokoro_voice(req.voice)
+            k_emo = normalize_kokoro_emotion(req.emotion)
+            k_key = kokoro_cache_key(cleaned_input, k_voice, k_emo)
+            cache_dir = Path(config.AUDIO_CACHE_DIR)
+            k_file = disk_path(cache_dir, k_key)
+            if k_file.exists():
+                await asyncio.to_thread(check_cached_playback_rate_limit, request)
+                return make_cached_audio_response(k_file, request, extra_headers={"X-TTS-Engine": "server-kokoro"})
+
+            mp3_bytes = await synthesize_via_server_kokoro(cleaned_input, voice=k_voice, emotion=k_emo)
+            if mp3_bytes:
+                await asyncio.to_thread(admit_and_write_audio, cache_dir, k_key, mp3_bytes)
+                return Response(
+                    content=mp3_bytes,
+                    media_type="audio/mpeg",
+                    headers={
+                        "X-Audio-Cached": "false",
+                        "X-TTS-Engine": "server-kokoro",
+                        "Cache-Control": "public, max-age=31536000, immutable",
+                    },
+                )
+            # Server Kokoro unavailable -> fall back to Azure US/UK voice transparently
+            req = req.model_copy(update={"voice": "en-US-JennyNeural" if k_voice.startswith("a") else AZURE_FALLBACK_VOICE})
+
         service = tts_service
         if req.speech_key or req.speech_region:
             service = TTSService(
@@ -526,6 +580,39 @@ async def prefetch_audio(
             "status": "prefetching_started",
             "word_count": 0,
             "message": "Không có từ vựng cần tải trước",
+        }
+
+    # Server-side Kokoro prefetch fast path: sequential background synthesis on VPS (0 Azure quota)
+    if not req.speech_key and is_server_kokoro_enabled() and is_kokoro_voice(req.voice):
+        k_voice = normalize_kokoro_voice(req.voice)
+        k_emo = normalize_kokoro_emotion(req.emotion)
+        cache_dir = Path(config.AUDIO_CACHE_DIR)
+        seen_keys: set[str] = set()
+        miss_pairs: list[tuple[str, str]] = []
+        for w in valid_words:
+            ck = kokoro_cache_key(w, k_voice, k_emo)
+            if ck in seen_keys or disk_path(cache_dir, ck).exists():
+                continue
+            seen_keys.add(ck)
+            miss_pairs.append((w, ck))
+
+        async def _prefetch_kokoro_seq(items: list[tuple[str, str]], v: str, emo: str):
+            for word_text, ckey in items:
+                if disk_path(cache_dir, ckey).exists():
+                    continue
+                if is_audio_cache_full(cache_dir, 64 * 1024)[0]:
+                    break
+                mp3 = await synthesize_via_server_kokoro(word_text, voice=v, emotion=emo)
+                if mp3:
+                    await asyncio.to_thread(admit_and_write_audio, cache_dir, ckey, mp3)
+
+        if miss_pairs:
+            background_tasks.add_task(_prefetch_kokoro_seq, miss_pairs, k_voice, k_emo)
+        return {
+            "status": "prefetching_started",
+            "word_count": len(miss_pairs),
+            "engine": "server-kokoro",
+            "message": f"Đang tạo trước {len(miss_pairs)} mục âm thanh trên máy chủ",
         }
 
     target_service = tts_service

@@ -96,6 +96,11 @@ AUDIO_CACHE_ALERT_FAILURE_BACKOFF_SECONDS = _env_int("AUDIO_CACHE_ALERT_FAILURE_
 ENABLE_X_ACCEL_REDIRECT = os.getenv("ENABLE_X_ACCEL_REDIRECT", "false").lower() in ("true", "1", "yes")
 X_ACCEL_PREFIX = os.getenv("X_ACCEL_PREFIX", "/internal-cache/audio")
 
+# Server-side Kokoro-82M TTS Microservice (chạy trên VPS ARM64/x86_64: 0đ Azure, 0 RAM/CPU client)
+KOKORO_TTS_URL = os.getenv("KOKORO_TTS_URL", "").strip().rstrip("/")
+KOKORO_TTS_TIMEOUT_SECONDS = _env_float("KOKORO_TTS_TIMEOUT_SECONDS", 15.0, min_val=1.0, max_val=60.0)
+KOKORO_DEFAULT_VOICE = os.getenv("KOKORO_DEFAULT_VOICE", "af_bella").strip() or "af_bella"
+
 # Built-in Vocabulary Library feature flag
 LIBRARY_ENABLED = _env_bool("LIBRARY_ENABLED", True)
 

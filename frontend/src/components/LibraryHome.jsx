@@ -2,7 +2,7 @@ import React, { useMemo, useState, useEffect, useRef } from 'react';
 import {
   Folder, BookOpen, Play, Plus, PlusCircle, FolderPlus,
   Search, Pencil, Trash2, Check, X, Sparkles, Download,
-  Home, Bell, Layers, Gamepad2, ChevronRight, ChevronLeft, MoreVertical,
+  Home, Bell, Layers, Gamepad2, ChevronRight, ChevronLeft, MoreVertical, MessageSquarePlus,
 } from 'lucide-react';
 import { useConfirm } from './ConfirmProvider';
 import { getSRSStats, getTodayDateString } from '../services/srsEngine';
@@ -18,7 +18,7 @@ export default function LibraryHome({
   onClearFolderFilter, onToggleSetInFolder,
   onCreateFolder, onRenameFolder, onDeleteFolder, onMoveSets,
   onDeleteSet, onRenameSet, onCreateSet, onOpenCreateVocab, onOpenImport,
-  onUpdateSet, onOpenNotifications, currentUser,
+  onUpdateSet, onOpenNotifications, onOpenFeedback, currentUser,
   isSidebarCollapsed = false,
   dueCardsCount = 0,
   weakCardsCount = 0,
@@ -397,6 +397,21 @@ export default function LibraryHome({
               <span>Thư mục mới</span>
             </button>
           </div>
+
+          {typeof onOpenFeedback === 'function' && (
+            <div className="quizlet-sidebar-group quizlet-sidebar-feedback-group">
+              <div className="quizlet-sidebar-heading">Cộng đồng</div>
+              <button
+                type="button"
+                className="quizlet-sidebar-item quizlet-sidebar-feedback-btn"
+                onClick={onOpenFeedback}
+                title="Gửi góp ý, báo lỗi hoặc đề xuất tính năng mới"
+              >
+                <MessageSquarePlus size={18} />
+                <span>Góp ý &amp; Đóng góp</span>
+              </button>
+            </div>
+          )}
         </aside>
       )}
 
