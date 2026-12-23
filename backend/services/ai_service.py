@@ -77,20 +77,13 @@ def _batch_token_budget(item_count: int) -> int:
 
 
 def _extract_json(text: str) -> Any:
-    """Robust JSON extraction: tries raw, markdown code block, outer brackets, wrapper unwrap, and partial object salvage. Never raises."""
+    """Robust JSON extraction: tries raw, markdown code block, outer brackets, and partial object salvage. Never raises."""
     if not text or not isinstance(text, str):
         return []
     cleaned = text.strip()
 
-    def _unwrap(parsed: Any) -> Any:
-        if isinstance(parsed, dict):
-            for k in ("items", "results", "examples", "data", "cards"):
-                if isinstance(parsed.get(k), list):
-                    return parsed[k]
-        return parsed
-
     try:
-        return _unwrap(json.loads(cleaned))
+        return json.loads(cleaned)
     except json.JSONDecodeError:
         pass
 
@@ -98,7 +91,7 @@ def _extract_json(text: str) -> Any:
     m = re.search(r"```(?:json)?\s*(\[.*?\]|\{.*?\})\s*```", cleaned, re.DOTALL)
     if m:
         try:
-            return _unwrap(json.loads(m.group(1)))
+            return json.loads(m.group(1))
         except Exception:
             pass
 
@@ -111,7 +104,7 @@ def _extract_json(text: str) -> Any:
         j = cleaned.rfind(closer)
         if i != -1 and j > i:
             try:
-                return _unwrap(json.loads(cleaned[i : j + 1]))
+                return json.loads(cleaned[i : j + 1])
             except Exception:
                 pass
 
@@ -133,6 +126,18 @@ def _extract_json(text: str) -> Any:
             idx = brace + 1
 
     return salvaged
+
+
+def _extract_json_list(text: str) -> list[dict[str, Any]]:
+    """Extracts a list of JSON objects for batch AI responses, unwrapping wrapper dicts like {'items': [...]}."""
+    parsed = _extract_json(text)
+    if isinstance(parsed, list):
+        return parsed
+    if isinstance(parsed, dict):
+        for k in ("items", "results", "examples", "data", "cards"):
+            if isinstance(parsed.get(k), list):
+                return parsed[k]
+    return []
 
 
 _WORDBANK_POS_NORMALIZE = {
@@ -966,13 +971,12 @@ class AIService:
             _merge_upstream_error(call_error)
             translations = {}
             if content:
-                raw_parsed = _extract_json(content)
-                if isinstance(raw_parsed, list):
-                    for obj in raw_parsed:
-                        if isinstance(obj, dict) and obj.get("key"):
-                            vi = remove_chinese_characters(str(obj.get("example_vi") or "")).strip()
-                            if vi:
-                                translations[str(obj["key"])] = vi
+                raw_parsed = _extract_json_list(content)
+                for obj in raw_parsed:
+                    if isinstance(obj, dict) and obj.get("key"):
+                        vi = remove_chinese_characters(str(obj.get("example_vi") or "")).strip()
+                        if vi:
+                            translations[str(obj["key"])] = vi
             return translations
 
         # 3.5. Tầng 1 (0ms, 0 token AI): Tra trước kho từ vựng local WordBankLemma
@@ -1106,11 +1110,10 @@ class AIService:
             # Parse JSON & Deterministic Validation cho riêng sub-chunk này
             parsed_map = {}
             if content:
-                raw_parsed = _extract_json(content)
-                if isinstance(raw_parsed, list):
-                    for obj in raw_parsed:
-                        if isinstance(obj, dict) and obj.get("key"):
-                            parsed_map[obj["key"]] = obj
+                raw_parsed = _extract_json_list(content)
+                for obj in raw_parsed:
+                    if isinstance(obj, dict) and obj.get("key"):
+                        parsed_map[obj["key"]] = obj
 
             # Process each pending unique item in this sub-chunk
             for dedup_info in sub_entries:

@@ -503,17 +503,22 @@ async def test_batch_fill_dictionary_translation_failure_falls_back_to_generatio
 
 
 def test_extract_json_unwrap_and_salvage():
-    from services.ai_service import _extract_json
+    from services.ai_service import _extract_json, _extract_json_list
 
     wrapped = '{"items": [{"key": "k_0", "example": "She tried hard.", "example_vi": "Cô ấy đã cố gắng."}]}'
-    assert len(_extract_json(wrapped)) == 1
-    assert _extract_json(wrapped)[0]["key"] == "k_0"
+    assert len(_extract_json_list(wrapped)) == 1
+    assert _extract_json_list(wrapped)[0]["key"] == "k_0"
+
+    # Regular suggestion dict with "examples" must stay a dict in _extract_json
+    suggestion = '{"word": "try", "definition": "cố gắng", "examples": ["Try again."]}'
+    assert isinstance(_extract_json(suggestion), dict)
+    assert _extract_json(suggestion)["definition"] == "cố gắng"
 
     truncated = (
         '[{"key": "k_0", "example": "He stopped early.", "example_vi": "Anh ấy dừng sớm."}, '
         '{"key": "k_1", "example": "They were'
     )
-    salvaged = _extract_json(truncated)
+    salvaged = _extract_json_list(truncated)
     assert len(salvaged) == 1
     assert salvaged[0]["key"] == "k_0"
 

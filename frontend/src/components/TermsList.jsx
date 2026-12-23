@@ -506,9 +506,8 @@ function TermsList({
           </button>
 
           {/* Batch Fill Missing Examples (Chỉ hiển thị khi có từ bị khuyết ví dụ) */}
-          {(() => {
+          {cards.filter((c) => !c.example || !String(c.example).trim()).length > 0 && (() => {
             const missingCount = cards.filter((c) => !c.example || !String(c.example).trim()).length;
-            if (missingCount <= 0) return null;
             return (
               <button
                 type="button"
