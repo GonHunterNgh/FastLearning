@@ -107,7 +107,7 @@ async def run_pass(
         for text in ordered_texts:
             if max_items > 0 and stats["generated"] >= max_items:
                 return stats
-            if is_audio_cache_full(cache_dir):
+            if is_audio_cache_full(cache_dir, 64 * 1024)[0]:
                 print("[pregen] Audio cache ceiling reached; pausing pre-generation.")
                 return stats
 

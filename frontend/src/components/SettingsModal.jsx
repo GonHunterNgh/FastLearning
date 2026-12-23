@@ -648,7 +648,6 @@ export default function SettingsModal({
                   value={settings.kokoroVoice || DEFAULT_KOKORO_VOICE}
                   onChange={(e) => {
                     handleChange('kokoroVoice', e.target.value);
-                    handleChange('useLocalKokoroTTS', true);
                   }}
                   style={{ fontSize: 13, padding: '7px 34px 7px 10px' }}
                 >

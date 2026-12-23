@@ -53,12 +53,9 @@ export default function VoiceOnboardingModal({ isOpen, onClose }) {
       saveAppSettings({
         ...currentSettings,
         kokoroVoice: selectedVoice,
-        useLocalKokoroTTS: true,
+        useLocalKokoroTTS: false,
       });
     } catch (_) {}
-
-    // 3. Kích hoạt Worker nạp model ngầm từ cache (hoặc tải nếu chưa có)
-    kokoroClient.loadModel().catch(() => {});
 
     onClose();
   };

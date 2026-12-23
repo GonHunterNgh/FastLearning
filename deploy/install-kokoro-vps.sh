@@ -8,9 +8,16 @@ set -euo pipefail
 
 APP_DIR="${APP_DIR:-/opt/quizfast/app}"
 BACKEND_DIR="$APP_DIR/backend"
-VENV_DIR="$BACKEND_DIR/venv"
+if [ -z "${VENV_DIR:-}" ]; then
+  if [ -x "/opt/quizfast/venv/bin/python" ]; then
+    VENV_DIR="/opt/quizfast/venv"
+  else
+    VENV_DIR="$BACKEND_DIR/venv"
+  fi
+fi
 MODEL_DIR="/opt/quizfast/models"
-SERVICE_USER="${SERVICE_USER:-ubuntu}"
+SERVICE_USER="${SERVICE_USER:-$(awk -F= '/^User=/{print $2; exit}' /etc/systemd/system/quizfast.service 2>/dev/null || echo ubuntu)}"
+QUIZFAST_ENV_FILE="${QUIZFAST_ENV_FILE:-$(awk -F= '/^EnvironmentFile=/{gsub(/^-/, "", $2); print $2; exit}' /etc/systemd/system/quizfast.service 2>/dev/null || echo "$BACKEND_DIR/.env")}"
 
 echo "=================================================="
 echo "🔊 QuizFast Server-Side Kokoro-82M TTS Installer"
@@ -83,6 +90,7 @@ Requires=quizfast-kokoro.service
 Type=simple
 User=$SERVICE_USER
 WorkingDirectory=$BACKEND_DIR
+EnvironmentFile=-$QUIZFAST_ENV_FILE
 Environment="KOKORO_TTS_URL=http://127.0.0.1:8880"
 ExecStart=$VENV_DIR/bin/python $BACKEND_DIR/tools/pregen_audio_worker.py --sleep-ms 150 --poll-interval 300
 Nice=19
@@ -94,11 +102,10 @@ RestartSec=10
 WantedBy=multi-user.target
 EOF
 
-# 7. Wire KOKORO_TTS_URL into backend/.env if not already set
-ENV_FILE="$BACKEND_DIR/.env"
-if [ -f "$ENV_FILE" ]; then
-  if ! grep -q "^KOKORO_TTS_URL=" "$ENV_FILE"; then
-    printf "\n# Server-side Kokoro-82M TTS\nKOKORO_TTS_URL=http://127.0.0.1:8880\nKOKORO_DEFAULT_VOICE=af_bella\n" >> "$ENV_FILE"
+# 7. Wire KOKORO_TTS_URL into quizfast env file if not already set
+if [ -f "$QUIZFAST_ENV_FILE" ]; then
+  if ! grep -q "^KOKORO_TTS_URL=" "$QUIZFAST_ENV_FILE"; then
+    printf "\n# Server-side Kokoro-82M TTS\nKOKORO_TTS_URL=http://127.0.0.1:8880\nKOKORO_DEFAULT_VOICE=af_bella\n" >> "$QUIZFAST_ENV_FILE"
   fi
 fi
 
