@@ -244,7 +244,7 @@ def test_shared_tts_budget_between_play_and_prefetch_and_atomic_batch_rejection(
     (tmp_path / f"{cached_key}.mp3").write_bytes(b"cached_mp3")
     res_cached_prefetch = client.post(
         "/api/tts/prefetch",
-        json={"words": ["already_cached_word", "ALREADY_CACHED_WORD"]},
+        json={"words": ["already_cached_word", "ALREADY_CACHED_WORD"], "voice": "en-GB-SoniaNeural"},
         headers=headers,
     )
     assert res_cached_prefetch.status_code == 200
@@ -366,7 +366,7 @@ def test_prefetch_skips_db_cached_words_and_hydrates_disk(tmp_path, monkeypatch)
     headers = {"Authorization": f"Bearer {token}", "X-Forwarded-For": "198.51.100.120"}
 
     # 1. Mixed DB-hit + miss -> only miss_word goes to prefetch_words; db_word hydrated to disk
-    res = client.post("/api/tts/prefetch", json={"words": [db_word, miss_word]}, headers=headers)
+    res = client.post("/api/tts/prefetch", json={"words": [db_word, miss_word], "voice": "en-GB-SoniaNeural"}, headers=headers)
     assert res.status_code == 200
     assert dispatched_batches == [[miss_word]]
     assert disk_path(tmp_path, db_key).exists()
@@ -374,7 +374,7 @@ def test_prefetch_skips_db_cached_words_and_hydrates_disk(tmp_path, monkeypatch)
 
     # 2. All cached (disk/DB) -> background prefetch_words NOT scheduled at all
     dispatched_batches.clear()
-    res_all_cached = client.post("/api/tts/prefetch", json={"words": [db_word]}, headers=headers)
+    res_all_cached = client.post("/api/tts/prefetch", json={"words": [db_word], "voice": "en-GB-SoniaNeural"}, headers=headers)
     assert res_all_cached.status_code == 200
     assert dispatched_batches == []
 
@@ -507,10 +507,10 @@ async def test_prefetch_queued_and_play_same_word_no_double_charge(tmp_path, mon
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as ac:
         # Reserve all 45 slots across two prefetch batches (30 + 15)
         t1 = asyncio.create_task(
-            ac.post("/api/tts/prefetch", json={"words": [f"qword_{i}" for i in range(30)]}, headers=headers)
+            ac.post("/api/tts/prefetch", json={"words": [f"qword_{i}" for i in range(30)], "voice": "en-GB-SoniaNeural"}, headers=headers)
         )
         t2 = asyncio.create_task(
-            ac.post("/api/tts/prefetch", json={"words": [f"qword_{i}" for i in range(30, 45)]}, headers=headers)
+            ac.post("/api/tts/prefetch", json={"words": [f"qword_{i}" for i in range(30, 45)], "voice": "en-GB-SoniaNeural"}, headers=headers)
         )
         await asyncio.wait_for(two_started.wait(), timeout=5.0)
         # Wait deterministically until t2 has also reserved its 15 slots (total 45/45)
