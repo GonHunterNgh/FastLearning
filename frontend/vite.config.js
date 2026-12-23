@@ -1,12 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-const chunkFileNames = (chunkInfo) => {
-  if (chunkInfo.name && chunkInfo.name.includes('kokoro')) {
-    return 'assets/audio-worker-[hash].js';
-  }
-  return 'assets/[name]-[hash].js';
-};
+const chunkFileNames = () => 'assets/[name]-[hash].js';
 
 export default defineConfig({
   base: './',
@@ -68,7 +63,6 @@ export default defineConfig({
                   id.includes('react')),
               priority: 30,
             },
-            { name: 'vendor-audio', test: /node_modules.*(kokoro|transformers)/, priority: 20 },
             { name: 'vendor', test: /node_modules/, priority: 10 },
             { name: 'data-vocab', test: /commonVocab/, priority: 10 },
           ],

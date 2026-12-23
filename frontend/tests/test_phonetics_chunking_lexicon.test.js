@@ -252,7 +252,7 @@ test('Dictionary audio & IPA repair: zero forceAzure/speechSynthesis/bf_emma, sl
   assert.doesNotMatch(dictApiSrc, /speechSynthesis/);
   assert.doesNotMatch(dictApiSrc, /bf_emma/);
   assert.doesNotMatch(dictApiSrc, /forceAzure/);
-  assert.match(dictApiSrc, /audioEngine\.playHumanWordOrKokoro\(/);
+  assert.match(dictApiSrc, /audioEngine\.playHumanWordOrTTS\(/);
   assert.match(dictApiSrc, /audioEngine\.playStaticAudio\(/);
 
   // DictionaryView shows syllable chip & Cambridge reference link without forceAzure
@@ -278,68 +278,4 @@ test('Dictionary audio & IPA repair: zero forceAzure/speechSynthesis/bf_emma, sl
   assert.equal(sanitizeDisplayIpa('/ˈðə/', 'the'), '/ðə/');
   assert.equal(sanitizeDisplayIpa('/ðˈə/', 'the'), '/ðə/');
   assert.equal(sanitizeDisplayIpa('/ˈðə/'), '/ðə/');
-});
-
-test('kokoroWorker: PCM peak normalizer + 5ms micro-fade & isolated "the" citation guard', () => {
-  const workerSrc = readFrontend('src/services/kokoroWorker.js');
-  assert.match(workerSrc, /bareWord === 'the'/);
-  assert.match(workerSrc, /thee\./);
-  assert.match(workerSrc, /normalizeKokoroPcm\(audio\.audio/);
-
-  const sandbox = { self: {}, Math, Float32Array, setTimeout, clearTimeout };
-  vm.runInNewContext(workerSrc, sandbox, { filename: 'kokoroWorker.js' });
-  const normalizeKokoroPcm = sandbox.normalizeKokoroPcm;
-  assert.equal(typeof normalizeKokoroPcm, 'function');
-
-  // Peak > 0.90 is scaled down to 0.90 and fades smoothly at both ends
-  const loud = new Float32Array(2400).fill(1.35);
-  normalizeKokoroPcm(loud, 24000);
-  assert.equal(loud[0], 0);
-  assert.equal(loud[loud.length - 1], 0);
-  let maxAbs = 0;
-  for (let i = 0; i < loud.length; i += 1) {
-    assert.ok(Math.abs(loud[i]) <= 0.95, `Sample ${i} exceeded 0.95: ${loud[i]}`);
-    if (Math.abs(loud[i]) > maxAbs) maxAbs = Math.abs(loud[i]);
-  }
-  assert.ok(maxAbs <= 0.9001, `Expected peak scaled to <= 0.90, got ${maxAbs}`);
-
-  // Negative peak > 0.90 also scaled properly
-  const negLoud = new Float32Array(2400).fill(-1.5);
-  normalizeKokoroPcm(negLoud, 24000);
-  assert.equal(negLoud[0], 0);
-  assert.equal(negLoud[negLoud.length - 1], 0);
-  assert.ok(Math.abs(negLoud[1200] - (-0.9)) < 1e-5);
-
-  // Quiet signal stays unscaled in the middle while edge fades smoothly
-  const quiet = new Float32Array(2400).fill(0.4);
-  normalizeKokoroPcm(quiet, 24000);
-  assert.equal(quiet[0], 0);
-  assert.equal(quiet[quiet.length - 1], 0);
-  assert.ok(Math.abs(quiet[1200] - 0.4) < 1e-5);
-
-  // Empty / tiny buffers handled safely
-  const empty = new Float32Array(0);
-  assert.equal(normalizeKokoroPcm(empty, 24000), empty);
-  const tiny = new Float32Array([0.5, -0.5, 0.5, -0.5]);
-  normalizeKokoroPcm(tiny, 24000);
-  assert.equal(tiny.length, 4);
-
-  // cambridgeIpaToKokoroPhonemes maps Cambridge dots/symbols & handles (r) per accent & POS labels
-  const cambridgeIpaToKokoroPhonemes = sandbox.cambridgeIpaToKokoroPhonemes;
-  assert.equal(typeof cambridgeIpaToKokoroPhonemes, 'function');
-  assert.equal(cambridgeIpaToKokoroPhonemes('/əˈbæn.dən/', 'bf_emma'), 'əˈbændən.');
-  assert.equal(cambridgeIpaToKokoroPhonemes('/kɑː(r)/', 'bf_emma'), 'kɑː.');
-  assert.equal(cambridgeIpaToKokoroPhonemes('/kɑː(r)/', 'af_bella'), 'kɑːɹ.');
-  assert.equal(cambridgeIpaToKokoroPhonemes('/ˈprez.ənt/; /prɪˈzent/', 'bf_emma'), 'ˈpɹɛzənt.');
-  assert.equal(cambridgeIpaToKokoroPhonemes('/maʊθ/ (n); /maʊð/ (v)', 'bf_emma'), 'maʊθ.');
-  assert.equal(cambridgeIpaToKokoroPhonemes('/maʊθ/ (n.); /maʊð/ (v.)', 'bf_emma'), 'maʊθ.');
-  assert.equal(cambridgeIpaToKokoroPhonemes('/tʃeə(r)/', 'bf_emma'), 'ʧeə.');
-
-  // isTokenSupportedByTokenizer handles string[] vocab and Map tokens_to_ids (never Array hasOwnProperty!)
-  const isTokenSupportedByTokenizer = sandbox.isTokenSupportedByTokenizer;
-  assert.equal(typeof isTokenSupportedByTokenizer, 'function');
-  assert.equal(isTokenSupportedByTokenizer({ model: { vocab: ['ʃ', 'i', 'ː', 'p', '.'] } }, '.'), true);
-  assert.equal(isTokenSupportedByTokenizer({ model: { vocab: ['ʃ', 'i', 'ː', 'p', '.'] } }, 'Z'), false);
-  assert.equal(isTokenSupportedByTokenizer({ model: { tokens_to_ids: new Map([['.', 1], ['ʃ', 2]]) } }, '.'), true);
-  assert.equal(isTokenSupportedByTokenizer({ model: { tokens_to_ids: new Map([['.', 1], ['ʃ', 2]]) } }, 'x'), false);
 });

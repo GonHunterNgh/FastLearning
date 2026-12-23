@@ -92,17 +92,13 @@ test('TDD: precache list đúng shell prod, KHÔNG chứa /src/* dev path', asyn
   assert.ok(!assets.includes('/src/index.css'));
 });
 
-test('TDD: activate xoá cache version cũ, giữ cache version hiện tại và giữ nguyên transformers-cache / kokoro-voices khi deploy mới', async () => {
+test('TDD: activate xoá cache version cũ, giữ cache version hiện tại', async () => {
   const { listeners, cacheStores } = loadServiceWorker({ search: '?v=v2' });
   cacheStores['quizfast-v1'] = new Map();
   cacheStores['quizfast-v2'] = new Map();
-  cacheStores['transformers-cache'] = new Map([['model', { ok: true }]]);
-  cacheStores['kokoro-voices'] = new Map([['voice', { ok: true }]]);
   await runWaitUntil(listeners.activate);
   assert.ok(!cacheStores['quizfast-v1'], 'Cache cũ phải bị xoá');
   assert.ok(cacheStores['quizfast-v2'], 'Cache version hiện tại phải giữ');
-  assert.ok(cacheStores['transformers-cache'], 'Model AI 290MB trong transformers-cache phải được giữ nguyên qua bản deploy mới');
-  assert.ok(cacheStores['kokoro-voices'], 'Giọng đọc trong kokoro-voices phải được giữ nguyên qua bản deploy mới');
 });
 
 test('TDD: GET /api/* KHÔNG được respondWith (không cache, không can thiệp)', () => {
@@ -211,12 +207,11 @@ test('TDD: notificationclick focus tab hiện có, gửi postMessage và gọi n
   assert.equal(postedMessages[0].setId, 'set-due-123');
 });
 
-test('TDD: cross-origin GET (Google GSI, Wiktionary, HuggingFace) bị bỏ qua hoàn toàn, không cache chéo', () => {
+test('TDD: cross-origin GET (Google GSI, Wiktionary) bị bỏ qua hoàn toàn, không cache chéo', () => {
   const sw = loadServiceWorker();
   const thirdPartyUrls = [
     'https://accounts.google.com/gsi/client',
     'https://en.wiktionary.org/api/rest_v1/page/definition/abandon',
-    'https://huggingface.co/onnx-community/Kokoro-82M-ONNX/resolve/main/onnx/model_q4.onnx',
   ];
   for (const url of thirdPartyUrls) {
     const responded = callFetch(sw.listeners.fetch, {

@@ -97,7 +97,7 @@ test('SettingsModal.jsx có cơ chế dọn dẹp âm thanh (stopAudio) khi đó
   const jsx = fs.readFileSync(srcPath('src/components/SettingsModal.jsx'), 'utf8');
   assert.match(jsx, /import\s*\{[^}]*stopAudio[^}]*\}\s*from\s*['"]\.\.\/services\/api['"]/, 'SettingsModal phải import stopAudio từ services/api');
   assert.match(jsx, /stopAllTestingAudio\s*=\s*\(\)\s*=>/, 'SettingsModal phải có helper stopAllTestingAudio');
-  assert.match(jsx, /kokoroAudioRef/, 'SettingsModal phải có ref quản lý audio Kokoro offline');
+  assert.match(jsx, /previewAudioRef/, 'SettingsModal phải có ref quản lý audio nghe thử');
   assert.match(jsx, /stopAudio\(\)/, 'SettingsModal phải gọi stopAudio');
 });
 

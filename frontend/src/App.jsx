@@ -34,7 +34,6 @@ import {
 import { detachPushSubscriptionOnLogout } from './services/pushNotification';
 import { parseExtensionLaunch } from './services/extensionLaunch';
 import { audioPrefetchManager } from './services/audioPrefetchManager';
-import { kokoroClient } from './services/kokoroClient';
 import * as srsEngine from './services/srsEngine';
 import { getSRSStats, isCardDue, getDueCards, getDailyStudyPlan } from './services/srsEngine';
 import * as streakService from './services/streakService';
@@ -241,9 +240,6 @@ export default function App() {
             }
             if (loadedSettings) {
               setAppSettings(loadedSettings);
-              if (loadedSettings.useLocalKokoroTTS && kokoroClient && typeof kokoroClient.preloadIfCached === 'function') {
-                kokoroClient.preloadIfCached().catch(() => {});
-              }
             }
             setHydratedOwnerId(ownerId);
           }
@@ -679,7 +675,6 @@ export default function App() {
             ...ALL_TEST_SETS.map((s) => s.id),
             'set-guest-trial',
             'set-guest-fun-daily',
-            'set-kokoro-trial',
             'set-demo',
           ]);
 

@@ -3504,9 +3504,6 @@
     }
     async function handleLoginSubmit(e) {
       e.preventDefault();
-      if (typeof window.abortModelPrefetch === 'function') {
-        window.abortModelPrefetch();
-      }
       var username = document.getElementById('loginUsername').value.trim();
       var password = document.getElementById('loginPassword').value;
       var btn = e.target.querySelector('button[type="submit"]');
@@ -3690,18 +3687,12 @@
         if (notice) notice.style.display = 'block';
       }
       renderLandingGoogleButton();
-      if (typeof window.triggerModelPrefetch === 'function') {
-        window.triggerModelPrefetch();
-      }
     }
     function closeRegister() {
       document.getElementById('registerModal').style.display = 'none';
     }
     async function handleRegisterSubmit(e) {
       e.preventDefault();
-      if (typeof window.abortModelPrefetch === 'function') {
-        window.abortModelPrefetch();
-      }
       const username = document.getElementById('regUsername').value.trim();
       const password = document.getElementById('regPassword').value;
       const full_name = document.getElementById('regFullName').value.trim();
@@ -3815,171 +3806,6 @@
     } else {
       checkUrlAuthTrigger();
     }
-  </script>
-
-  <!-- Smart Intent Model Prefetcher (Low Priority & Instant Yield) -->
-  <script>
-    (function() {
-      var prefetchAbortController = null;
-      var isPrefetchStarted = false;
-
-      var MODEL_URL = 'https://huggingface.co/onnx-community/Kokoro-82M-ONNX/resolve/main/onnx/model_q4.onnx';
-      var EXPECTED_SIZE = 304677764;
-
-      function isDataSaver() {
-        var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
-        if (conn) {
-          if (conn.saveData) return true;
-          if (conn.effectiveType === 'slow-2g' || conn.effectiveType === '2g') return true;
-        }
-        return false;
-      }
-
-      async function shouldPrefetch() {
-        if (typeof caches === 'undefined' || !window.fetch) return false;
-        if (isDataSaver()) return false;
-        try {
-          var tfCache = await caches.open('transformers-cache');
-          var matched = await tfCache.match(MODEL_URL);
-          if (matched) return false;
-        } catch (_) {
-          return false;
-        }
-        return true;
-      }
-
-      async function startGentlePrefetch() {
-        if (isPrefetchStarted) return;
-        var eligible = await shouldPrefetch();
-        if (!eligible) return;
-
-        isPrefetchStarted = true;
-        prefetchAbortController = new AbortController();
-        var signal = prefetchAbortController.signal;
-
-        try {
-          var isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') ||
-                         (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-          var chunkCount = isMobile || isDataSaver() ? 4 : 6;
-          var chunkSize = Math.ceil(EXPECTED_SIZE / chunkCount);
-          var tempCache = await caches.open('voice-chunks-temp');
-          var chunkBuffers = new Array(chunkCount);
-
-          var origin = (typeof location !== 'undefined' && location.origin) || '';
-          var getChunkKey = function(idx, s, e) {
-            return origin + '/__voice_chunk_' + idx + '_' + s + '_' + e;
-          };
-
-          // 1. Kiểm tra các chunk đã có sẵn từ trước
-          for (var i = 0; i < chunkCount; i++) {
-            var s = i * chunkSize;
-            var e = Math.min(s + chunkSize - 1, EXPECTED_SIZE - 1);
-            var key = getChunkKey(i, s, e);
-            var cached = await tempCache.match(key);
-            if (cached) {
-              try {
-                var b = await cached.arrayBuffer();
-                if (b.byteLength === (e - s + 1)) {
-                  chunkBuffers[i] = b;
-                }
-              } catch (_) {}
-            }
-          }
-
-          // 2. Tải tuần tự DUY NHẤT 1 chunk tại một thời điểm với priority: low
-          for (var j = 0; j < chunkCount; j++) {
-            if (signal.aborted) break;
-            if (chunkBuffers[j]) continue;
-
-            var start = j * chunkSize;
-            var end = Math.min(start + chunkSize - 1, EXPECTED_SIZE - 1);
-            var chunkKey = getChunkKey(j, start, end);
-
-            try {
-              var res = await fetch(MODEL_URL, {
-                headers: { 'Range': 'bytes=' + start + '-' + end },
-                priority: 'low',
-                signal: signal,
-                mode: 'cors'
-              });
-
-              if (res.status === 206) {
-                var buf = await res.arrayBuffer();
-                if (buf.byteLength === (end - start + 1)) {
-                  chunkBuffers[j] = buf;
-                  await tempCache.put(chunkKey, new Response(buf, {
-                    headers: { 'Content-Type': 'application/octet-stream' }
-                  }));
-                }
-              } else {
-                break;
-              }
-            } catch (err) {
-              break;
-            }
-          }
-
-          // 3. Nếu người dùng ở lại landing đủ lâu và tải trọn vẹn tất cả chunks -> ghép file hoàn chỉnh
-          if (!signal.aborted) {
-            var allDone = true;
-            for (var k = 0; k < chunkCount; k++) {
-              if (!chunkBuffers[k]) { allDone = false; break; }
-            }
-            if (allDone) {
-              var fullBlob = new Blob(chunkBuffers, { type: 'application/octet-stream' });
-              var tfCache = await caches.open('transformers-cache');
-              await tfCache.put(MODEL_URL, new Response(fullBlob, {
-                headers: {
-                  'Content-Type': 'application/octet-stream',
-                  'Content-Length': String(fullBlob.size)
-                }
-              }));
-              await caches.delete('voice-chunks-temp');
-              if (navigator.storage && navigator.storage.persist) {
-                navigator.storage.persist().catch(function() {});
-              }
-            }
-          }
-        } catch (_) {}
-      }
-
-      window.abortModelPrefetch = function() {
-        if (prefetchAbortController) {
-          prefetchAbortController.abort();
-          prefetchAbortController = null;
-        }
-      };
-
-      window.triggerModelPrefetch = function() {
-        var scheduleIdle = window.requestIdleCallback || function(cb) { setTimeout(cb, 500); };
-        scheduleIdle(function() {
-          startGentlePrefetch();
-        });
-      };
-
-      function setupIntentTriggers() {
-        var inputs = document.querySelectorAll('#loginUsername, #loginPassword, #regFullName, #regUsername, #regPassword');
-        inputs.forEach(function(el) {
-          el.addEventListener('focus', function() {
-            window.triggerModelPrefetch();
-          }, { once: true });
-        });
-
-        try {
-          if (localStorage.getItem('quizfast_user_v1')) {
-            setTimeout(function() {
-              window.triggerModelPrefetch();
-            }, 3000);
-          }
-        } catch (_) {}
-      }
-
-      if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', setupIntentTriggers);
-      } else {
-        setupIntentTriggers();
-      }
-    })();
   </script>
 
   <!-- PWA In-App Mobile Install Card & Bottom Sheet Guide -->

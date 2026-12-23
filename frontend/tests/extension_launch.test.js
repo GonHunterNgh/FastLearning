@@ -10,6 +10,6 @@ test('extension intents distinguish free study and today modal',()=>{
 });
 test('sample edits are never replaced with the original 15-card template',()=>{
   const cards=[{id:'custom',term:'hello',definition:'edited'}];
-  const {sanitized}=sanitizeSetsData([{id:'set-kokoro-trial',title:'My sample',cards}]);
+  const {sanitized}=sanitizeSetsData([{id:'set-voice-trial',title:'My sample',cards}]);
   assert.equal(sanitized[0].title,'My sample');assert.deepEqual(sanitized[0].cards,cards);
 });

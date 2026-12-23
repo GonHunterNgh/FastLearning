@@ -1,36 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { MAX_PHASE3_CARDS } from '../src/services/audioEngine.js';
 import { ALL_TEST_SETS } from '../src/services/defaultSetsData.js';
 const IGGY_PR9_VERIFY_SET = ALL_TEST_SETS.find((s) => s.id === 'set-iggy-pr9-verify');
 import { runBatchFillExamples, MAX_ITEMS_PER_REQUEST, APPLY_CHUNK_SIZE } from '../src/services/batchExampleRunner.js';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const rootDir = path.resolve(__dirname, '..');
-
-test('B8: AudioEngine Phase 3 queue depth is capped to MAX_PHASE3_CARDS and frozen queue is handled', () => {
-  assert.equal(MAX_PHASE3_CARDS, 30, 'MAX_PHASE3_CARDS must be capped at 30 to prevent hours-long queue bloat');
-
-  const enginePath = path.join(rootDir, 'src/services/audioEngine.js');
-  const engineContent = fs.readFileSync(enginePath, 'utf8');
-
-  assert.ok(
-    engineContent.includes('.slice(0, MAX_PHASE3_CARDS)'),
-    'orderedRemaining in Phase 3 must be sliced to MAX_PHASE3_CARDS'
-  );
-  assert.ok(
-    engineContent.includes('this._frozenPrefetchItems = [];'),
-    'Phase 3 must drain _frozenPrefetchItems when executing Phase 3'
-  );
-  assert.ok(
-    engineContent.includes('kokoroClient._prefetchQueue'),
-    'setCards must freeze in-flight prefetch queue items to avoid wasting work'
-  );
-});
 
 test('B11: Batch Fill on 28 terms deck processes all items with 0 missing words', async () => {
   assert.equal(MAX_ITEMS_PER_REQUEST, 50, 'Max items per request is 50');

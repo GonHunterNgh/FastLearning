@@ -26,6 +26,12 @@ logger = logging.getLogger(__name__)
 
 SERVER_KOKORO_VOICES: tuple[str, ...] = ("af_bella", "af_heart", "bf_emma")
 
+PUBLIC_VOICE_ALIASES: dict[str, str] = {
+    "us-female": "af_bella",
+    "us-female-alt": "af_heart",
+    "uk-female": "bf_emma",
+}
+
 SERVER_KOKORO_VOICE_META: list[dict[str, str]] = [
     {"id": "af_bella", "label": "🇺🇸 Bella (Nữ Mỹ — Mặc định)", "lang": "en-us", "gender": "female"},
     {"id": "af_heart", "label": "🇺🇸 Heart (Nữ Mỹ — Hạng A)", "lang": "en-us", "gender": "female"},
@@ -49,15 +55,27 @@ def is_server_kokoro_enabled() -> bool:
 
 
 def is_kokoro_voice(voice: str | None) -> bool:
-    return str(voice or "").strip() in SERVER_KOKORO_VOICES
+    v = str(voice or "").strip()
+    return v in SERVER_KOKORO_VOICES or v in PUBLIC_VOICE_ALIASES
 
 
 def normalize_kokoro_voice(voice: str | None) -> str:
     v = str(voice or "").strip()
+    if v in PUBLIC_VOICE_ALIASES:
+        return PUBLIC_VOICE_ALIASES[v]
     if v in SERVER_KOKORO_VOICES:
         return v
     default_v = getattr(config, "KOKORO_DEFAULT_VOICE", "af_bella")
+    if default_v in PUBLIC_VOICE_ALIASES:
+        return PUBLIC_VOICE_ALIASES[default_v]
     return default_v if default_v in SERVER_KOKORO_VOICES else "af_bella"
+
+
+def azure_fallback_voice_for(voice: str | None) -> str:
+    v = str(voice or "").strip().lower()
+    if v == "uk-female" or v.startswith(("bf_", "en-gb")):
+        return "en-GB-SoniaNeural"
+    return "en-US-JennyNeural"
 
 
 def normalize_kokoro_emotion(emotion: str | None) -> str:

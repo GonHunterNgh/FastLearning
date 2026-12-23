@@ -1,9 +1,10 @@
 import defaultStudySets from '../../../shared/default-study-sets.json' with { type: 'json' };
 
-export const KOKORO_TRIAL_SET = defaultStudySets.find(s => s.id === 'set-kokoro-trial');
-export const QUICK_TRIAL_SET = defaultStudySets.filter(s => s.id !== 'set-kokoro-trial');
+export const DEFAULT_TRIAL_SET = defaultStudySets[0];
+export const QUICK_TRIAL_SET = defaultStudySets.slice(1);
 
-export const GUEST_TWO_SETS = [KOKORO_TRIAL_SET, ...QUICK_TRIAL_SET];
+export const GUEST_TWO_SETS = [...defaultStudySets];
+export const DEMO_SET_IDS = defaultStudySets.map((s) => s.id);
 
 /**
  * Toàn bộ các bộ từ mẫu trên bản local/test (dành cho Admin/Tester)

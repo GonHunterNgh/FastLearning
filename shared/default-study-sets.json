@@ -1,12 +1,12 @@
 [
   {
-    "id": "set-kokoro-trial",
+    "id": "set-voice-trial",
     "title": "Từ vựng Tiếng Anh Giao tiếp Hàng ngày (B1)",
     "description": "Bộ 15 từ vựng tiếng Anh giao tiếp thông dụng trình độ B1 với phát âm chuẩn và câu ví dụ thực tế.",
     "createdAt": "2026-10-13T18:00:00.000Z",
     "cards": [
       {
-        "id": "c-kokoro-1",
+        "id": "c-voice-1",
         "term": "comfortable (adj)",
         "ipa": "/ˈkʌm.fɚ.t̬ə.bəl/",
         "definition": "thoải mái, dễ chịu",
@@ -16,7 +16,7 @@
         "testStatus": "untested"
       },
       {
-        "id": "c-kokoro-2",
+        "id": "c-voice-2",
         "term": "recommend (v)",
         "ipa": "/ˌrek.əˈmend/",
         "definition": "khuyên, gợi ý, giới thiệu",
@@ -26,7 +26,7 @@
         "testStatus": "untested"
       },
       {
-        "id": "c-kokoro-3",
+        "id": "c-voice-3",
         "term": "convenient (adj)",
         "ipa": "/kənˈviː.ni.ənt/",
         "definition": "tiện lợi, thuận tiện",
@@ -36,7 +36,7 @@
         "testStatus": "untested"
       },
       {
-        "id": "c-kokoro-4",
+        "id": "c-voice-4",
         "term": "opportunity (n)",
         "ipa": "/ˌɑː.pɚˈtuː.nə.t̬i/",
         "definition": "cơ hội, dịp may",
@@ -46,7 +46,7 @@
         "testStatus": "untested"
       },
       {
-        "id": "c-kokoro-5",
+        "id": "c-voice-5",
         "term": "improve (v)",
         "ipa": "/ɪmˈpruːv/",
         "definition": "cải thiện, tiến bộ",
@@ -56,7 +56,7 @@
         "testStatus": "untested"
       },
       {
-        "id": "c-kokoro-6",
+        "id": "c-voice-6",
         "term": "confident (adj)",
         "ipa": "/ˈkɑːn.fə.dənt/",
         "definition": "tự tin",
@@ -66,7 +66,7 @@
         "testStatus": "untested"
       },
       {
-        "id": "c-kokoro-7",
+        "id": "c-voice-7",
         "term": "decision (n)",
         "ipa": "/dɪˈsɪʒ.ən/",
         "definition": "quyết định, sự lựa chọn",
@@ -76,7 +76,7 @@
         "testStatus": "untested"
       },
       {
-        "id": "c-kokoro-8",
+        "id": "c-voice-8",
         "term": "schedule (n)",
         "ipa": "/ˈskedʒ.uːl/",
         "definition": "lịch trình, thời gian biểu",
@@ -86,7 +86,7 @@
         "testStatus": "untested"
       },
       {
-        "id": "c-kokoro-9",
+        "id": "c-voice-9",
         "term": "creative (adj)",
         "ipa": "/kriˈeɪ.t̬ɪv/",
         "definition": "sáng tạo",
@@ -96,7 +96,7 @@
         "testStatus": "untested"
       },
       {
-        "id": "c-kokoro-10",
+        "id": "c-voice-10",
         "term": "participate (v)",
         "ipa": "/pɑːrˈtɪs.ə.peɪt/",
         "definition": "tham gia, tham dự",
@@ -106,7 +106,7 @@
         "testStatus": "untested"
       },
       {
-        "id": "c-kokoro-11",
+        "id": "c-voice-11",
         "term": "experience (n)",
         "ipa": "/ɪkˈspɪr.i.əns/",
         "definition": "kinh nghiệm, trải nghiệm",
@@ -116,7 +116,7 @@
         "testStatus": "untested"
       },
       {
-        "id": "c-kokoro-12",
+        "id": "c-voice-12",
         "term": "successful (adj)",
         "ipa": "/səkˈses.fəl/",
         "definition": "thành công",
@@ -126,7 +126,7 @@
         "testStatus": "untested"
       },
       {
-        "id": "c-kokoro-13",
+        "id": "c-voice-13",
         "term": "explain (v)",
         "ipa": "/ɪkˈspleɪn/",
         "definition": "giải thích, làm rõ",
@@ -136,7 +136,7 @@
         "testStatus": "untested"
       },
       {
-        "id": "c-kokoro-14",
+        "id": "c-voice-14",
         "term": "environment (n)",
         "ipa": "/ɪnˈvaɪ.rən.mənt/",
         "definition": "môi trường",
@@ -146,7 +146,7 @@
         "testStatus": "untested"
       },
       {
-        "id": "c-kokoro-15",
+        "id": "c-voice-15",
         "term": "necessary (adj)",
         "ipa": "/ˈnes.ə.ser.i/",
         "definition": "cần thiết, thiết yếu",

@@ -523,24 +523,23 @@ test('Storage Integrity & Account Isolation Audit Test Suite', async (suite) => 
   });
 
   // --------------------------------------------------------------------------
-  // B30: Explicit useLocalKokoroTTS: false is respected
+  // B30: getAppSettings normalizes voiceId & migrates legacy settings
   // --------------------------------------------------------------------------
-  await suite.test('B30: getAppSettings respects explicit false for useLocalKokoroTTS', () => {
-    mockStorage.setItem(
-      'quizlet_jenny_settings_v1',
-      JSON.stringify({ useLocalKokoroTTS: false, speechVoice: 'en-GB-SoniaNeural' })
-    );
-
-    const settings = getAppSettings();
-    assert.equal(settings.useLocalKokoroTTS, false, 'Explicit false must NOT be forced to true');
-
-    // When undefined, browser default policy applies
+  await suite.test('B30: getAppSettings defaults voiceId to us-female and migrates legacy speechVoice', () => {
     mockStorage.setItem(
       'quizlet_jenny_settings_v1',
       JSON.stringify({ speechVoice: 'en-GB-SoniaNeural' })
     );
-    const defaultSettings = getAppSettings();
-    assert.equal(defaultSettings.useLocalKokoroTTS, false, 'Undefined should default to false (VPS Server TTS primary)');
+
+    const migrated = getAppSettings();
+    assert.equal(migrated.voiceId, 'uk-female', 'Legacy en-GB speechVoice should migrate to uk-female');
+
+    mockStorage.setItem(
+      'quizlet_jenny_settings_v1',
+      JSON.stringify({ voiceId: 'af_bella' })
+    );
+    const normalized = getAppSettings();
+    assert.equal(normalized.voiceId, 'us-female', 'Legacy af_bella should normalize to us-female');
   });
 
   await suite.test('guest deletion retains undeleted decks and persists the filtered library', () => {

@@ -3,6 +3,8 @@
  * Quản lý thư mục học phần và xuất/nhập đa định dạng: Anki TSV, CSV bảng tính, Full JSON backup.
  */
 
+import { DEMO_SET_IDS as SHARED_DEMO_SET_IDS } from './defaultSetsData.js';
+
 /**
  * 1. QUẢN LÝ THƯ MỤC (FOLDERS)
  */
@@ -49,7 +51,7 @@ export const DEFAULT_FOLDER_ID = 'folder-default';
 export const DEFAULT_FOLDER_NAME = 'Thư mục mặc định';
 export const DEMO_FOLDER_ID = 'folder-demo';
 export const DEMO_FOLDER_NAME = 'Thư mục Mẫu';
-export const DEMO_SET_IDS = ['set-kokoro-trial', 'set-guest-trial', 'set-guest-fun-daily'];
+export const DEMO_SET_IDS = SHARED_DEMO_SET_IDS;
 
 export function migrateAndEnsureFolders(sets = [], folders = []) {
   if (!Array.isArray(sets)) return Array.isArray(folders) ? folders : [];

@@ -29,21 +29,21 @@ test('Root main.jsx wraps App inside ErrorBoundary', () => {
   assert.match(content, /<ErrorBoundary>[\s\S]*?<App\s*\/>[\s\S]*?<\/ErrorBoundary>/, 'App must be wrapped in ErrorBoundary');
 });
 
-test('SettingsModal keeps server voice locked and provides kokoroVoice selector', () => {
+test('SettingsModal keeps server voice locked and provides voiceId selector', () => {
   const settingsModalPath = getFilePath('src/components/SettingsModal.jsx');
   const content = fs.readFileSync(settingsModalPath, 'utf8');
 
   // Must not have dropdown selector for speechVoice
   assert.doesNotMatch(content, /<select[^>]*speechVoice/, 'SettingsModal must not allow user to select different server speechVoice');
-  assert.match(content, /handleChange\('kokoroVoice'/, 'SettingsModal cho phép chọn giọng đọc AI tự nhiên');
+  assert.match(content, /handleChange\('voiceId'/, 'SettingsModal cho phép chọn giọng đọc Studio');
 });
 
-test('storage.js enforces en-GB-SoniaNeural as default and migrates all old voice settings', () => {
+test('storage.js enforces Studio voiceId defaults and migrates legacy voice settings', () => {
   const storagePath = getFilePath('src/services/storage.js');
   const content = fs.readFileSync(storagePath, 'utf8');
 
-  assert.match(content, /speechVoice:\s*'en-GB-SoniaNeural'/, 'storage.js defaults must specify en-GB-SoniaNeural');
-  assert.match(content, /parsed\.speechVoice !== 'en-GB-SoniaNeural'/, 'storage.js must migrate non-Sonia voice to en-GB-SoniaNeural');
+  assert.match(content, /DEFAULT_VOICE_ID\s*=\s*'us-female'/, 'storage.js defaults must specify us-female');
+  assert.match(content, /normalizeVoiceId/, 'storage.js must normalize legacy voice IDs');
 });
 
 test('App.jsx prefetch effect guards against all active study modes including due to prevent audio abort race condition', () => {

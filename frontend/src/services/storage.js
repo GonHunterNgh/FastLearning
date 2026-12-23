@@ -243,8 +243,8 @@ export function markHelpSeen() {
   }
 }
 
-import { DEFAULT_GUEST_SETS, ALL_TEST_SETS, KOKORO_TRIAL_SET } from './defaultSetsData.js';
-export { DEFAULT_GUEST_SETS, ALL_TEST_SETS, KOKORO_TRIAL_SET };
+import { DEFAULT_GUEST_SETS, ALL_TEST_SETS, DEFAULT_TRIAL_SET } from './defaultSetsData.js';
+export { DEFAULT_GUEST_SETS, ALL_TEST_SETS, DEFAULT_TRIAL_SET };
 
 export function getSets(userId = null) {
   try {
@@ -530,7 +530,7 @@ export function getActiveSetId(currentSets = null, userId = null) {
       return saved;
     }
   }
-  return sets[0]?.id || (uid === 'guest' ? 'set-kokoro-trial' : (sets[0]?.id || null));
+  return sets[0]?.id || (uid === 'guest' ? (DEFAULT_TRIAL_SET?.id || null) : (sets[0]?.id || null));
 }
 
 export function setActiveSetId(id, userId = null) {
@@ -553,63 +553,78 @@ export const SPEED_OPTIONS = [
 
 export const ALLOWED_SPEED_RATES = SPEED_OPTIONS.map((opt) => opt.value);
 
+export const STUDIO_VOICES = [
+  { id: 'us-female', label: '🇺🇸 Nữ Mỹ (Mặc định)', lang: 'en-us', previewFile: '/audio/previews/af_bella.wav', previewPrefix: 'af_bella' },
+  { id: 'uk-female', label: '🇬🇧 Nữ Anh', lang: 'en-gb', previewFile: '/audio/previews/bf_emma.wav', previewPrefix: 'bf_emma' },
+];
+
+export const DEFAULT_VOICE_ID = 'us-female';
+
+export const STUDIO_EMOTIONS = [
+  { id: 'articulate', label: 'Rõ âm đuôi', description: 'Phát âm rõ ràng, tách bạch âm cuối & trọng âm (0.92x)' },
+  { id: 'natural', label: 'Tự nhiên', description: 'Ngữ điệu tự nhiên như người bản xứ (1.0x)' },
+  { id: 'energetic', label: 'Hào hứng', description: 'Nhịp độ sôi nổi, giàu năng lượng (1.05x)' },
+];
+
+export const DEFAULT_VOICE_EMOTION = 'articulate';
+
+export function normalizeVoiceId(rawVoice) {
+  if (rawVoice === 'us-female' || rawVoice === 'af_bella' || rawVoice === 'af_heart') return 'us-female';
+  if (rawVoice === 'uk-female' || rawVoice === 'bf_emma') return 'uk-female';
+  return DEFAULT_VOICE_ID;
+}
+
 export function getAppSettings() {
-  const isBrowser = typeof window !== 'undefined';
+  const defaults = {
+    voiceId: DEFAULT_VOICE_ID,
+    voiceEmotion: DEFAULT_VOICE_EMOTION,
+    speechVoice: 'en-US-JennyNeural',
+    speechRate: '0%',
+    speechKey: '',
+    speechRegion: 'southeastasia',
+    groqApiKey: '',
+    groqModel: 'llama-3.3-70b-versatile',
+    opencodeApiKey: '',
+    opencodeModel: 'zen-default',
+    autoPlayAudio: false,
+    cardFrontSide: 'term', // 'term': Tiếng Anh trước, 'definition': Tiếng Việt trước
+    examplePlacement: 'back_only', // 'back_only': Chỉ đặt ví dụ ở mặt sau, 'both': Đặt ví dụ ở cả mặt trước và mặt sau
+  };
   try {
     const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY_SETTINGS) : null;
-    const defaults = {
-      speechVoice: 'en-GB-SoniaNeural',
-      speechRate: '0%',
-      speechKey: '',
-      speechRegion: 'southeastasia',
-      groqApiKey: '',
-      groqModel: 'llama-3.3-70b-versatile',
-      opencodeApiKey: '',
-      opencodeModel: 'zen-default',
-      autoPlayAudio: false,
-      cardFrontSide: 'term', // 'term': Tiếng Anh trước, 'definition': Tiếng Việt trước
-      examplePlacement: 'back_only', // 'back_only': Chỉ đặt ví dụ ở mặt sau, 'both': Đặt ví dụ ở cả mặt trước và mặt sau
-      useLocalKokoroTTS: false,
-      kokoroVoice: 'af_bella',
-      kokoroEmotion: 'articulate',
-    };
-    const parsed = raw ? { ...defaults, ...JSON.parse(raw) } : defaults;
+    const rawParsed = raw ? JSON.parse(raw) : null;
+    const parsed = rawParsed ? { ...defaults, ...rawParsed } : { ...defaults };
+    let migrated = false;
+
     if (!parsed.groqApiKey && parsed.opencodeApiKey) {
       parsed.groqApiKey = parsed.opencodeApiKey;
     }
 
-    // Mặc định phát từ VPS Server Kokoro (0 MB tải model, 0% CPU/RAM client); chỉ dùng browser Kokoro khi user tự bật Offline.
-    if (parsed.useLocalKokoroTTS === undefined) {
-      parsed.useLocalKokoroTTS = false;
+    if (rawParsed && !rawParsed.voiceId) {
+      parsed.voiceId = (typeof rawParsed.speechVoice === 'string' && rawParsed.speechVoice.startsWith('en-GB'))
+        ? 'uk-female'
+        : DEFAULT_VOICE_ID;
+      migrated = true;
+    } else {
+      const normalizedVoice = normalizeVoiceId(parsed.voiceId);
+      if (parsed.voiceId !== normalizedVoice) {
+        parsed.voiceId = normalizedVoice;
+        migrated = true;
+      }
     }
 
-    // Khóa duy nhất giọng Azure: mọi cấu hình cũ đều chuẩn hóa về en-GB-SoniaNeural
-    if (parsed.speechVoice !== 'en-GB-SoniaNeural') {
-      parsed.speechVoice = 'en-GB-SoniaNeural';
-      try {
-        safeSetItem(STORAGE_KEY_SETTINGS, parsed);
-      } catch (_) {}
-    }
-
-    // Chuẩn hóa giọng Kokoro (ưu tiên giọng Mỹ af_bella mặc định, af_heart Hạng A, bf_emma Anh)
-    if (!['af_bella', 'af_heart', 'bf_emma'].includes(parsed.kokoroVoice)) {
-      parsed.kokoroVoice = 'af_bella';
-      try {
-        safeSetItem(STORAGE_KEY_SETTINGS, parsed);
-      } catch (_) {}
-    }
-
-    // Chuẩn hóa sắc thái cảm xúc Kokoro
-    if (!['articulate', 'energetic', 'natural'].includes(parsed.kokoroEmotion)) {
-      parsed.kokoroEmotion = 'articulate';
-      try {
-        safeSetItem(STORAGE_KEY_SETTINGS, parsed);
-      } catch (_) {}
+    if (!['articulate', 'energetic', 'natural'].includes(parsed.voiceEmotion)) {
+      parsed.voiceEmotion = DEFAULT_VOICE_EMOTION;
+      migrated = true;
     }
 
     // Tốc độ mặc định 1.0x: chỉ chấp nhận giá trị nằm trong ALLOWED_SPEED_RATES
     if (!ALLOWED_SPEED_RATES.includes(parsed.speechRate)) {
       parsed.speechRate = '0%';
+      migrated = true;
+    }
+
+    if (migrated && rawParsed) {
       try {
         safeSetItem(STORAGE_KEY_SETTINGS, parsed);
       } catch (_) {}
@@ -617,21 +632,7 @@ export function getAppSettings() {
 
     return parsed;
   } catch (e) {
-    return {
-      speechVoice: 'en-GB-SoniaNeural',
-      speechRate: '0%',
-      speechKey: '',
-      speechRegion: 'southeastasia',
-      groqApiKey: '',
-      groqModel: 'llama-3.3-70b-versatile',
-      opencodeApiKey: '',
-      opencodeModel: 'zen-default',
-      autoPlayAudio: false,
-      cardFrontSide: 'term',
-      useLocalKokoroTTS: false,
-      kokoroVoice: 'af_bella',
-      kokoroEmotion: 'articulate',
-    };
+    return { ...defaults };
   }
 }
 
@@ -639,7 +640,11 @@ export function saveAppSettings(settings) {
   try {
     const toSave = {
       ...settings,
-      speechVoice: 'en-GB-SoniaNeural',
+      voiceId: normalizeVoiceId(settings?.voiceId),
+      voiceEmotion: ['articulate', 'energetic', 'natural'].includes(settings?.voiceEmotion)
+        ? settings.voiceEmotion
+        : DEFAULT_VOICE_EMOTION,
+      speechVoice: settings?.speechVoice || 'en-US-JennyNeural',
     };
     return safeSetItem(STORAGE_KEY_SETTINGS, toSave);
   } catch (e) {

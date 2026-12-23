@@ -1,6 +1,7 @@
 import { buildSyncDelta, snapshotFromCloudData, mergeCloudChanges } from './syncDiff.js';
 import { toast } from './toast.js';
 import { clearUserData, getDeletedSetIds, getDeletedFolderIds } from './storage.js';
+import { DEMO_SET_IDS } from './defaultSetsData.js';
 
 const TOKEN_KEY = 'quizfast_token_v1';
 const USER_KEY = 'quizfast_user_v1';
@@ -1145,7 +1146,7 @@ const fetchUserDataFlights = new Map();
 export async function bootstrapLibrary({sets = [], deletedSetIds = [], deletedFolderIds = []} = {}) {
   const token = getAuthToken();
   if (!token) return;
-  const ids = new Set(['set-guest-trial', 'set-guest-fun-daily', 'set-kokoro-trial']);
+  const ids = new Set(DEMO_SET_IDS);
   const res = await fetch('/api/sync/bootstrap', {
     method:'POST', headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},
     body:JSON.stringify({sets:sets.filter(s=>ids.has(s.id)),deleted_set_ids:deletedSetIds.filter(id=>ids.has(id)),deleted_folder_ids:deletedFolderIds.filter(id=>id==='folder-demo')}),

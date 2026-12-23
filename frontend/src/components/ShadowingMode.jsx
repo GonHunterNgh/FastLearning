@@ -255,7 +255,7 @@ export default function ShadowingMode({
     [currentCard, practiceScope]
   );
 
-  // Prefetch current and next cards using 0đ Kokoro / tiered cache
+  // Prefetch current and next cards using Studio TTS / tiered cache
   useEffect(() => {
     if (!currentCard || isFinished) return;
     const nextCard = effectiveCards[currentIndex + 1];

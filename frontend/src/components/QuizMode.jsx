@@ -224,9 +224,7 @@ export default function QuizMode({
         ? 'Mất kết nối mạng. Vui lòng kiểm tra lại.'
         : (e?.status === 429 || e?.message?.includes('429'))
           ? 'Đã đạt giới hạn lượt phát âm. Thử lại sau.'
-          : (e?.message?.includes('Kokoro') || e?.message?.includes('model'))
-            ? 'Giọng đọc trên thiết bị chưa sẵn sàng.'
-            : (e?.message || 'Máy chủ chưa sẵn sàng phát âm thanh.');
+          : (e?.message || 'Máy chủ chưa sẵn sàng phát âm thanh.');
       toast(msg, { type: 'error', key: 'tts' });
     } finally {
       if (speakTokenRef.current === token) {

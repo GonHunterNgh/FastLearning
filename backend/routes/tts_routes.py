@@ -38,9 +38,7 @@ from services.render_queue import (
 )
 from services.server_kokoro_tts import (
     DEFAULT_KOKORO_EMOTION,
-    SERVER_KOKORO_EMOTIONS,
-    SERVER_KOKORO_VOICE_META,
-    check_server_kokoro_health,
+    azure_fallback_voice_for,
     is_kokoro_voice,
     is_server_kokoro_enabled,
     kokoro_cache_key,
@@ -104,10 +102,10 @@ def _request_is_admin(request: Request, db: Session) -> bool:
 
 class TTSRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=500, description="Text to pronounce (max 500 chars)")
-    voice: str | None = Field("en-GB-SoniaNeural", description="Azure or Server Kokoro Voice name")
+    voice: str | None = Field("us-female", description="Voice identifier")
     rate: str | None = Field("0%", description="Speech rate adjust, e.g. -10% or 0%")
     pitch: str | None = Field("0%", description="Pitch adjustment")
-    emotion: str | None = Field(DEFAULT_KOKORO_EMOTION, description="Server Kokoro emotion preset: articulate | natural | energetic")
+    emotion: str | None = Field(DEFAULT_KOKORO_EMOTION, description="Speech style preset: articulate | natural | energetic")
     lemma_id: str | None = Field(None, max_length=120, description="Optional WordBank lemma_id for server-resolved heteronym IPA")
     speech_key: str | None = Field(None, description="Optional override speech key")
     speech_region: str | None = Field(None, description="Optional override speech region")
@@ -134,10 +132,10 @@ def _resolve_server_ipa(db: Session, lemma_id: str | None, cleaned_text: str, vo
 
 class PrefetchRequest(BaseModel):
     words: list[str] = Field(..., min_length=1, max_length=30, description="List of terms to prefetch audio for (max 30 = 10 cards x 3 strings)")
-    voice: str | None = Field("en-GB-SoniaNeural", description="Azure or Server Kokoro Voice name")
+    voice: str | None = Field("us-female", description="Voice identifier")
     rate: str | None = Field("0%", description="Speech rate adjust")
     pitch: str | None = Field("0%", description="Pitch adjustment")
-    emotion: str | None = Field(DEFAULT_KOKORO_EMOTION, description="Server Kokoro emotion preset")
+    emotion: str | None = Field(DEFAULT_KOKORO_EMOTION, description="Speech style preset")
     speech_key: str | None = Field(None, description="Azure Speech API key")
     speech_region: str | None = Field(None, description="Azure Speech Region")
 
@@ -350,20 +348,6 @@ async def _synthesize_with_budget(
     return Response(content=audio_bytes, media_type="audio/mpeg", headers=headers)
 
 
-@router.get("/api/tts/capabilities")
-async def tts_capabilities():
-    """Advertise server-side TTS capabilities so clients know when VPS Kokoro is active."""
-    enabled = is_server_kokoro_enabled()
-    healthy = await check_server_kokoro_health() if enabled else False
-    return {
-        "server_kokoro_enabled": enabled,
-        "server_kokoro_healthy": healthy,
-        "default_voice": normalize_kokoro_voice(None),
-        "voices": SERVER_KOKORO_VOICE_META,
-        "emotions": list(SERVER_KOKORO_EMOTIONS.keys()),
-    }
-
-
 @router.post("/api/tts")
 async def text_to_speech(req: TTSRequest, request: Request):
     if not req.text or not req.text.strip():
@@ -383,7 +367,7 @@ async def text_to_speech(req: TTSRequest, request: Request):
             detail="Văn bản phát âm không hợp lệ hoặc chỉ chứa ký hiệu loại từ.",
         )
     try:
-        # Server-side Kokoro-82M fast path (VPS-hosted, 0đ Azure, Zero-CPU via Nginx X-Accel-Redirect)
+        # VPS-hosted neural TTS fast path (0đ Azure, Zero-CPU via Nginx X-Accel-Redirect)
         if not req.speech_key and is_server_kokoro_enabled() and is_kokoro_voice(req.voice):
             k_voice = normalize_kokoro_voice(req.voice)
             k_emo = normalize_kokoro_emotion(req.emotion)
@@ -392,7 +376,7 @@ async def text_to_speech(req: TTSRequest, request: Request):
             k_file = disk_path(cache_dir, k_key)
             if k_file.exists():
                 await asyncio.to_thread(check_cached_playback_rate_limit, request)
-                return make_cached_audio_response(k_file, request, extra_headers={"X-TTS-Engine": "server-kokoro"})
+                return make_cached_audio_response(k_file, request)
 
             mp3_bytes = await synthesize_via_server_kokoro(cleaned_input, voice=k_voice, emotion=k_emo)
             if mp3_bytes:
@@ -402,12 +386,11 @@ async def text_to_speech(req: TTSRequest, request: Request):
                     media_type="audio/mpeg",
                     headers={
                         "X-Audio-Cached": "false",
-                        "X-TTS-Engine": "server-kokoro",
                         "Cache-Control": "public, max-age=31536000, immutable",
                     },
                 )
-            # Server Kokoro unavailable -> fall back to Azure US/UK voice transparently
-            req = req.model_copy(update={"voice": "en-US-JennyNeural" if k_voice.startswith("a") else AZURE_FALLBACK_VOICE})
+            # Server TTS unavailable -> fall back to Azure US/UK voice transparently
+            req = req.model_copy(update={"voice": azure_fallback_voice_for(req.voice)})
 
         service = tts_service
         if req.speech_key or req.speech_region:
@@ -417,6 +400,8 @@ async def text_to_speech(req: TTSRequest, request: Request):
             )
 
         voice = req.voice or DEFAULT_VOICE
+        if is_kokoro_voice(voice):
+            voice = azure_fallback_voice_for(voice)
         rate = req.rate or "0%"
         pitch = req.pitch or "0%"
 
@@ -611,7 +596,7 @@ async def prefetch_audio(
         return {
             "status": "prefetching_started",
             "word_count": len(miss_pairs),
-            "engine": "server-kokoro",
+            "engine": "studio",
             "message": f"Đang tạo trước {len(miss_pairs)} mục âm thanh trên máy chủ",
         }
 
@@ -622,7 +607,9 @@ async def prefetch_audio(
             speech_region=validate_speech_region(req.speech_region or config.SPEECH_REGION),
         )
 
-    prefetch_voice = req.voice or "en-GB-SoniaNeural"
+    prefetch_voice = req.voice or "us-female"
+    if is_kokoro_voice(prefetch_voice):
+        prefetch_voice = azure_fallback_voice_for(prefetch_voice)
     rate = req.rate or "0%"
     pitch = req.pitch or "0%"
     if is_local_voice(prefetch_voice) and current_user.role != "admin":

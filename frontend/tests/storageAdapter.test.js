@@ -152,8 +152,8 @@ test('StorageAdapter Test Suite', async (t) => {
       ...currentSettings,
       speechRate: '+20%',
       cardFrontSide: 'definition',
-      useLocalKokoroTTS: true,
-      kokoroVoice: 'bf_emma',
+      voiceId: 'uk-female',
+      voiceEmotion: 'natural',
     };
 
     const saved = await saveAppSettingsAsync(updated);
@@ -162,8 +162,8 @@ test('StorageAdapter Test Suite', async (t) => {
     const reloaded = await getAppSettingsAsync();
     assert.equal(reloaded.speechRate, '+20%');
     assert.equal(reloaded.cardFrontSide, 'definition');
-    assert.equal(reloaded.kokoroVoice, 'bf_emma');
-    assert.equal(reloaded.speechVoice, 'en-GB-SoniaNeural'); // Normalized
+    assert.equal(reloaded.voiceId, 'uk-female');
+    assert.equal(reloaded.voiceEmotion, 'natural');
   });
 
   await t.test('7. Synchronous bridge helpers (getSetsSync, saveSetsSync, getFoldersSync, saveFoldersSync) function as expected', () => {
