@@ -64,7 +64,7 @@ export async function playDictionaryAudio(text, { accent = 'uk', lemmaId = null,
   if (!clean) return;
   ++playSeq;
   try {
-    await audioEngine.playHumanWordOrKokoro(clean, {
+    await audioEngine.playHumanWordOrTTS(clean, {
       accent: accent === 'us' ? 'us' : 'uk',
       pos,
       ipa,

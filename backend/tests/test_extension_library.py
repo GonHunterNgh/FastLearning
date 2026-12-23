@@ -31,16 +31,16 @@ def test_bootstrap_samples_idempotent_and_preserves_edits(library):
     client, headers, uid = library
     first = client.post('/api/extension/bootstrap', headers=headers)
     assert first.status_code == 200
-    expected = {'set-guest-trial', 'set-guest-fun-daily', 'set-kokoro-trial'}
+    expected = {'set-guest-trial', 'set-guest-fun-daily', 'set-voice-trial'}
     assert {s['id'] for s in first.json()['sets']} == expected
     assert sum(s['cards'] for s in first.json()['sets']) == 27
     with SessionLocal() as db:
-        sample = db.get(StudySet, ('set-kokoro-trial', uid))
+        sample = db.get(StudySet, ('set-voice-trial', uid))
         sample.cards = json.dumps([{'id': 'edited', 'term': 'custom', 'definition': 'my edit'}])
         db.commit()
     second = client.post('/api/extension/bootstrap', headers=headers).json()
     assert len(second['sets']) == 3
-    assert next(s for s in second['sets'] if s['id'] == 'set-kokoro-trial')['cards'] == 1
+    assert next(s for s in second['sets'] if s['id'] == 'set-voice-trial')['cards'] == 1
     assert set(second['folders'][0]['setIds']) == expected
 
 

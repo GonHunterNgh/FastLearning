@@ -4,15 +4,19 @@ import CustomTimePickerModal from './CustomTimePickerModal';
 import { deleteCurrentAccount, getCurrentUser } from '../services/auth';
 import { getDailyNewLimit, loadStudyPreferences, saveStudyPreferences } from '../services/studyPreferences.js';
 import { useConfirm } from './ConfirmProvider';
-import { getAppSettings, saveAppSettings, saveSets, saveFolders, SPEED_OPTIONS } from '../services/storage';
-import { stopAudio, playAudio, updateUserReminderTime } from '../services/api';
 import {
-  KOKORO_VOICES,
-  DEFAULT_KOKORO_VOICE,
-  KOKORO_EMOTIONS,
-  DEFAULT_KOKORO_EMOTION,
-  kokoroClient,
-} from '../services/kokoroClient';
+  getAppSettings,
+  saveAppSettings,
+  saveSets,
+  saveFolders,
+  SPEED_OPTIONS,
+  STUDIO_VOICES,
+  DEFAULT_VOICE_ID,
+  STUDIO_EMOTIONS,
+  DEFAULT_VOICE_EMOTION,
+} from '../services/storage';
+import { stopAudio, playAudio, updateUserReminderTime } from '../services/api';
+import { getLocalAudioStats, clearLocalAudioCache } from '../services/localAudioStorage';
 import {
   exportToAnkiTSV,
   exportToCSV,
@@ -81,8 +85,7 @@ export default function SettingsModal({
     });
     return () => { ++preferenceGeneration.current; };
   }, [isOpen, studyOwner]);
-  const kokoroAudioRef = useRef(null);
-  const kokoroUrlRef = useRef(null);
+  const previewAudioRef = useRef(null);
   const SYSTEM_FIXED_REMINDER_TIMES = ['07:59', '12:29', '20:29'];
   const MAX_DAILY_REMINDERS = 3;
   const MAX_CUSTOM_REMINDERS = MAX_DAILY_REMINDERS;
@@ -319,12 +322,12 @@ export default function SettingsModal({
 
   const stopAllTestingAudio = () => {
     stopAudio();
-    if (kokoroAudioRef.current) {
+    if (previewAudioRef.current) {
       try {
-        kokoroAudioRef.current.pause();
-        kokoroAudioRef.current.currentTime = 0;
+        previewAudioRef.current.pause();
+        previewAudioRef.current.currentTime = 0;
       } catch (_) {}
-      kokoroAudioRef.current = null;
+      previewAudioRef.current = null;
     }
     setIsTestingAudio(false);
   };
@@ -355,7 +358,7 @@ export default function SettingsModal({
 
   const refreshStats = async () => {
     try {
-      const stats = await kokoroClient.getStats();
+      const stats = await getLocalAudioStats();
       setAudioStats(stats);
     } catch (_) {}
   };
@@ -371,8 +374,10 @@ export default function SettingsModal({
     setIsClearingCache(true);
     setCacheClearMsg('');
     try {
-      await kokoroClient.deleteModelCache();
-      await kokoroClient.clearCache();
+      await clearLocalAudioCache();
+      if (typeof audioEngine.clearCaches === 'function') {
+        audioEngine.clearCaches();
+      }
       setCacheClearMsg('✅ Đã xoá sạch bộ nhớ đệm thành công.');
       toast('Đã xoá bộ nhớ đệm thành công', { type: 'success' });
       await refreshStats();
@@ -383,97 +388,57 @@ export default function SettingsModal({
     }
   };
 
-  const handleTestKokoroVoice = async () => {
+  const handleTestVoice = async () => {
     if (isTestingAudio) return;
     stopAllTestingAudio();
-    // Prime audio ĐỒNG BỘ ngay trong cử chỉ chạm để mở khóa iOS Safari trước mọi lệnh await,
-    // nếu không audio.play() sau synthesize/fetch sẽ bị NotAllowedError.
+    // Prime audio ĐỒNG BỘ ngay trong cử chỉ chạm để mở khóa iOS Safari trước mọi lệnh await.
     try { audioEngine.prewarm(); } catch (_) {}
     setIsTestingAudio(true);
 
-    const voice = settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
-    const emotion = settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION;
+    const voiceId = settings.voiceId || DEFAULT_VOICE_ID;
+    const emotion = settings.voiceEmotion || DEFAULT_VOICE_EMOTION;
     const rate = settings.speechRate || '0%';
     const testText = emotion === 'energetic'
       ? "Welcome to QuizFast! Let's practice English!"
       : "Welcome to QuizFast! Let's practice English.";
+    const voiceObj = STUDIO_VOICES.find((v) => v.id === voiceId) || STUDIO_VOICES[0];
+    const staticPreviewUrl = `/audio/previews/${voiceObj.previewPrefix}_${emotion}.wav`;
 
-    let azureStarted = false;
-    const playAzure = async (showNotice) => {
-      if (azureStarted) return;
-      azureStarted = true;
-      if (showNotice) {
-        toast('Kokoro chưa sẵn sàng — đang phát bằng giọng Azure (Sonia).', { type: 'info', key: 'kokoro-preview-azure' });
-      }
+    let fallbackStarted = false;
+    const playServerFallback = async () => {
+      if (fallbackStarted) return;
+      fallbackStarted = true;
       try {
-        await playAudio(testText, { forceAzure: true, voice: 'en-GB-SoniaNeural', rate });
+        await playAudio(testText, { voice: voiceId, emotion, rate });
       } catch (err) {
         if (err?.name !== 'AbortError') {
-          toast('Không thể phát âm thanh nghe thử. Kiểm tra kết nối mạng.', { type: 'error', key: 'kokoro-preview' });
+          toast('Không thể phát âm thanh nghe thử. Kiểm tra kết nối mạng.', { type: 'error', key: 'voice-preview' });
         }
       } finally {
         setIsTestingAudio(false);
       }
     };
 
-    // 1. Nếu Kokoro chưa ready -> Ưu tiên phát ngay file Azure mẫu tĩnh có sẵn (0ms delay), nếu lỗi mới gọi API
-    if (!kokoroClient || kokoroClient.status !== 'ready') {
-      const staticAzurePreview = '/audio/previews/preview_sonia.mp3';
-      try {
-        const audio = new Audio(staticAzurePreview);
-        kokoroAudioRef.current = audio;
-        audio.onended = () => {
-          setIsTestingAudio(false);
-          kokoroAudioRef.current = null;
-        };
-        audio.onerror = () => {
-          kokoroAudioRef.current = null;
-          playAzure(true);
-        };
-        await audio.play();
-        return;
-      } catch (_) {
-        await playAzure(true);
+    try {
+      const audio = new Audio(staticPreviewUrl);
+      previewAudioRef.current = audio;
+      audio.onended = () => {
+        setIsTestingAudio(false);
+        previewAudioRef.current = null;
+      };
+      audio.onerror = () => {
+        previewAudioRef.current = null;
+        playServerFallback();
+      };
+      await audio.play();
+    } catch (err) {
+      previewAudioRef.current = null;
+      if (err?.name === 'AbortError') {
+        setIsTestingAudio(false);
         return;
       }
+      await playServerFallback();
     }
-
-    // 2. Kokoro đã ready: phát thử đúng giọng + cảm xúc đã chọn
-    if (kokoroClient && kokoroClient.status === 'ready') {
-      let url = null;
-      try {
-        const blob = await kokoroClient.synthesize(testText, voice, rate, false, emotion);
-        if (blob) {
-          url = URL.createObjectURL(blob);
-          const audio = new Audio(url);
-          kokoroAudioRef.current = audio;
-          audio.onended = () => {
-            setIsTestingAudio(false);
-            if (url) URL.revokeObjectURL(url);
-            kokoroAudioRef.current = null;
-          };
-          audio.onerror = () => {
-            if (url) URL.revokeObjectURL(url);
-            kokoroAudioRef.current = null;
-            playAzure(false);
-          };
-          await audio.play();
-          return;
-        }
-      } catch (err) {
-        if (url) URL.revokeObjectURL(url);
-        kokoroAudioRef.current = null;
-        if (err?.name === 'AbortError') {
-          setIsTestingAudio(false);
-          return;
-        }
-      }
-      await playAzure(false);
-      return;
-    }
-
-    // Fallback cuối
-    await playAzure(true);
   };
 
   useModalGuards(isOpen, handleModalClose);
@@ -507,8 +472,8 @@ export default function SettingsModal({
       saveAppSettings(settings);
       if (onSaveSettings) {
         onSaveSettings(settings);
-      } else if (settings.speechVoice) {
-        audioEngine.onVoiceChange(settings.speechVoice, undefined, settings);
+      } else {
+        audioEngine.onVoiceChange(settings.voiceId || DEFAULT_VOICE_ID, undefined, settings);
       }
       setSavedSuccess(true);
       setTimeout(() => {
@@ -645,13 +610,13 @@ export default function SettingsModal({
                 <label className="form-label" style={{ fontSize: 12 }}>Chọn giọng</label>
                 <select
                   className="form-input"
-                  value={settings.kokoroVoice || DEFAULT_KOKORO_VOICE}
+                  value={settings.voiceId || DEFAULT_VOICE_ID}
                   onChange={(e) => {
-                    handleChange('kokoroVoice', e.target.value);
+                    handleChange('voiceId', e.target.value);
                   }}
                   style={{ fontSize: 13, padding: '7px 34px 7px 10px' }}
                 >
-                  {KOKORO_VOICES.map((v) => (
+                  {STUDIO_VOICES.map((v) => (
                     <option key={v.id} value={v.id}>{v.label}</option>
                   ))}
                 </select>
@@ -678,16 +643,16 @@ export default function SettingsModal({
               <label className="form-label" style={{ fontSize: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span>Sắc thái phát âm (Emotion)</span>
                 <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 'normal' }}>
-                  {KOKORO_EMOTIONS.find((e) => e.id === (settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION))?.description}
+                  {STUDIO_EMOTIONS.find((e) => e.id === (settings.voiceEmotion || DEFAULT_VOICE_EMOTION))?.description}
                 </span>
               </label>
               <select
                 className="form-input"
-                value={settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION}
-                onChange={(e) => handleChange('kokoroEmotion', e.target.value)}
+                value={settings.voiceEmotion || DEFAULT_VOICE_EMOTION}
+                onChange={(e) => handleChange('voiceEmotion', e.target.value)}
                 style={{ fontSize: 13, padding: '7px 34px 7px 10px' }}
               >
-                {KOKORO_EMOTIONS.map((e) => (
+                {STUDIO_EMOTIONS.map((e) => (
                   <option key={e.id} value={e.id}>{e.label}</option>
                 ))}
               </select>
@@ -698,7 +663,7 @@ export default function SettingsModal({
                 type="button"
                 className="btn btn-secondary"
                 style={{ fontSize: 12, padding: '6px 14px' }}
-                onClick={handleTestKokoroVoice}
+                onClick={handleTestVoice}
                 disabled={isTestingAudio}
               >
                 <span>{isTestingAudio ? 'Đang phát...' : '▶ Nghe thử'}</span>

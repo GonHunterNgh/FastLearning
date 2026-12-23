@@ -10,7 +10,7 @@ const __dirname = path.dirname(__filename);
 
 test('default catalog contains the three user-owned sample templates', async () => {
   const { DEFAULT_GUEST_SETS } = await import('../src/services/defaultSetsData.js');
-  assert.deepEqual(DEFAULT_GUEST_SETS.map(s => s.id).sort(), ['set-guest-fun-daily', 'set-guest-trial', 'set-kokoro-trial']);
+  assert.deepEqual(DEFAULT_GUEST_SETS.map(s => s.id).sort(), ['set-guest-fun-daily', 'set-guest-trial', 'set-voice-trial']);
   assert.equal(DEFAULT_GUEST_SETS.reduce((n,s) => n + s.cards.length,0),27);
 });
 

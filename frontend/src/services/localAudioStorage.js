@@ -2,7 +2,7 @@
  * localAudioStorage.js
  * 
  * Tầng lưu trữ âm thanh ngoại tuyến (Offline TTS Cache) dùng IndexedDB:
- * 1. Lưu trữ vĩnh viễn audio blob sinh ra từ Kokoro AI trên máy của học viên.
+ * 1. Lưu trữ vĩnh viễn audio blob phát âm trên máy của học viên.
  * 2. Hỗ trợ xin cấp quyền Persistent Storage (navigator.storage.persist()) để dữ liệu không bị trình duyệt xoá.
  * 3. Cơ chế tự động dọn dẹp thông minh (Smart LRU Eviction): Khống chế tối đa MAX_ITEMS (mặc định 300 từ)
  *    để bộ nhớ trình duyệt luôn nhẹ (~8MB), không bao giờ phình to.
@@ -198,7 +198,7 @@ export async function requestPersistentStorage() {
 
 /**
  * Kiểm tra nhanh xem key đã có trong IndexedDB chưa mà KHÔNG mở transaction readwrite
- * @param {string} key - Ví dụ: "kokoro:bf_emma:abandon"
+ * @param {string} key - Ví dụ: "abandon__us-female__0%"
  * @returns {Promise<boolean>}
  */
 export async function hasLocalAudio(key) {
@@ -282,7 +282,7 @@ function scheduleTouchLastAccessed(key) {
 
 /**
  * Lấy audio blob từ IndexedDB theo cache key (sử dụng readonly tx, cập nhật LRU debounced bất đồng bộ)
- * @param {string} key - Ví dụ: "kokoro:bf_emma:abandon"
+ * @param {string} key - Ví dụ: "abandon__us-female__0%"
  * @returns {Promise<Blob|null>}
  */
 export async function getLocalAudio(key) {

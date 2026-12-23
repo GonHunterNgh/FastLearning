@@ -1,11 +1,10 @@
 import React, { useState, useRef } from 'react';
 import { Volume2, Check, Sparkles } from 'lucide-react';
-import { KOKORO_VOICES, DEFAULT_KOKORO_VOICE, kokoroClient } from '../services/kokoroClient';
-import { getAppSettings, saveAppSettings } from '../services/storage';
+import { STUDIO_VOICES, DEFAULT_VOICE_ID, getAppSettings, saveAppSettings } from '../services/storage';
 import { audioEngine } from '../services/audioEngine';
 
 export default function VoiceOnboardingModal({ isOpen, onClose }) {
-  const [selectedVoice, setSelectedVoice] = useState(DEFAULT_KOKORO_VOICE);
+  const [selectedVoice, setSelectedVoice] = useState(DEFAULT_VOICE_ID);
   const [playingVoiceId, setPlayingVoiceId] = useState(null);
   const audioRef = useRef(null);
 
@@ -25,7 +24,8 @@ export default function VoiceOnboardingModal({ isOpen, onClose }) {
     }
 
     setPlayingVoiceId(voiceId);
-    const audio = new Audio(`/audio/previews/${voiceId}.wav`);
+    const voiceObj = STUDIO_VOICES.find((v) => v.id === voiceId) || STUDIO_VOICES[0];
+    const audio = new Audio(voiceObj.previewFile);
     audioRef.current = audio;
 
     audio.onended = () => {
@@ -50,11 +50,12 @@ export default function VoiceOnboardingModal({ isOpen, onClose }) {
     try {
       localStorage.setItem('quizfast_user_voice_selected', selectedVoice);
       const currentSettings = getAppSettings();
-      saveAppSettings({
+      const nextSettings = {
         ...currentSettings,
-        kokoroVoice: selectedVoice,
-        useLocalKokoroTTS: false,
-      });
+        voiceId: selectedVoice,
+      };
+      saveAppSettings(nextSettings);
+      audioEngine?.onVoiceChange?.(selectedVoice, undefined, nextSettings);
     } catch (_) {}
 
     onClose();
@@ -115,7 +116,7 @@ export default function VoiceOnboardingModal({ isOpen, onClose }) {
 
         {/* Voice List */}
         <div style={{ padding: '0 20px 20px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-          {KOKORO_VOICES.map((v) => {
+          {STUDIO_VOICES.map((v) => {
             const isSelected = selectedVoice === v.id;
             const isPlaying = playingVoiceId === v.id;
 
@@ -158,7 +159,7 @@ export default function VoiceOnboardingModal({ isOpen, onClose }) {
                     <div style={{ fontSize: '14.5px', fontWeight: '700', color: 'var(--text-primary, #0f172a)' }}>
                       {v.label}
                     </div>
-                    {v.id === DEFAULT_KOKORO_VOICE && (
+                    {v.id === DEFAULT_VOICE_ID && (
                       <span
                         style={{
                           fontSize: '11px',

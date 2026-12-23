@@ -24,11 +24,3 @@ test('backend/main.py configures COOP and COEP response headers', () => {
   assert.ok(content.includes('Cross-Origin-Embedder-Policy'), 'FastAPI must configure COEP header');
   assert.ok(content.includes('credentialless'), 'COEP header must be credentialless');
 });
-
-test('kokoroWorker.js configures numThreads based on hardwareConcurrency', () => {
-  const workerPath = path.resolve(__dirname, '../src/services/kokoroWorker.js');
-  const content = fs.readFileSync(workerPath, 'utf8');
-
-  assert.ok(content.includes('numThreads'), 'kokoroWorker.js must configure numThreads');
-  assert.ok(content.includes('hardwareConcurrency'), 'kokoroWorker.js must adapt to hardwareConcurrency');
-});

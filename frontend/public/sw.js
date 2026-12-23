@@ -23,13 +23,7 @@ self.addEventListener('install', (event) => {
   );
 });
 
-const PRESERVED_CACHES = new Set([
-  'transformers-cache',
-  'kokoro-voices',
-  'kokoro-chunks-temp',
-]);
-
-// Activate: Clean up old versions and claim clients (giữ nguyên model AI & giọng đọc local qua các bản deploy mới)
+// Activate: Clean up old versions and claim clients
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
@@ -37,7 +31,7 @@ self.addEventListener('activate', (event) => {
       .then((cacheNames) => {
         return Promise.all(
           cacheNames.map((name) => {
-            if (name !== CACHE_NAME && !PRESERVED_CACHES.has(name)) {
+            if (name !== CACHE_NAME) {
               return caches.delete(name);
             }
             return null;
@@ -75,7 +69,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Tuyệt đối không can thiệp hay cache tài nguyên cross-origin (Google GSI, Wiktionary, HuggingFace...)
+  // Tuyệt đối không can thiệp hay cache tài nguyên cross-origin (Google GSI, Wiktionary...)
   if (self.location && url.origin !== self.location.origin) {
     return;
   }

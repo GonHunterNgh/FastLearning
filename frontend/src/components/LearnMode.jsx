@@ -503,9 +503,7 @@ function LearnMode({
           ? 'Mất kết nối mạng. Vui lòng kiểm tra lại.'
           : (err?.status === 429 || err?.message?.includes('429'))
             ? 'Đã đạt giới hạn lượt phát âm. Thử lại sau.'
-            : (err?.message?.includes('Kokoro') || err?.message?.includes('model'))
-              ? 'Giọng đọc trên thiết bị chưa sẵn sàng.'
-              : (err?.message || 'Máy chủ chưa sẵn sàng phát âm thanh.');
+            : (err?.message || 'Máy chủ chưa sẵn sàng phát âm thanh.');
         setAudioError(msg);
         toast(msg, { type: 'error', key: 'tts' });
       } finally {
