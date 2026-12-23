@@ -626,11 +626,8 @@ export default function App() {
     bootstrapLibrary({sets:getSets(currentUser.id),deletedSetIds:getDeletedSetIds(currentUser.id),deletedFolderIds:getDeletedFolderIds(currentUser.id)})
       .catch((bootstrapError) => {
         if (bootstrapError?.status === 401) throw bootstrapError;
-        console.warn('Library bootstrap warning:', bootstrapError);
-        toast('Không đồng bộ được học phần mẫu; dữ liệu tài khoản vẫn được tải.', {
-          type: 'warning',
-          key: 'library-bootstrap',
-        });
+        // Âm thầm bỏ qua lỗi đồng bộ học phần mẫu — không làm phiền user bằng toast kỹ thuật
+        console.warn('Library bootstrap warning (silent):', bootstrapError);
       })
       .then(() => fetchUserData())
       .then(async (cloudData) => {
@@ -748,17 +745,11 @@ export default function App() {
             type: 'info',
             key: 'pending-approval',
           });
-        } else if (err?.status >= 500) {
-          // TH3 / TH6: Máy chủ gián đoạn hoặc Render cold start
-          toast(`Máy chủ đang khởi động hoặc tạm thời gián đoạn (mã ${err.status}). Dữ liệu trên máy vẫn an toàn.`, {
-            type: 'error',
-            key: 'fetch-user-server',
-          });
+        } else if (err?.status >= 500 || !err?.status) {
+          // Lỗi mạng tạm thời / cold start: giữ dữ liệu local mượt mà & âm thầm retry nền sau 6s
+          console.warn('Cloud sync transient error (silent retry scheduled):', err?.status || err?.message);
         } else {
-          toast('Không tải được dữ liệu từ đám mây. Dữ liệu trên máy vẫn an toàn — thử lại sau.', {
-            type: 'error',
-            key: 'fetch-user',
-          });
+          console.warn('Cloud sync warning (silent):', err?.status || err?.message);
         }
       });
 

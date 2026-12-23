@@ -446,139 +446,209 @@ export default function ShadowingMode({
       const currentAttemptId = attemptIdRef.current + 1;
       attemptIdRef.current = currentAttemptId;
       finalizedRecordingRef.current = null;
-      const recognition = new SpeechCtor();
-      recognition.lang = speechLang;
-      recognition.interimResults = true;
-      recognition.continuous = false;
-      recognition.maxAlternatives = 1;
-      recognitionRef.current = recognition;
+      const isSafariLike = typeof navigator !== 'undefined'
+        && /Safari/i.test(navigator.userAgent || '')
+        && !/Chrome|Chromium|Edg|CriOS/i.test(navigator.userAgent || '');
 
-      let latestTranscript = '';
-      let assessedFinal = false;
+      const startRecognitionSession = ({ enableVad = true, isRetry = false } = {}) => {
+        const recognition = new SpeechCtor();
+        recognition.lang = speechLang;
+        recognition.interimResults = true;
+        recognition.continuous = true;
+        recognition.maxAlternatives = 5;
+        recognitionRef.current = recognition;
 
-      if (recorderSupported) {
-        if (vadRecorderRef.current) {
-          try {
-            vadRecorderRef.current.dispose();
-          } catch {}
-          vadRecorderRef.current = null;
-        }
-        const vad = createAudioRecorderVad({
-          silenceMs: 1800,
-          maxDurationMs: 20000,
-          speechThreshold: 10,
-          onStart: () => {
-            if (attemptIdRef.current !== currentAttemptId) return;
-            setIsVadActive(true);
-          },
-          onLevel: (lvl) => {
-            if (attemptIdRef.current !== currentAttemptId) return;
-            setMicLevel(lvl);
-          },
-          onSpeechStart: () => {
-            if (attemptIdRef.current !== currentAttemptId) return;
-            setVadSpeechDetected(true);
-          },
-          onSilenceStop: () => {
-            if (attemptIdRef.current !== currentAttemptId) return;
-            try {
-              recognitionRef.current?.stop?.();
-            } catch {}
-          },
-          onComplete: (recording) => {
-            if (attemptIdRef.current !== currentAttemptId) {
-              if (recording?.url) revokeRecordingUrl(recording.url);
-              return;
+        let latestTranscript = '';
+        let assessedFinal = false;
+        let startedAt = 0;
+        let hadFatalError = false;
+        let vadDelayTimer = null;
+        let postSpeechTimer = null;
+
+        const clearTimers = () => {
+          if (vadDelayTimer) { clearTimeout(vadDelayTimer); vadDelayTimer = null; }
+          if (postSpeechTimer) { clearTimeout(postSpeechTimer); postSpeechTimer = null; }
+        };
+
+        const pickBestTranscript = (resultList) => {
+          let bestFinal = '';
+          let bestInterim = '';
+          for (let i = 0; i < resultList.length; i++) {
+            const res = resultList[i];
+            if (!res || !res.length) continue;
+            let bestAlt = res[0]?.transcript || '';
+            if (res.length > 1) {
+              let bestScore = evaluateShadowing(prompt.targetText, bestAlt).accuracy;
+              for (let a = 1; a < res.length; a++) {
+                const altText = res[a]?.transcript || '';
+                if (!altText) continue;
+                const sc = evaluateShadowing(prompt.targetText, altText).accuracy;
+                if (sc > bestScore) {
+                  bestScore = sc;
+                  bestAlt = altText;
+                }
+              }
             }
-            if (userRecordingUrlRef.current && userRecordingUrlRef.current !== recording.url) {
-              revokeRecordingUrl(userRecordingUrlRef.current);
+            if (res.isFinal) {
+              bestFinal += ` ${bestAlt}`;
+            } else {
+              bestInterim += ` ${bestAlt}`;
             }
-            userRecordingUrlRef.current = recording.url;
-            finalizedRecordingRef.current = recording;
-            setUserRecording(recording);
-            setMicLevel(0);
-            setIsVadActive(false);
-            setVadSpeechDetected(false);
-          },
-          onError: () => {
-            if (attemptIdRef.current !== currentAttemptId) return;
-            // Degrade gracefully: SpeechRecognition still grades even if MediaRecorder fails
-            setMicLevel(0);
-            setIsVadActive(false);
-            setVadSpeechDetected(false);
-          },
-        });
-        vadRecorderRef.current = vad;
-        vad.start();
-      }
-
-      recognition.onstart = () => {
-        setIsListening(true);
-      };
-
-      recognition.onresult = (event) => {
-        let interim = '';
-        let finalText = '';
-        for (let i = 0; i < event.results.length; i++) {
-          const piece = event.results[i]?.[0]?.transcript || '';
-          if (event.results[i].isFinal) {
-            finalText += ` ${piece}`;
-          } else {
-            interim += ` ${piece}`;
           }
-        }
-        const combined = (finalText || interim).trim();
-        latestTranscript = combined;
-        setLiveTranscript(combined);
+          return { finalText: bestFinal.trim(), interimText: bestInterim.trim() };
+        };
 
-        if (finalText.trim()) {
-          assessedFinal = true;
-          const result = evaluateShadowing(prompt.targetText, finalText.trim());
-          setEvaluation(result);
-          recordCardProgress(currentCard, result.accuracy, result.passed);
-          finalizeVadAndAssess(prompt.targetText, finalText.trim(), currentAttemptId);
-        }
-      };
+        recognition.onstart = () => {
+          if (attemptIdRef.current !== currentAttemptId) return;
+          startedAt = Date.now();
+          setIsListening(true);
+          // Chỉ khởi động VAD MediaRecorder SAU khi SpeechRecognition đã mở mic ổn định
+          // (và bỏ qua trên Safari vì getUserMedia song song sẽ cướp mic khiến SpeechRecognition tắt ngay)
+          if (enableVad && recorderSupported && !isSafariLike) {
+            vadDelayTimer = setTimeout(() => {
+              if (attemptIdRef.current !== currentAttemptId || recognitionRef.current !== recognition) return;
+              if (vadRecorderRef.current) {
+                try { vadRecorderRef.current.dispose(); } catch {}
+                vadRecorderRef.current = null;
+              }
+              const vad = createAudioRecorderVad({
+                silenceMs: 2200,
+                maxDurationMs: 20000,
+                speechThreshold: 14,
+                onStart: () => {
+                  if (attemptIdRef.current !== currentAttemptId) return;
+                  setIsVadActive(true);
+                },
+                onLevel: (lvl) => {
+                  if (attemptIdRef.current !== currentAttemptId) return;
+                  setMicLevel(lvl);
+                },
+                onSpeechStart: () => {
+                  if (attemptIdRef.current !== currentAttemptId) return;
+                  setVadSpeechDetected(true);
+                },
+                onSilenceStop: () => {
+                  if (attemptIdRef.current !== currentAttemptId) return;
+                  // Chỉ dừng khi user đã thực sự nói ra lời (tránh tắt mic ngay lúc mới bấm)
+                  if (!latestTranscript.trim()) return;
+                  try { recognitionRef.current?.stop?.(); } catch {}
+                },
+                onComplete: (recording) => {
+                  if (attemptIdRef.current !== currentAttemptId) {
+                    if (recording?.url) revokeRecordingUrl(recording.url);
+                    return;
+                  }
+                  if (userRecordingUrlRef.current && userRecordingUrlRef.current !== recording.url) {
+                    revokeRecordingUrl(userRecordingUrlRef.current);
+                  }
+                  userRecordingUrlRef.current = recording.url;
+                  finalizedRecordingRef.current = recording;
+                  setUserRecording(recording);
+                  setMicLevel(0);
+                  setIsVadActive(false);
+                  setVadSpeechDetected(false);
+                },
+                onError: () => {
+                  if (attemptIdRef.current !== currentAttemptId) return;
+                  setMicLevel(0);
+                  setIsVadActive(false);
+                  setVadSpeechDetected(false);
+                },
+              });
+              vadRecorderRef.current = vad;
+              vad.start();
+            }, 350);
+          }
+        };
 
-      recognition.onerror = (event) => {
-        const errCode = event?.error || '';
-        if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
-          setMicError('Trình duyệt chưa được cấp quyền Micro. Bạn có thể cấp quyền hoặc dùng chế độ tự kiểm tra bên dưới.');
-          setUseSelfCheck(true);
-        } else if (errCode === 'no-speech') {
-          setMicError('Chưa nghe thấy giọng nói. Hãy bấm Micro và đọc rõ gần thiết bị hơn nhé.');
-        } else if (errCode === 'audio-capture') {
-          setMicError('Không tìm thấy thiết bị Micro. Hãy dùng chế độ tự nhại theo bên dưới.');
-          setUseSelfCheck(true);
-        } else if (errCode && errCode !== 'aborted') {
-          setMicError('Nhận diện giọng nói tạm thời gián đoạn. Thử lại hoặc tự kiểm tra nhé.');
-        }
-        stopVadRecorder(errCode === 'not-allowed' || errCode === 'audio-capture');
-        setIsListening(false);
-      };
+        recognition.onresult = (event) => {
+          if (attemptIdRef.current !== currentAttemptId) return;
+          const { finalText, interimText } = pickBestTranscript(event.results);
+          const combined = (finalText || interimText).trim();
+          if (combined) {
+            latestTranscript = combined;
+            setLiveTranscript(combined);
+          }
 
-      recognition.onend = () => {
-        setIsListening(false);
-        recognitionRef.current = null;
-        if (latestTranscript.trim()) {
-          setEvaluation((prev) => {
-            if (prev) return prev;
-            const result = evaluateShadowing(prompt.targetText, latestTranscript.trim());
-            recordCardProgress(currentCard, result.accuracy, result.passed);
-            return result;
-          });
-          if (!assessedFinal) {
-            assessedFinal = true;
-            finalizeVadAndAssess(prompt.targetText, latestTranscript.trim(), currentAttemptId);
+          if (postSpeechTimer) clearTimeout(postSpeechTimer);
+          if (finalText) {
+            // Đợi ngắn 1.1s sau đoạn final để user nói nốt nếu đang đọc câu dài, rồi tự chốt điểm
+            postSpeechTimer = setTimeout(() => {
+              if (attemptIdRef.current !== currentAttemptId || assessedFinal) return;
+              assessedFinal = true;
+              const result = evaluateShadowing(prompt.targetText, latestTranscript.trim());
+              setEvaluation(result);
+              recordCardProgress(currentCard, result.accuracy, result.passed);
+              finalizeVadAndAssess(prompt.targetText, latestTranscript.trim(), currentAttemptId);
+              try { recognition.stop(); } catch {}
+            }, 1100);
+          }
+        };
+
+        recognition.onerror = (event) => {
+          clearTimers();
+          const errCode = event?.error || '';
+          if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
+            hadFatalError = true;
+            setMicError('Trình duyệt chưa được cấp quyền Micro. Bạn có thể cấp quyền hoặc dùng chế độ tự kiểm tra bên dưới.');
+            setUseSelfCheck(true);
+          } else if (errCode === 'audio-capture') {
+            hadFatalError = true;
+            setMicError('Không tìm thấy thiết bị Micro. Hãy dùng chế độ tự nhại theo bên dưới.');
+            setUseSelfCheck(true);
+          } else if (errCode === 'no-speech') {
+            // Không báo lỗi sớm nếu sẽ auto-retry ở onend
+            if (isRetry || (startedAt && Date.now() - startedAt > 1500)) {
+              setMicError('Chưa nghe thấy giọng nói. Hãy bấm Micro và đọc rõ gần thiết bị hơn nhé.');
+            }
+          } else if (errCode && errCode !== 'aborted') {
+            setMicError('Nhận diện giọng nói tạm thời gián đoạn. Thử lại hoặc tự kiểm tra nhé.');
+          }
+          stopVadRecorder(errCode === 'not-allowed' || errCode === 'audio-capture');
+          setIsListening(false);
+        };
+
+        recognition.onend = () => {
+          clearTimers();
+          const elapsed = startedAt ? Date.now() - startedAt : 0;
+          recognitionRef.current = null;
+
+          // Nếu trình duyệt tự ngắt mic quá sớm (< 700ms) khi chưa nghe được gì -> tự retry 1 lần không bật VAD
+          if (
+            !isRetry &&
+            !hadFatalError &&
+            !latestTranscript.trim() &&
+            attemptIdRef.current === currentAttemptId &&
+            elapsed < 700
+          ) {
+            stopVadRecorder(true);
+            startRecognitionSession({ enableVad: false, isRetry: true });
+            return;
+          }
+
+          setIsListening(false);
+          if (latestTranscript.trim()) {
+            setEvaluation((prev) => {
+              if (prev) return prev;
+              const result = evaluateShadowing(prompt.targetText, latestTranscript.trim());
+              recordCardProgress(currentCard, result.accuracy, result.passed);
+              return result;
+            });
+            if (!assessedFinal) {
+              assessedFinal = true;
+              finalizeVadAndAssess(prompt.targetText, latestTranscript.trim(), currentAttemptId);
+            } else {
+              stopVadRecorder(false);
+            }
           } else {
             stopVadRecorder(false);
           }
-        } else {
-          stopVadRecorder(false);
-        }
+        };
+
+        recognition.start();
       };
 
-      recognition.start();
+      startRecognitionSession({ enableVad: true, isRetry: false });
     } catch {
       stopVadRecorder(true);
       setMicError('Không thể khởi động Micro trên trình duyệt này. Hãy dùng chế độ tự kiểm tra bên dưới.');

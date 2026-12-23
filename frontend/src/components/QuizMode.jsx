@@ -26,6 +26,7 @@ import { getTargetSpellingWord, diffSpelling } from '../services/spellingEngine'
 import { cleanTextForTTS, parseCardTerm, parseDefinitionContent, sanitizeDisplayIpa } from '../services/termParser';
 import { audioPrefetchManager } from '../services/audioPrefetchManager';
 import { toast } from '../services/toast';
+import CombinedTestView from './CombinedTestView';
 
 export default function QuizMode({
   set,
@@ -82,6 +83,7 @@ export default function QuizMode({
   const [fetchedIpaMap, setFetchedIpaMap] = useState({});
   const [isFinished, setIsFinished] = useState(false);
   const [quizResults, setQuizResults] = useState(null);
+  const [isCombinedTestOpen, setIsCombinedTestOpen] = useState(false);
 
   const advanceTimerRef = useRef(null);
   const advancedForQuestionRef = useRef(null);
@@ -570,6 +572,17 @@ export default function QuizMode({
     );
   }
 
+  // MÀN HÌNH BÀI KIỂM TRA TỔNG HỢP 4-TRONG-1
+  if (isCombinedTestOpen) {
+    return (
+      <CombinedTestView
+        setTitle={effectiveDeck?.title || 'Học phần'}
+        cards={effectiveCards}
+        onExit={() => setIsCombinedTestOpen(false)}
+      />
+    );
+  }
+
   // MÀN HÌNH LÀM BÀI THI QUIZ
   const answeredCount = Object.keys(userAnswers || {}).length;
   const progressPercent = questions.length > 0 ? Math.round((answeredCount / questions.length) * 100) : 0;
@@ -590,6 +603,15 @@ export default function QuizMode({
         <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
           Câu {currentIndex + 1} / {questions.length}
         </span>
+
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={() => setIsCombinedTestOpen(true)}
+          title="Thiết lập bài kiểm tra tổng hợp gồm Đúng/Sai, Trắc nghiệm, Ghép thẻ và Tự luận"
+        >
+          Bài kiểm tra 4 loại
+        </button>
 
         {/* Số câu hỏi — gắn state questionCountChoice có sẵn, lọc các mức >= số thẻ */}
         <select

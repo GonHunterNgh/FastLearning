@@ -616,8 +616,8 @@
 /* ============================================================
    Built-In Vocabulary Library Catalog Workspace (Zero !important)
    ============================================================ */
-.catalog-workspace { width: 100%; max-width: var(--workspace-max-width, 1120px); margin: 0 auto; padding: 12px 16px 36px; }
-.catalog-workspace .qf-catalog-shell { max-width: var(--workspace-max-width, 1120px); padding: 4px 0 24px; gap: 14px; }
+.catalog-workspace { width: 100%; max-width: none; margin: 0; padding: 12px 24px 36px; }
+.catalog-workspace .qf-catalog-shell { width: 100%; max-width: var(--workspace-max-width, 1120px); margin: 0 auto; padding: 4px 0 24px; gap: 14px; }
 .catalog-workspace .qf-hero-deck, .catalog-workspace .qf-featured-card, .catalog-workspace .qf-topic-card { border-radius: 14px; border: 1px solid var(--border-color); box-shadow: none; }
 .catalog-workspace .qf-featured-title, .catalog-workspace .qf-topic-title { text-wrap: balance; }
 .catalog-workspace .qf-featured-desc { text-wrap: pretty; }
