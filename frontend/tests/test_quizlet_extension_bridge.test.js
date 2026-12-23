@@ -13,7 +13,9 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..', '..');
 const contentPath = path.join(repoRoot, 'extension', 'src', 'content.js');
+const backgroundPath = path.join(repoRoot, 'extension', 'src', 'background.js');
 const importModalPath = path.join(repoRoot, 'frontend', 'src', 'components', 'ImportModal.jsx');
+const batchQueuePath = path.join(repoRoot, 'frontend', 'src', 'hooks', 'useBackgroundImportQueue.js');
 const contentSource = readFileSync(contentPath, 'utf8');
 
 function withMockWindow(fn) {
@@ -358,7 +360,7 @@ test('content.js: Flow B bridge sets dataset version and relays PING_EXTENSION &
     },
   });
 
-  assert.equal(ctx.sandbox.document.documentElement.dataset.quizfastExtensionVersion, '1.7.0');
+  assert.equal(ctx.sandbox.document.documentElement.dataset.quizfastExtensionVersion, '1.7.1');
   assert.equal(
     ctx.appended.some((el) => el.id === 'quizfast-import-fab-host'),
     false,
@@ -386,7 +388,7 @@ test('content.js: Flow B bridge sets dataset version and relays PING_EXTENSION &
     source: 'QUIZFAST_EXT',
     type: 'PONG_EXTENSION',
     requestId: 'req-1',
-    version: '1.7.0',
+    version: '1.7.1',
   });
 
   const scrapeRes = ctx.posted.find((p) => p.data.type === 'SCRAPE_QUIZLET_RESULT');
@@ -396,7 +398,7 @@ test('content.js: Flow B bridge sets dataset version and relays PING_EXTENSION &
   assert.deepEqual(JSON.parse(JSON.stringify(scrapeRes?.data.cards)), [{ term: 'apple', definition: 'quả táo' }]);
 });
 
-test('ImportModal.jsx: wires extensionBridge first with VPS fallback and 2 quick error-banner actions', () => {
+test('ImportModal.jsx: wires extensionBridge first with VPS fallback, 4-step guide, copy button, recheck & error-banner actions', () => {
   const src = readFileSync(importModalPath, 'utf8');
   assert.match(src, /import\s*\{\s*detectQuizFastExtension,\s*scrapeQuizletViaExtension\s*\}\s*from\s*'\.\.\/services\/extensionBridge'/);
   assert.match(src, /detectQuizFastExtension\(/);
@@ -405,4 +407,221 @@ test('ImportModal.jsx: wires extensionBridge first with VPS fallback and 2 quick
   assert.match(src, /⚡ Tải Extension \(Nhập 1 chạm\)/);
   assert.match(src, /href="\/extension\/"/);
   assert.match(src, /📋 Dán text Quizlet ngay/);
+  // Beginner-proof 4-step guide + copy chrome://extensions + recheck
+  assert.match(src, /Hướng dẫn cài Extension nhập Quizlet 1 chạm/);
+  assert.match(src, /href="\/extension\/quizfast-extension\.zip\?v=1\.7\.1"/);
+  assert.match(src, /Copy chrome:\/\/extensions/);
+  assert.match(src, /recheckExtension/);
+  assert.match(src, /🔄 Kiểm tra lại/);
+  assert.match(src, /📋 Dùng cách Dán text \(cho điện thoại\)/);
+});
+
+test('useBackgroundImportQueue.js: wires sequential extension batch scrape with 2500ms pacing and VPS fallback', () => {
+  const src = readFileSync(batchQueuePath, 'utf8');
+  assert.match(src, /import\s*\{\s*detectQuizFastExtension,\s*scrapeQuizletViaExtension\s*\}\s*from\s*'\.\.\/services\/extensionBridge\.js'/);
+  assert.match(src, /detectQuizFastExtension\(300\)/);
+  assert.match(src, /scrapeQuizletViaExtension\(item\.quizletUrl\)/);
+  assert.match(src, /2500/);
+  assert.match(src, /enqueueQuizletImport\(/);
+});
+
+// Helper to run background.js SCRAPE_QUIZLET_URL_IN_TAB in an isolated module environment
+async function setupBackgroundHarness() {
+  const store = new Map();
+  let messageListener = null;
+  let fetchHandler = async () => ({ ok: false, status: 403, text: async () => '' });
+  const createdTabs = [];
+  const removedTabs = [];
+  let tabSendHandler = () => null;
+
+  const prevFetch = globalThis.fetch;
+  const prevChrome = globalThis.chrome;
+
+  globalThis.fetch = async (url, opts) => fetchHandler(url, opts);
+  globalThis.chrome = {
+    storage: {
+      local: {
+        async get(keys) {
+          if (keys == null) return Object.fromEntries(store);
+          const list = typeof keys === 'string' ? [keys] : keys;
+          const out = {};
+          for (const k of list) if (store.has(k)) out[k] = store.get(k);
+          return out;
+        },
+        async set(obj) { for (const [k, v] of Object.entries(obj)) store.set(k, v); },
+        async remove(keys) { for (const k of [].concat(keys)) store.delete(k); },
+      },
+      session: {
+        async get() { return {}; },
+        async set() {},
+        async remove() {},
+      },
+    },
+    runtime: {
+      id: 'test-bg-ext-id',
+      lastError: null,
+      onMessage: { addListener: (fn) => { messageListener = fn; } },
+      onInstalled: { addListener() {} },
+      onStartup: { addListener() {} },
+    },
+    contextMenus: { removeAll(cb) { if (cb) cb(); }, create() {}, onClicked: { addListener() {} } },
+    notifications: { create() {} },
+    tabs: {
+      async create(opts) {
+        const tab = { id: 100 + createdTabs.length + 1, status: 'complete', ...opts };
+        createdTabs.push(tab);
+        return tab;
+      },
+      async get(id) {
+        return createdTabs.find((t) => t.id === id) || { id, status: 'complete' };
+      },
+      async remove(id) {
+        removedTabs.push(id);
+      },
+      async update() {},
+      onUpdated: { addListener() {}, removeListener() {} },
+      sendMessage(tabId, msg, cb) {
+        const res = tabSendHandler(tabId, msg);
+        if (cb) cb(res);
+        return Promise.resolve(res);
+      },
+    },
+  };
+
+  await import(`${backgroundPath}?t=${Date.now()}-${Math.random()}`);
+
+  const send = (msg, sender = { id: 'test-bg-ext-id', url: 'https://quizfast.nntz.tech/home' }) =>
+    new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('background sendResponse timeout')), 4000);
+      messageListener(msg, sender, (r) => { clearTimeout(t); resolve(r); });
+    });
+
+  return {
+    send,
+    createdTabs,
+    removedTabs,
+    setFetch(fn) { fetchHandler = fn; },
+    setTabSend(fn) { tabSendHandler = fn; },
+    cleanup() {
+      if (prevFetch === undefined) delete globalThis.fetch;
+      else globalThis.fetch = prevFetch;
+      if (prevChrome === undefined) delete globalThis.chrome;
+      else globalThis.chrome = prevChrome;
+    },
+  };
+}
+
+function makeNextDataHtml({ title = 'Unit 1', numTerms = 2, cards = [] }) {
+  const reduxState = {
+    setPage: { set: { title, numTerms } },
+    studyModesCommon: {
+      studiableData: {
+        studiableItems: cards.map((c) => ({
+          cardSides: [
+            { label: 'word', media: [{ type: 1, plainText: c.term }] },
+            { label: 'definition', media: [{ type: 1, plainText: c.definition }] },
+          ],
+        })),
+      },
+    },
+  };
+  const nextData = {
+    props: {
+      pageProps: {
+        dehydratedReduxStateKey: JSON.stringify(reduxState),
+      },
+    },
+  };
+  return `<!doctype html><html><head><title>${title} Flashcards | Quizlet</title></head><body><script id="__NEXT_DATA__" type="application/json">${JSON.stringify(nextData)}</script></body></html>`;
+}
+
+test('background.js: Tier-1 silent fetch extracts complete __NEXT_DATA__ with 0 tabs created', async () => {
+  const h = await setupBackgroundHarness();
+  try {
+    h.setFetch(async (url, opts) => {
+      assert.equal(opts?.credentials, 'include');
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          makeNextDataHtml({
+            title: 'IELTS Core',
+            numTerms: 2,
+            cards: [
+              { term: 'mitigate', definition: 'giảm nhẹ' },
+              { term: 'resilient', definition: 'kiên cường' },
+            ],
+          }),
+      };
+    });
+
+    const res = await h.send({
+      type: 'SCRAPE_QUIZLET_URL_IN_TAB',
+      url: 'https://quizlet.com/vn/847570547/ielts-core-flash-cards/',
+    });
+
+    assert.equal(res.ok, true);
+    assert.equal(res.mode, 'silent_fetch');
+    assert.equal(res.title, 'IELTS Core');
+    assert.deepEqual(res.cards, [
+      { term: 'mitigate', definition: 'giảm nhẹ' },
+      { term: 'resilient', definition: 'kiên cường' },
+    ]);
+    assert.equal(h.createdTabs.length, 0, 'Tier-1 silent fetch must NOT open any tab');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('background.js: falls back to Tier-2 tab when Tier-1 fetch returns 403 or incomplete preview', async () => {
+  const h = await setupBackgroundHarness();
+  try {
+    // Case 1: HTTP 403 challenge -> falls back to Tier-2 tab
+    h.setFetch(async () => ({ ok: false, status: 403, text: async () => '<html>Just a moment...</html>' }));
+    h.setTabSend(() => ({
+      ok: true,
+      title: 'Tab Fallback Set',
+      cards: [{ term: 'abandon', definition: 'từ bỏ' }],
+    }));
+
+    const res403 = await h.send({
+      type: 'SCRAPE_QUIZLET_URL_IN_TAB',
+      url: 'https://quizlet.com/vn/111111/test-403-flash-cards/',
+    });
+    assert.equal(res403.ok, true);
+    assert.equal(res403.title, 'Tab Fallback Set');
+    assert.equal(h.createdTabs.length, 1, 'must open Tier-2 tab on 403');
+    assert.equal(h.removedTabs.length, 1, 'must close Tier-2 tab after extraction');
+
+    // Case 2: Incomplete preview (1/20 terms) -> falls back to Tier-2 tab
+    h.setFetch(async () => ({
+      ok: true,
+      status: 200,
+      text: async () =>
+        makeNextDataHtml({
+          title: 'Preview Set',
+          numTerms: 20,
+          cards: [{ term: 'only-one', definition: 'chỉ có 1 thẻ' }],
+        }),
+    }));
+    h.setTabSend(() => ({
+      ok: true,
+      title: 'Full Tab Set',
+      cards: [
+        { term: 'card-1', definition: 'nghĩa 1' },
+        { term: 'card-2', definition: 'nghĩa 2' },
+      ],
+    }));
+
+    const resIncomplete = await h.send({
+      type: 'SCRAPE_QUIZLET_URL_IN_TAB',
+      url: 'https://quizlet.com/vn/222222/test-preview-flash-cards/',
+    });
+    assert.equal(resIncomplete.ok, true);
+    assert.equal(resIncomplete.title, 'Full Tab Set');
+    assert.equal(h.createdTabs.length, 2, 'must fall back to Tier-2 tab when Tier-1 preview is incomplete');
+    assert.equal(h.removedTabs.length, 2);
+  } finally {
+    h.cleanup();
+  }
 });

@@ -3,40 +3,257 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Tải extension QuizFast — Tra từ &amp; Lưu từ</title>
+  <title>Tải extension QuizFast — Tra từ &amp; Nhập Quizlet 1 chạm</title>
   <style>
-    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #f6f7fb; color: #1c2333; margin: 0; }
-    .wrap { max-width: 640px; margin: 0 auto; padding: 40px 20px 64px; }
-    h1 { font-size: 26px; margin: 0 0 8px; }
-    p { line-height: 1.6; color: #3d465e; }
-    .dl { display: inline-block; background: #e63329; color: #fff; font-weight: 700; text-decoration: none; padding: 13px 26px; border-radius: 12px; font-size: 16px; margin: 14px 0 4px; }
-    .card { background: #fff; border: 1px solid #e3e6ef; border-radius: 14px; padding: 18px 22px; margin-top: 20px; }
-    ol { line-height: 1.9; color: #3d465e; padding-left: 20px; }
-    code { background: #eef0f6; padding: 1px 6px; border-radius: 6px; font-size: 13px; }
-    .note { font-size: 13px; color: #7a8199; }
+    :root {
+      --bg: #f6f7fb;
+      --card: #ffffff;
+      --border: #e3e6ef;
+      --text: #1c2333;
+      --muted: #4b556e;
+      --subtle: #7a8199;
+      --brand: #e63329;
+      --brand-hover: #cf281f;
+      --blue: #4255ff;
+      --green: #059669;
+      --code-bg: #eef0f6;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      line-height: 1.6;
+    }
+    .wrap { max-width: 720px; margin: 0 auto; padding: 36px 20px 64px; }
+    h1 { font-size: 26px; margin: 0 0 8px; line-height: 1.3; }
+    h2 { font-size: 18px; margin: 0 0 12px; }
+    p { margin: 0 0 12px; color: var(--muted); }
+    .hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 16px 0 8px; }
+    .dl {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--brand);
+      color: #fff;
+      font-weight: 700;
+      text-decoration: none;
+      padding: 13px 24px;
+      border-radius: 12px;
+      font-size: 15.5px;
+      transition: background 0.15s ease;
+    }
+    .dl:hover { background: var(--brand-hover); }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(5, 150, 105, 0.1);
+      color: var(--green);
+      border: 1px solid rgba(5, 150, 105, 0.25);
+      border-radius: 999px;
+      padding: 4px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px 22px;
+      margin-top: 18px;
+    }
+    .steps {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .step {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      color: var(--muted);
+    }
+    .step-num {
+      flex: 0 0 28px;
+      height: 28px;
+      border-radius: 999px;
+      background: rgba(66, 85, 255, 0.12);
+      color: var(--blue);
+      font-weight: 700;
+      font-size: 13.5px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: 1px;
+    }
+    .step-body { flex: 1; }
+    .copy-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .copy-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #fff;
+      border: 1px solid #cbd2e6;
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: 9px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+    .copy-btn:hover { border-color: var(--blue); color: var(--blue); }
+    .copy-btn.copied {
+      background: rgba(5, 150, 105, 0.1);
+      border-color: rgba(5, 150, 105, 0.4);
+      color: var(--green);
+    }
+    .flow-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 12px;
+      margin-top: 10px;
+    }
+    .flow-box {
+      background: #f8f9fd;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+    .flow-title {
+      font-weight: 700;
+      font-size: 14.5px;
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+    code {
+      background: var(--code-bg);
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: 13px;
+      color: var(--text);
+    }
+    .note { font-size: 13px; color: var(--subtle); margin-top: 8px; }
+    @media (max-width: 600px) {
+      .wrap { padding: 24px 14px 48px; }
+      h1 { font-size: 22px; }
+      .dl { width: 100%; justify-content: center; }
+    }
   </style>
 </head>
 <body>
   <div class="wrap">
-    <h1>🧩 Extension QuizFast — Tra từ &amp; Lưu từ</h1>
-    <p>Bôi đen một từ tiếng Anh ở <b>bất kỳ trang web nào</b> → bấm <b>Ctrl</b> → hiện ngay IPA, nghĩa Việt, ví dụ → bấm <b>+ Thêm vào QuizFast</b> là từ bay thẳng vào bộ “Từ vựng từ web” trong tài khoản của bạn.</p>
-    <a class="dl" href="https://quizfast.nntz.tech/extension/quizfast-extension.zip?v=1.7.0" download>⬇ Tải extension (.zip) — v1.7.0</a>
-    <p class="note">Dùng được trên Chrome, Edge, Brave, Cốc Cốc (mọi trình duyệt nhân Chromium) — chỉ trên máy tính.</p>
+    <div class="pill">⚡ Mới ở v1.7.1: Nhập ngầm Quizlet (0 tab bật lên) &amp; hỗ trợ dán 10 link cùng lúc</div>
+    <h1 style="margin-top:10px">🧩 Extension QuizFast — Tra từ &amp; Nhập Quizlet 1 chạm</h1>
+    <p>Bôi đen từ tiếng Anh ở <b>bất kỳ trang web nào</b> → bấm <b>Ctrl</b> để tra IPA, nghĩa Việt và lưu thẳng vào QuizFast. Đồng thời <b>nhập học phần Quizlet trực tiếp bằng trình duyệt của bạn</b> (không bị chặn bot).</p>
+
+    <div class="hero-actions">
+      <a class="dl" href="/extension/quizfast-extension.zip?v=1.7.1" download>⬇ Tải extension (.zip) — v1.7.1</a>
+    </div>
+    <p class="note">Dùng được trên Chrome, Edge, Brave, Cốc Cốc (mọi trình duyệt nhân Chromium trên máy tính).</p>
 
     <div class="card">
-      <h2 style="margin-top:0;font-size:18px">Cài đặt (3 bước, ~1 phút)</h2>
-      <ol>
-        <li>Tải file zip ở trên rồi <b>giải nén</b> ra một thư mục.</li>
-        <li>Mở <code>chrome://extensions</code> (Edge: <code>edge://extensions</code>) → bật <b>Developer mode / Chế độ nhà phát triển</b> ở góc phải trên.</li>
-        <li>Bấm <b>Load unpacked / Tải tiện ích đã giải nén</b> → chọn đúng thư mục vừa giải nén. Xong!</li>
+      <h2>Bước 1: Cài Extension (4 bước, ~1 phút)</h2>
+      <ol class="steps">
+        <li class="step">
+          <span class="step-num">1</span>
+          <div class="step-body">
+            Bấm nút <b>⬇ Tải extension (.zip) — v1.7.1</b> ở trên để tải về máy.
+          </div>
+        </li>
+        <li class="step">
+          <span class="step-num">2</span>
+          <div class="step-body">
+            <b>Giải nén</b> file <code>quizfast-extension.zip</code> vừa tải ra một thư mục (giữ nguyên thư mục này, đừng xóa sau khi cài).
+          </div>
+        </li>
+        <li class="step">
+          <span class="step-num">3</span>
+          <div class="step-body">
+            Copy địa chỉ trang tiện ích bên dưới rồi dán lên thanh địa chỉ trình duyệt và nhấn <b>Enter</b>:
+            <div class="copy-row">
+              <button type="button" class="copy-btn" data-copy="chrome://extensions">📋 Copy chrome://extensions</button>
+              <button type="button" class="copy-btn" data-copy="edge://extensions">📋 Copy edge://extensions</button>
+            </div>
+          </div>
+        </li>
+        <li class="step">
+          <span class="step-num">4</span>
+          <div class="step-body">
+            Bật công tắc <b>Developer mode / Chế độ nhà phát triển</b> ở góc phải trên → bấm <b>Load unpacked / Tải tiện ích đã giải nén</b> → chọn đúng thư mục vừa giải nén. Xong!
+          </div>
+        </li>
       </ol>
-      <p class="note">Lần đầu dùng: chỉ cần bạn <b>đang đăng nhập QuizFast trên web</b>, rồi bấm icon extension ở góc trình duyệt → <b>Kết nối QuizFast</b>. Extension tự phát hiện tài khoản trong 1 chạm — không cần mã kết nối, không mở tab mới, không mật khẩu (đăng nhập Google cũng được). Từ v1.6: tra không cần đăng nhập, lưu một chạm vào <b>import từ extension / import</b>, xem số từ đã thêm và mở ôn ngay. Khi phiên kết nối hết hạn, kết nối lại để lưu; ô tra vẫn dùng được. Cập nhật extension xong hãy tải lại các tab đang đọc.</p>
     </div>
 
     <div class="card">
-      <h2 style="margin-top:0;font-size:18px">Quyền riêng tư</h2>
-      <p>Extension chỉ đọc đoạn chữ bạn bôi đen khi bạn bấm Ctrl, gửi tra cứu tới từ điển công cộng (dictionaryapi.dev, MyMemory) và — chỉ khi bạn bấm lưu — gửi từ đó về tài khoản QuizFast của chính bạn. Không thu thập lịch sử duyệt web, không quảng cáo, không bán dữ liệu.</p>
+      <h2>Bước 2: Ghim &amp; Kết nối tài khoản (1 chạm)</h2>
+      <ol class="steps">
+        <li class="step">
+          <span class="step-num">1</span>
+          <div class="step-body">
+            Bấm biểu tượng mảnh ghép <b>🧩</b> ở góc phải thanh địa chỉ Chrome/Edge → bấm biểu tượng ghim 📌 cạnh <b>QuizFast</b> để luôn thấy trên thanh công cụ.
+          </div>
+        </li>
+        <li class="step">
+          <span class="step-num">2</span>
+          <div class="step-body">
+            Đảm bảo bạn đang đăng nhập <b>QuizFast</b> trên web → bấm icon <b>QuizFast</b> → bấm <b>Kết nối QuizFast</b>. Extension tự nhận tài khoản trong 1 chạm, không cần nhập mật khẩu.
+          </div>
+        </li>
+      </ol>
+      <p class="note">Mẹo: Sau khi cài hoặc cập nhật lên v1.7.1, hãy nhấn <b>F5</b> tải lại tab QuizFast để web nhận diện ngay phiên bản mới.</p>
+    </div>
+
+    <div class="card">
+      <h2>Bước 3: 2 cách nhập bộ từ Quizlet siêu nhanh</h2>
+      <div class="flow-grid">
+        <div class="flow-box">
+          <div class="flow-title">Cách A — Nút nổi ngay trên trang Quizlet</div>
+          <p style="margin:0;font-size:13.5px">Mở bất kỳ bộ thẻ nào trên <code>quizlet.com</code> → bấm nút <b>⚡ Nhập vào QuizFast</b> ở góc dưới bên phải màn hình. Toàn bộ thẻ sẽ bay thẳng vào tài khoản của bạn.</p>
+        </div>
+        <div class="flow-box">
+          <div class="flow-title">Cách B — Dán 1 hoặc 10 link trên QuizFast</div>
+          <p style="margin:0;font-size:13.5px">Vào QuizFast → bấm <b>Thêm học phần → Link Quizlet</b> → dán 1 link hoặc dán cùng lúc nhiều link (ví dụ 10 link, mỗi link 1 dòng). Extension tự trích xuất ngầm lần lượt, không mở tab, không bị chặn.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Quyền riêng tư</h2>
+      <p style="margin:0">Extension chỉ đọc đoạn chữ bạn bôi đen khi bấm <b>Ctrl</b> hoặc trích xuất thẻ từ trang Quizlet khi chính bạn yêu cầu nhập. Không thu thập lịch sử duyệt web, không quảng cáo, không bán dữ liệu.</p>
     </div>
   </div>
+
+  <script>
+    document.querySelectorAll('.copy-btn[data-copy]').forEach(function (btn) {
+      var defaultLabel = btn.textContent;
+      var timer = null;
+      btn.addEventListener('click', function () {
+        var text = btn.getAttribute('data-copy');
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).catch(function () {});
+        }
+        btn.textContent = '✓ Đã copy ' + text + '!';
+        btn.classList.add('copied');
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(function () {
+          btn.textContent = defaultLabel;
+          btn.classList.remove('copied');
+        }, 2000);
+      });
+    });
+  </script>
 </body>
 </html>

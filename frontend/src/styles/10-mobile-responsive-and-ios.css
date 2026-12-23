@@ -810,11 +810,11 @@ textarea:focus-visible,
 .quizlet-dashboard-layout {
   display: grid;
   grid-template-columns: 240px minmax(0, 1fr);
-  gap: 36px;
+  gap: 0;
   align-items: start;
   width: 100%;
-  max-width: 1360px;
-  margin: 4px auto 0 auto;
+  max-width: none;
+  margin: 0;
 }
 
 .quizlet-dashboard-layout.sidebar-collapsed {
@@ -831,12 +831,12 @@ textarea:focus-visible,
   .main-content.has-dashboard,
   .main-content:has(.quizlet-dashboard-layout) {
     max-width: 100% !important;
-    padding-left: clamp(20px, 2.5vw, 40px) !important;
-    padding-right: clamp(20px, 2.5vw, 40px) !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
   }
   .lib-home.quizlet-dashboard-layout {
-    max-width: 1360px !important;
-    margin: 0 auto !important;
+    max-width: none !important;
+    margin: 0 !important;
     padding: 0 !important;
   }
   .lib-home.quizlet-dashboard-layout.sidebar-collapsed {
@@ -847,11 +847,14 @@ textarea:focus-visible,
 
 .quizlet-sidebar {
   position: sticky;
-  top: 76px;
+  top: 68px;
+  align-self: start;
+  min-height: calc(100vh - 120px);
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding-right: 4px;
+  gap: 12px;
+  padding: 16px 12px 24px 16px;
+  border-right: 1px solid var(--border-color);
 }
 
 .quizlet-sidebar-group {

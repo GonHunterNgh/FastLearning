@@ -1,29 +1,47 @@
 import React, { useMemo, useState, useEffect, useRef } from 'react';
 import {
-  Folder, BookOpen, Play, Plus, PlusCircle, FolderPlus,
-  Search, Pencil, Trash2, Check, X, Sparkles, Download,
-  Home, Bell, Layers, Gamepad2, ChevronRight, ChevronLeft, MoreVertical, MessageSquarePlus,
+  Folder, Plus, PlusCircle, FolderPlus,
+  Search, Pencil, Trash2, Check, X, Sparkles,
+  Layers, MoreHorizontal, MessageSquarePlus, Flame, ChevronDown,
 } from 'lucide-react';
-import { useConfirm } from './ConfirmProvider';
 import { getSRSStats, getTodayDateString } from '../services/srsEngine';
-import { exportFolderToCSV, triggerBrowserDownload } from '../services/exportFolderEngine';
 import { getSpellingProgress } from '../services/storage';
 import DeleteFolderModal from './DeleteFolderModal.jsx';
 import BatchFillModal from './BatchFillModal.jsx';
-import { toast } from '../services/toast';
+
+function formatTitle(text) {
+  return String(text || '').replace(/\s*—\s*/g, ' · ');
+}
 
 export default function LibraryHome({
-  folders = [], sets = [], activeSetId,
-  activeFolderId, onOpenSet, onOpenFolder,
-  onClearFolderFilter, onToggleSetInFolder,
-  onCreateFolder, onRenameFolder, onDeleteFolder, onMoveSets,
-  onDeleteSet, onRenameSet, onCreateSet, onOpenCreateVocab, onOpenImport,
-  onUpdateSet, onOpenNotifications, onOpenFeedback, currentUser,
+  folders = [],
+  sets = [],
+  activeSetId,
+  activeFolderId,
+  onOpenSet,
+  onOpenFolder,
+  onClearFolderFilter,
+  onToggleSetInFolder,
+  onCreateFolder,
+  onRenameFolder,
+  onDeleteFolder,
+  onMoveSets,
+  onDeleteSet,
+  onRenameSet,
+  onCreateSet,
+  onOpenCreateVocab,
+  onOpenImport,
+  onUpdateSet,
+  onOpenFeedback,
   isSidebarCollapsed = false,
   dueCardsCount = 0,
   weakCardsCount = 0,
   onStartMicroSprint,
   onStartWeakWords,
+  enrolledLibrarySets = [],
+  onOpenLibrarySet,
+  onUnenrollLibrarySet,
+  onBrowseCatalog,
 }) {
   const [isCreating, setIsCreating] = useState(false);
   const [newName, setNewName] = useState('');
@@ -31,52 +49,66 @@ export default function LibraryHome({
   const [editName, setEditName] = useState('');
   const [editingSetId, setEditingSetId] = useState(null);
   const [editSetTitle, setEditSetTitle] = useState('');
-  const [showPicker, setShowPicker] = useState(false);
   const [deleteFolderTarget, setDeleteFolderTarget] = useState(null);
   const [batchFillTargetSet, setBatchFillTargetSet] = useState(null);
-  const [query, setQuery] = useState('');
   const [mainSearchQuery, setMainSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'due' | 'unlearned'
-  const [sidebarTab, setSidebarTab] = useState('home'); // 'home' | 'library'
-  const [carouselIndex, setCarouselIndex] = useState(0);
+  const [sortBy, setSortBy] = useState('recent'); // 'recent' | 'az' | 'due'
+  const [showAllContinue, setShowAllContinue] = useState(false);
   const [isCreateMenuOpen, setIsCreateMenuOpen] = useState(false);
+  const [openRowMenuId, setOpenRowMenuId] = useState(null);
+  const [moveSubmenuSetId, setMoveSubmenuSetId] = useState(null);
+
   const createMenuRef = useRef(null);
   const folderInputRef = useRef(null);
-  const carouselRef = useRef(null);
-  const { confirmDialog } = useConfirm();
+  const rowMenuRef = useRef(null);
   const todayStr = useMemo(() => getTodayDateString(), []);
 
   useEffect(() => {
+    if (!isCreateMenuOpen && !openRowMenuId) return;
     function handleClickOutside(e) {
-      if (createMenuRef.current && !createMenuRef.current.contains(e.target)) {
+      if (isCreateMenuOpen && createMenuRef.current && !createMenuRef.current.contains(e.target)) {
         setIsCreateMenuOpen(false);
+      }
+      if (openRowMenuId && rowMenuRef.current && !rowMenuRef.current.contains(e.target)) {
+        setOpenRowMenuId(null);
+        setMoveSubmenuSetId(null);
       }
     }
     function handleKeyDown(e) {
       if (e.key === 'Escape') {
         setIsCreateMenuOpen(false);
+        setOpenRowMenuId(null);
+        setMoveSubmenuSetId(null);
       }
     }
-    if (isCreateMenuOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-      document.addEventListener('touchstart', handleClickOutside);
-      window.addEventListener('keydown', handleKeyDown);
-      return () => {
-        document.removeEventListener('mousedown', handleClickOutside);
-        document.removeEventListener('touchstart', handleClickOutside);
-        window.removeEventListener('keydown', handleKeyDown);
-      };
-    }
-  }, [isCreateMenuOpen]);
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('touchstart', handleClickOutside);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('touchstart', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isCreateMenuOpen, openRowMenuId]);
 
   const activeFolder = activeFolderId ? (folders.find((f) => f.id === activeFolderId) || folders[0] || null) : null;
 
   useEffect(() => {
-    setShowPicker(false);
-    setQuery('');
     setEditingId(null);
     setEditingSetId(null);
+    setOpenRowMenuId(null);
+    setMoveSubmenuSetId(null);
   }, [activeFolderId]);
+
+  const setFolderMap = useMemo(() => {
+    const map = new Map();
+    for (const f of folders) {
+      for (const sid of (f.setIds || [])) {
+        if (!map.has(sid)) map.set(sid, f);
+      }
+    }
+    return map;
+  }, [folders]);
 
   const visibleSets = useMemo(() => {
     if (!activeFolder) return sets;
@@ -84,7 +116,7 @@ export default function LibraryHome({
     return sets.filter((s) => ids.has(s.id));
   }, [sets, activeFolder]);
 
-  // Compute SRS & session progress stats across ALL sets for the "Học tiếp" carousel and "Gần đây" list
+  // Compute SRS & session progress stats across ALL sets
   const setStatsMap = useMemo(() => {
     const map = new Map();
     for (const s of sets) {
@@ -115,10 +147,7 @@ export default function LibraryHome({
         }
       } catch {}
 
-      // Fix status filter:
-      // 'due' (Cần ôn hôm nay): Chỉ lấy các bộ có từ đã học đến hạn ôn tập thật sự
       const isDue = Boolean((stats.reviewDueCount || 0) > 0 || ((stats.dueCount || 0) > 0 && sortedCount > 0));
-      // 'unlearned' (Chưa học): Chỉ lấy các bộ từ hoàn toàn chưa học (sortedCount === 0)
       const isUnlearned = totalCards > 0 && (sortedCount === 0 || stats.stage0Count === totalCards);
 
       map.set(s.id, {
@@ -136,10 +165,28 @@ export default function LibraryHome({
     return map;
   }, [sets, todayStr]);
 
-  // "Học tiếp" (Continue Studying) carousel sets: prioritize activeSet, sets with saved session, or sets in activeFolder
-  const continueSets = useMemo(() => {
+  // Unified "Học tiếp" items: enrolled library sets + personal recent sets in ONE clean row
+  const unifiedContinueItems = useMemo(() => {
+    const items = [];
+
+    if (!activeFolder && Array.isArray(enrolledLibrarySets)) {
+      for (const ls of enrolledLibrarySets) {
+        items.push({
+          kind: 'library',
+          key: `lib-${ls.id}`,
+          id: ls.id,
+          title: formatTitle(ls.title),
+          cefrBand: ls.cefrBand || '',
+          track: ls.track || '',
+          sorted: ls.learnedCount || 0,
+          total: ls.lemmaCount || 0,
+          reviewDueCount: ls.reviewDueCount || 0,
+          raw: ls,
+        });
+      }
+    }
+
     const baseList = visibleSets.length > 0 ? visibleSets : sets;
-    if (baseList.length === 0) return [];
     const scored = baseList.map((s, idx) => {
       const st = setStatsMap.get(s.id);
       let score = 0;
@@ -150,43 +197,67 @@ export default function LibraryHome({
       return { set: s, score: score - idx };
     });
     scored.sort((a, b) => b.score - a.score);
-    return scored.slice(0, 6).map((item) => item.set);
-  }, [visibleSets, sets, activeSetId, setStatsMap]);
+
+    for (const { set: s } of scored.slice(0, 6)) {
+      const st = setStatsMap.get(s.id) || {};
+      const folder = setFolderMap.get(s.id);
+      items.push({
+        kind: 'personal',
+        key: `set-${s.id}`,
+        id: s.id,
+        title: s.title,
+        folderName: folder?.name || 'Của tôi',
+        sorted: st.sortedCount || 0,
+        total: st.totalCards || s.cards?.length || 0,
+        reviewDueCount: st.reviewDueCount || 0,
+        raw: s,
+      });
+    }
+
+    return items;
+  }, [activeFolder, enrolledLibrarySets, visibleSets, sets, activeSetId, setStatsMap, setFolderMap]);
+
+  const visibleContinueItems = showAllContinue
+    ? unifiedContinueItems
+    : unifiedContinueItems.slice(0, 3);
 
   const filteredMainSets = useMemo(() => {
     const q = mainSearchQuery.trim().toLowerCase();
     const sourceList = q ? sets : visibleSets;
-    return sourceList.filter((s) => {
-      if (q) {
-        const titleMatch = s.title && s.title.toLowerCase().includes(q);
-        const descMatch = s.description && s.description.toLowerCase().includes(q);
-        if (!titleMatch && !descMatch) return false;
-      }
-      const st = setStatsMap.get(s.id);
-      if (statusFilter === 'due') return Boolean(st?.isDue);
-      if (statusFilter === 'unlearned') return Boolean(st?.isUnlearned);
-      return true;
+    const filtered = sourceList.filter((s) => {
+      if (!q) return true;
+      const titleMatch = s.title && s.title.toLowerCase().includes(q);
+      const descMatch = s.description && s.description.toLowerCase().includes(q);
+      return Boolean(titleMatch || descMatch);
     });
-  }, [visibleSets, sets, mainSearchQuery, statusFilter, setStatsMap]);
+
+    if (sortBy === 'az') {
+      return [...filtered].sort((a, b) =>
+        String(a.title || '').localeCompare(String(b.title || ''), 'vi', { sensitivity: 'base' })
+      );
+    }
+    if (sortBy === 'due') {
+      return [...filtered].sort((a, b) => {
+        const stA = setStatsMap.get(a.id) || {};
+        const stB = setStatsMap.get(b.id) || {};
+        const diffReview = (stB.reviewDueCount || 0) - (stA.reviewDueCount || 0);
+        if (diffReview !== 0) return diffReview;
+        return (stB.dueCount || 0) - (stA.dueCount || 0);
+      });
+    }
+    return filtered;
+  }, [visibleSets, sets, mainSearchQuery, sortBy, setStatsMap]);
 
   const folderCount = (f) => {
     const ids = new Set(f.setIds || []);
     return sets.filter((s) => ids.has(s.id)).length;
   };
 
-  const pickerSets = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return sets;
-    return sets.filter((s) => s.title && s.title.toLowerCase().includes(q));
-  }, [sets, query]);
-
-  const activeSet = sets.find((s) => s.id === activeSetId) || sets[0] || null;
-  const authorDisplay = currentUser?.full_name || currentUser?.username || 'QuizFast';
-
   const submitCreate = (e) => {
     if (e) e.preventDefault();
-    if (!newName.trim() || !onCreateFolder) return;
-    onCreateFolder(newName.trim());
+    const trimmed = newName.trim();
+    if (!trimmed || !onCreateFolder) return;
+    onCreateFolder(trimmed);
     setNewName('');
     setIsCreating(false);
   };
@@ -209,62 +280,37 @@ export default function LibraryHome({
     setDeleteFolderTarget(f);
   };
 
-  const handleExportFolder = (folderToExport = activeFolder) => {
-    if (!folderToExport) return;
-    const csv = exportFolderToCSV(folderToExport, sets);
-    const safeName = (folderToExport.name || 'folder').replace(/[^a-zA-Z0-9_\u00C0-\u024F\u1E00-\u1EFF]/g, '_');
-    triggerBrowserDownload(`${safeName}_folder.csv`, csv, 'text/csv;charset=utf-8');
-    toast(`Đã xuất thư mục "${folderToExport.name}" ra CSV thành công!`, { type: 'success' });
-  };
-
-  const handleCarouselScroll = () => {
-    if (!carouselRef.current || !continueSets.length) return;
-    const el = carouselRef.current;
-    const scrollLeft = el.scrollLeft;
-    const card = el.firstElementChild;
-    if (!card) return;
-    const cardWidth = card.offsetWidth + 16;
-    const nextIdx = Math.min(continueSets.length - 1, Math.max(0, Math.round(scrollLeft / cardWidth)));
-    if (nextIdx !== carouselIndex) {
-      setCarouselIndex(nextIdx);
+  const handleMoveSetToFolder = (setId, targetFolderId) => {
+    if (onMoveSets) {
+      onMoveSets([setId], targetFolderId, activeFolder?.id || null);
+    } else if (onToggleSetInFolder) {
+      onToggleSetInFolder(targetFolderId, setId);
     }
-  };
-
-  const scrollCarousel = (dir) => {
-    if (!continueSets.length) return;
-    const nextIdx = Math.max(0, Math.min(continueSets.length - 1, carouselIndex + dir));
-    setCarouselIndex(nextIdx);
-    if (carouselRef.current) {
-      const cardEl = carouselRef.current.children[nextIdx];
-      if (cardEl && typeof cardEl.scrollIntoView === 'function') {
-        cardEl.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'start' });
-      }
-    }
+    setOpenRowMenuId(null);
+    setMoveSubmenuSetId(null);
   };
 
   return (
-    <div className={"lib-home quizlet-dashboard-layout" + (isSidebarCollapsed ? " sidebar-collapsed" : "")}>
-      {/* Left Sidebar Navigation (Desktop only) */}
+    <div className={'lib-home quizlet-dashboard-layout' + (isSidebarCollapsed ? ' sidebar-collapsed' : '')}>
+      {/* Left Sidebar Navigation (Desktop > 960px, Flush-Left Sticky) */}
       {!isSidebarCollapsed && (
         <aside id="quizlet-sidebar" className="quizlet-sidebar" aria-label="Thư mục học tập">
-          {/* Thư mục của bạn — Thao tác trực tiếp tại Sidebar */}
           <div className="quizlet-sidebar-group">
-            <div className="quizlet-sidebar-heading" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span>Thư mục của bạn</span>
+            <div className="quizlet-sidebar-heading lib-sidebar-heading-row">
+              <span>THƯ MỤC CỦA BẠN</span>
               <button
                 type="button"
-                className="btn btn-ghost btn-xs"
+                className="btn btn-ghost btn-xs lib-sidebar-add-btn"
                 onClick={() => setIsCreating((v) => !v)}
                 title="Tạo thư mục mới"
-                style={{ padding: '2px 6px', fontSize: 11 }}
+                aria-label="Tạo thư mục mới"
               >
-                <Plus size={13} />
+                <Plus size={14} />
               </button>
             </div>
 
-            {/* Form tạo thư mục mới ngay tại Sidebar */}
             {isCreating && (
-              <form onSubmit={submitCreate} className="lib-inline-form" style={{ margin: '4px 0 8px 0', padding: 4 }}>
+              <form onSubmit={submitCreate} className="lib-inline-form lib-sidebar-inline-form">
                 <input
                   type="text"
                   className="form-input"
@@ -272,25 +318,20 @@ export default function LibraryHome({
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   autoFocus
-                  style={{ fontSize: 12, padding: '4px 8px' }}
                 />
-                <div style={{ display: 'flex', gap: 4, marginTop: 4 }}>
-                  <button type="submit" className="btn btn-primary btn-sm" disabled={!newName.trim()} style={{ fontSize: 11, padding: '2px 8px' }}>
+                <div className="lib-sidebar-inline-actions">
+                  <button type="submit" className="btn btn-primary btn-sm" disabled={!newName.trim()}>
                     <Check size={12} />
                     <span>Tạo</span>
                   </button>
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setIsCreating(false)} style={{ fontSize: 11, padding: '2px 8px' }}>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setIsCreating(false); setNewName(''); }}>
                     <X size={12} />
                   </button>
                 </div>
               </form>
             )}
 
-            {/* Nút xem Tất cả học phần trên Sidebar Desktop */}
-            <div
-              className={`quizlet-sidebar-item-row ${!activeFolderId ? 'folder-active' : ''}`}
-              style={{ display: 'flex', alignItems: 'center', borderRadius: 'var(--radius-sm)', marginBottom: 4 }}
-            >
+            <div className={`quizlet-sidebar-item-row ${!activeFolderId ? 'folder-active' : ''}`}>
               <button
                 type="button"
                 className={`quizlet-sidebar-item ${!activeFolderId ? 'folder-active' : ''}`}
@@ -298,19 +339,16 @@ export default function LibraryHome({
                   if (onClearFolderFilter) onClearFolderFilter();
                   else if (onOpenFolder) onOpenFolder(null);
                 }}
-                style={{ flex: 1, minWidth: 0, paddingRight: 4 }}
                 title="Xem tất cả học phần của bạn"
               >
-                <Layers size={18} color={!activeFolderId ? 'var(--accent-blue)' : 'var(--text-secondary)'} />
-                <span className="quizlet-sidebar-folder-name" style={{ fontWeight: !activeFolderId ? 700 : 500 }}>
-                  Tất cả học phần
-                </span>
+                <Layers size={17} color={!activeFolderId ? 'var(--accent-blue)' : 'var(--text-secondary)'} />
+                <span className="quizlet-sidebar-folder-name">Tất cả học phần</span>
                 <span className="quizlet-sidebar-folder-count">{sets.length}</span>
               </button>
             </div>
 
             {folders.length === 0 && (
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)', padding: '6px 8px' }}>
+              <div className="lib-sidebar-empty-hint">
                 Bạn chưa có thư mục nào. Hãy tạo thư mục đầu tiên để bắt đầu thêm học phần!
               </div>
             )}
@@ -319,20 +357,19 @@ export default function LibraryHome({
               const isSelected = f.id === (activeFolder?.id || activeFolderId);
               if (editingId === f.id) {
                 return (
-                  <form key={f.id} onSubmit={submitRename} className="lib-inline-form" style={{ padding: '4px 6px', margin: '4px 0' }}>
+                  <form key={f.id} onSubmit={submitRename} className="lib-inline-form lib-sidebar-inline-form">
                     <input
                       type="text"
                       className="form-input"
                       value={editName}
                       onChange={(e) => setEditName(e.target.value)}
                       autoFocus
-                      style={{ fontSize: 12, padding: '4px 6px' }}
                     />
-                    <div style={{ display: 'flex', gap: 4, marginTop: 4 }}>
-                      <button type="submit" className="btn btn-primary btn-sm" disabled={!editName.trim()} style={{ fontSize: 11, padding: '2px 8px' }}>
+                    <div className="lib-sidebar-inline-actions">
+                      <button type="submit" className="btn btn-primary btn-sm" disabled={!editName.trim()}>
                         <Check size={12} />
                       </button>
-                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditingId(null)} style={{ fontSize: 11, padding: '2px 8px' }}>
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditingId(null)}>
                         <X size={12} />
                       </button>
                     </div>
@@ -343,7 +380,6 @@ export default function LibraryHome({
                 <div
                   key={f.id}
                   className={`quizlet-sidebar-item-row ${isSelected ? 'folder-active' : ''}`}
-                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderRadius: 'var(--radius-sm)' }}
                 >
                   <button
                     type="button"
@@ -352,25 +388,24 @@ export default function LibraryHome({
                       if (isSelected) {
                         if (onClearFolderFilter) onClearFolderFilter();
                         else if (onOpenFolder) onOpenFolder(null);
-                      } else {
-                        onOpenFolder && onOpenFolder(f.id);
+                      } else if (onOpenFolder) {
+                        onOpenFolder(f.id);
                       }
                     }}
-                    style={{ flex: 1, minWidth: 0, paddingRight: 4 }}
                     title={isSelected ? 'Bấm để bỏ lọc (Xem tất cả)' : `Mở thư mục ${f.name}`}
                   >
-                    <Folder size={18} color={isSelected ? 'var(--accent-blue)' : (f.color || 'currentColor')} />
+                    <Folder size={17} color={isSelected ? 'var(--accent-blue)' : (f.color || 'currentColor')} />
                     <span className="quizlet-sidebar-folder-name">{f.name}</span>
                     <span className="quizlet-sidebar-folder-count">{folderCount(f)}</span>
                   </button>
                   {isSelected && (
-                    <div className="quizlet-sidebar-folder-actions" style={{ display: 'flex', alignItems: 'center', gap: 2, paddingRight: 6 }}>
+                    <div className="quizlet-sidebar-folder-actions">
                       <button
                         type="button"
                         className="btn btn-ghost btn-icon btn-xs"
                         title="Đổi tên thư mục"
+                        aria-label="Đổi tên thư mục"
                         onClick={(e) => { e.stopPropagation(); setEditingId(f.id); setEditName(f.name); }}
-                        style={{ padding: 4 }}
                       >
                         <Pencil size={12} />
                       </button>
@@ -378,8 +413,8 @@ export default function LibraryHome({
                         type="button"
                         className="btn btn-ghost btn-icon btn-xs lib-danger"
                         title="Xóa thư mục"
+                        aria-label="Xóa thư mục"
                         onClick={(e) => { e.stopPropagation(); handleDeleteFolder(f); }}
-                        style={{ padding: 4 }}
                       >
                         <Trash2 size={12} />
                       </button>
@@ -388,26 +423,27 @@ export default function LibraryHome({
                 </div>
               );
             })}
+
             <button
               type="button"
               className="quizlet-sidebar-item quizlet-sidebar-new-folder"
               onClick={() => setIsCreating((v) => !v)}
             >
-              <Plus size={18} />
+              <Plus size={17} />
               <span>Thư mục mới</span>
             </button>
           </div>
 
           {typeof onOpenFeedback === 'function' && (
             <div className="quizlet-sidebar-group quizlet-sidebar-feedback-group">
-              <div className="quizlet-sidebar-heading">Cộng đồng</div>
+              <div className="quizlet-sidebar-heading">CỘNG ĐỒNG</div>
               <button
                 type="button"
                 className="quizlet-sidebar-item quizlet-sidebar-feedback-btn"
                 onClick={onOpenFeedback}
                 title="Gửi góp ý, báo lỗi hoặc đề xuất tính năng mới"
               >
-                <MessageSquarePlus size={18} />
+                <MessageSquarePlus size={17} />
                 <span>Góp ý &amp; Đóng góp</span>
               </button>
             </div>
@@ -415,345 +451,140 @@ export default function LibraryHome({
         </aside>
       )}
 
-      {/* Main Content Area */}
+      {/* Right Main Column */}
       <div className="quizlet-dashboard-main">
-        {/* Top Search Bar (Centered Pill like Ảnh 1) */}
-        <div className="quizlet-top-search-wrap">
-          <div className="quizlet-top-search-box">
-            <Search size={17} className="quizlet-top-search-icon" />
-            <input
-              type="text"
-              className="quizlet-top-search-input"
-              placeholder="Tìm kiếm học phần..."
-              value={mainSearchQuery}
-              onChange={(e) => setMainSearchQuery(e.target.value)}
-            />
-            {mainSearchQuery && (
-              <button
-                type="button"
-                className="quizlet-top-search-clear"
-                onClick={() => setMainSearchQuery('')}
-                title="Xóa tìm kiếm"
-              >
-                <X size={15} />
-              </button>
-            )}
+        {/* 1. Workspace Header Bar */}
+        <header className="lib-workspace-header">
+          <div className="lib-workspace-heading-group">
+            <h1 className="lib-workspace-title">
+              {activeFolder ? activeFolder.name : 'Tất cả học phần'}
+            </h1>
+            <p className="lib-workspace-subtitle">
+              {filteredMainSets.length} học phần
+              {dueCardsCount > 0 ? ` · ${dueCardsCount} từ cần ôn hôm nay` : ''}
+            </p>
           </div>
-        </div>
 
-        {/* Section 1: "Học tiếp" (Jump Back In Carousel — Ảnh 1) */}
-        {continueSets.length > 0 && !mainSearchQuery && (
-          <section className="quizlet-jump-section" aria-label="Học tiếp">
-            <h2 className="quizlet-section-heading">Học tiếp</h2>
-            <div className="quizlet-carousel-outer">
-              {carouselIndex > 0 && (
+          <div className="lib-workspace-controls">
+            <div className="quizlet-top-search-box">
+              <Search size={16} className="quizlet-top-search-icon" aria-hidden="true" />
+              <input
+                type="text"
+                className="quizlet-top-search-input"
+                placeholder="Tìm kiếm học phần..."
+                value={mainSearchQuery}
+                onChange={(e) => setMainSearchQuery(e.target.value)}
+                aria-label={activeFolder ? `Lọc trong ${activeFolder.name}` : 'Lọc học phần'}
+              />
+              {mainSearchQuery && (
                 <button
                   type="button"
-                  className="quizlet-carousel-arrow prev"
-                  onClick={() => scrollCarousel(-1)}
-                  aria-label="Học phần trước"
+                  className="quizlet-top-search-clear"
+                  onClick={() => setMainSearchQuery('')}
+                  aria-label="Xóa tìm kiếm"
                 >
-                  <ChevronLeft size={20} />
-                </button>
-              )}
-
-              <div className="quizlet-carousel-track" ref={carouselRef} onScroll={handleCarouselScroll}>
-                {continueSets.map((s, idx) => {
-                  const st = setStatsMap.get(s.id) || {};
-                  const total = st.totalCards || s.cards?.length || 0;
-                  const sorted = st.sortedCount || 0;
-                  const pct = total > 0 ? (sorted > 0 ? Math.min(100, Math.max(12, Math.round((sorted / total) * 100))) : 0) : 0;
-
-                  return (
-                    <div
-                      key={s.id}
-                      className={`quizlet-jump-card ${idx === carouselIndex ? 'is-focused' : ''}`}
-                    >
-                      <div className="quizlet-jump-card-left">
-                        <div className="quizlet-jump-card-top">
-                          <h3
-                            className="quizlet-jump-title"
-                            onClick={() => onOpenSet && onOpenSet(s.id)}
-                          >
-                            {s.title}
-                          </h3>
-                        </div>
-
-                        <div className="quizlet-jump-progress-wrap">
-                          <div className="quizlet-jump-progress-track">
-                            <div
-                              className="quizlet-jump-progress-fill"
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
-                          <div className="quizlet-jump-progress-label">
-                            Đã học được {sorted}/{total} thẻ
-                          </div>
-                        </div>
-
-                        <div className="quizlet-jump-actions">
-                          <button
-                            type="button"
-                            className="quizlet-jump-cta-btn"
-                            onClick={() => onOpenSet && onOpenSet(s.id)}
-                          >
-                            Tiếp tục
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {continueSets.length > 1 && carouselIndex < continueSets.length - 1 && (
-                <button
-                  type="button"
-                  className="quizlet-carousel-arrow next"
-                  onClick={() => scrollCarousel(1)}
-                  aria-label="Học phần tiếp theo"
-                >
-                  <ChevronRight size={20} />
+                  <X size={15} />
                 </button>
               )}
             </div>
 
-            {continueSets.length > 1 && (
-              <div className="quizlet-carousel-dots" role="tablist" aria-label="Trang học tiếp">
-                {continueSets.map((s, idx) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    className={`quizlet-carousel-dot ${idx === carouselIndex ? 'active' : ''}`}
-                    onClick={() => scrollCarousel(idx - carouselIndex)}
-                    aria-label={`Chuyển tới ${s.title}`}
-                  />
-                ))}
+            <div className="lib-workspace-cta-group">
+              <div className="lib-create-wrapper" ref={createMenuRef}>
+                <button
+                  type="button"
+                  className="btn btn-primary lib-primary-cta-btn"
+                  onClick={() => setIsCreateMenuOpen((prev) => !prev)}
+                  aria-expanded={isCreateMenuOpen}
+                  aria-haspopup="menu"
+                >
+                  <Plus size={16} aria-hidden="true" />
+                  <span>Tạo / Nhập</span>
+                  <ChevronDown size={14} aria-hidden="true" />
+                </button>
+
+                {isCreateMenuOpen && (
+                  <div className="header-create-dropdown lib-create-dropdown" role="menu">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="header-create-item"
+                      onClick={() => {
+                        setIsCreateMenuOpen(false);
+                        if (onOpenImport) onOpenImport();
+                      }}
+                    >
+                      <FolderPlus size={18} color="var(--accent-star)" style={{ flexShrink: 0 }} />
+                      <div>
+                        <div className="lib-dropdown-item-title">Nhập từ Quizlet / Sheet</div>
+                        <div className="lib-dropdown-item-desc">Dán link Quizlet hoặc file Excel / CSV</div>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="header-create-item"
+                      onClick={() => {
+                        setIsCreateMenuOpen(false);
+                        if (onCreateSet) onCreateSet();
+                      }}
+                    >
+                      <PlusCircle size={18} color="var(--accent-blue)" style={{ flexShrink: 0 }} />
+                      <div>
+                        <div className="lib-dropdown-item-title">Tạo học phần mới</div>
+                        <div className="lib-dropdown-item-desc">Tự soạn danh sách từ vựng và định nghĩa</div>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="header-create-item"
+                      onClick={() => {
+                        setIsCreateMenuOpen(false);
+                        if (onOpenCreateVocab) onOpenCreateVocab();
+                      }}
+                    >
+                      <Sparkles size={18} color="#10b981" style={{ flexShrink: 0 }} />
+                      <div>
+                        <div className="lib-dropdown-item-title">Tạo bộ từ vựng (AI)</div>
+                        <div className="lib-dropdown-item-desc">Nhập chủ đề để AI tự soạn từ &amp; ví dụ</div>
+                      </div>
+                    </button>
+                  </div>
+                )}
               </div>
-            )}
-          </section>
-        )}
 
-        {/* Cụm hành động: Tạo bộ từ mới & Tạo thư mục mới (Khung đỏ cùng kiểu) */}
-        <div className="lib-unified-action-bar">
-          <div className="lib-create-wrapper" ref={createMenuRef} style={{ position: 'relative' }}>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => setIsCreateMenuOpen((prev) => !prev)}
-              title="Tạo bộ từ mới"
-              aria-expanded={isCreateMenuOpen}
-              style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '10px 22px', borderRadius: 'var(--radius-md)', fontWeight: 700, fontSize: 14 }}
-            >
-              <span>Tạo bộ từ mới</span>
-            </button>
-
-            {isCreateMenuOpen && (
-              <div
-                className="header-create-dropdown"
-                style={{
-                  position: 'absolute',
-                  top: 'calc(100% + 8px)',
-                  left: 0,
-                  minWidth: 260,
-                  zIndex: 60,
-                  background: 'var(--bg-card)',
-                  border: '1px solid var(--border-color)',
-                  borderRadius: 'var(--radius-md)',
-                  boxShadow: 'var(--shadow-card)',
-                  padding: 6,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 4,
-                }}
-              >
+              {onStartMicroSprint && dueCardsCount > 0 && (
                 <button
                   type="button"
-                  className="header-create-item"
-                  onClick={() => {
-                    setIsCreateMenuOpen(false);
-                    if (onCreateSet) onCreateSet();
-                  }}
-                  style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 'var(--radius-sm)', border: 'none', background: 'transparent', textAlign: 'left', cursor: 'pointer', width: '100%' }}
+                  className="btn btn-secondary lib-quick-sprint-btn"
+                  onClick={onStartMicroSprint}
+                  title="Ôn nhanh 10 từ ưu tiên trong 2 phút"
                 >
-                  <PlusCircle size={18} color="var(--accent-blue)" style={{ flexShrink: 0 }} />
-                  <div>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>Tạo học phần mới</div>
-                    <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Tự soạn danh sách từ vựng và định nghĩa</div>
-                  </div>
+                  <Flame size={15} aria-hidden="true" />
+                  <span>Ôn nhanh</span>
+                  <span className="lib-quick-count-badge">{dueCardsCount}</span>
                 </button>
+              )}
 
+              {onStartWeakWords && weakCardsCount > 0 && (
                 <button
                   type="button"
-                  className="header-create-item"
-                  onClick={() => {
-                    setIsCreateMenuOpen(false);
-                    if (onOpenCreateVocab) onOpenCreateVocab();
-                  }}
-                  style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 'var(--radius-sm)', border: 'none', background: 'transparent', textAlign: 'left', cursor: 'pointer', width: '100%' }}
+                  className="btn btn-secondary lib-quick-weak-btn"
+                  onClick={onStartWeakWords}
+                  title="Ôn lại các từ bạn quên từ 2 lần trở lên"
                 >
-                  <Sparkles size={18} color="#10b981" style={{ flexShrink: 0 }} />
-                  <div>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>Tạo bộ từ vựng (AI)</div>
-                    <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Nhập chủ đề để AI tự động soạn từ & ví dụ</div>
-                  </div>
+                  <span>Từ hay quên</span>
+                  <span className="lib-quick-count-badge is-weak">{weakCardsCount}</span>
                 </button>
-
-                <button
-                  type="button"
-                  className="header-create-item"
-                  onClick={() => {
-                    setIsCreateMenuOpen(false);
-                    if (onOpenImport) onOpenImport();
-                  }}
-                  style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 'var(--radius-sm)', border: 'none', background: 'transparent', textAlign: 'left', cursor: 'pointer', width: '100%' }}
-                >
-                  <FolderPlus size={18} color="var(--accent-star)" style={{ flexShrink: 0 }} />
-                  <div>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>Nhập từ Quizlet / Sheet</div>
-                    <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Dán link Quizlet hoặc file Excel / CSV</div>
-                  </div>
-                </button>
-              </div>
-            )}
+              )}
+            </div>
           </div>
+        </header>
 
-          {/* Nút Tạo thư mục mới (Khung đỏ y chang, ấn vô ra giao diện focus và hiển thị bàn phím) */}
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              setIsCreating(true);
-              setTimeout(() => {
-                if (folderInputRef.current) {
-                  folderInputRef.current.focus();
-                  folderInputRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                }
-              }, 50);
-            }}
-            title="Tạo thư mục mới"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 8,
-              padding: '10px 20px',
-              borderRadius: 'var(--radius-md)',
-              fontWeight: 700,
-              fontSize: 14,
-              border: '2px solid var(--accent-red, #ff5263)',
-              background: 'rgba(255, 82, 99, 0.08)',
-              color: 'var(--accent-red, #ff5263)',
-              cursor: 'pointer',
-              whiteSpace: 'nowrap',
-              justifyContent: 'center',
-            }}
-          >
-            <span>Tạo thư mục mới</span>
-          </button>
-
-          {onStartMicroSprint && dueCardsCount > 0 && (
-            <button
-              type="button"
-              className="btn btn-secondary lib-quick-sprint-btn"
-              onClick={onStartMicroSprint}
-              title="Ôn nhanh 10 từ ưu tiên trong 2 phút"
-            >
-              <span>Ôn nhanh 2 phút</span>
-              <span className="lib-quick-count-badge">{Math.min(10, dueCardsCount)}</span>
-            </button>
-          )}
-
-          {onStartWeakWords && weakCardsCount > 0 && (
-            <button
-              type="button"
-              className="btn btn-secondary lib-quick-weak-btn"
-              onClick={onStartWeakWords}
-              title="Ôn lại các từ bạn quên từ 2 lần trở lên"
-            >
-              <span>Từ hay quên</span>
-              <span className="lib-quick-count-badge is-weak">{weakCardsCount}</span>
-            </button>
-          )}
-        </div>
-
-        {/* Khung tạo thư mục mới Inline nổi bật với auto-focus và bật bàn phím */}
-        {isCreating && (
-          <div style={{
-            background: 'var(--bg-card)',
-            border: '2px solid var(--accent-red, #ff5263)',
-            borderRadius: 'var(--radius-md)',
-            padding: '12px 14px',
-            marginBottom: 12,
-            boxShadow: '0 4px 16px rgba(255, 82, 99, 0.15)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            animation: 'fadeInOverlay 0.2s ease',
-          }}>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const trimmed = newName.trim();
-                if (!trimmed) return;
-                if (onCreateFolder) onCreateFolder(trimmed);
-                setNewName('');
-                setIsCreating(false);
-              }}
-              style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', flexWrap: 'wrap' }}
-            >
-              <Folder size={18} color="var(--accent-red, #ff5263)" style={{ flexShrink: 0 }} />
-              <input
-                ref={folderInputRef}
-                type="text"
-                className="form-input"
-                placeholder="Nhập tên thư mục mới..."
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                autoFocus
-                inputMode="text"
-                enterKeyHint="done"
-                style={{
-                  flex: 1,
-                  minWidth: 160,
-                  fontSize: 14,
-                  height: 38,
-                  borderRadius: 'var(--radius-sm)',
-                  padding: '6px 12px',
-                  border: '1.5px solid var(--accent-red, #ff5263)',
-                }}
-              />
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                <button
-                  type="submit"
-                  className="btn btn-sm"
-                  style={{
-                    height: 36,
-                    padding: '0 14px',
-                    borderRadius: 'var(--radius-sm)',
-                    fontSize: 13,
-                    fontWeight: 700,
-                    background: 'var(--accent-red, #ff5263)',
-                    color: '#ffffff',
-                    border: 'none',
-                  }}
-                >
-                  Lưu thư mục
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => { setIsCreating(false); setNewName(''); }}
-                  style={{ height: 36, padding: '0 10px', borderRadius: 'var(--radius-sm)', fontSize: 13 }}
-                >
-                  Hủy
-                </button>
-              </div>
-            </form>
-          </div>
-        )}
-
-        {/* Mobile / Responsive Folder Access Bar */}
-        <div className="quizlet-mobile-folders-bar" style={{ display: 'flex', alignItems: 'center', gap: 6, overflowX: 'auto', padding: '4px 0 10px', scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch', margin: '-4px 0 6px 0' }}>
+        {/* Mobile Folder Selector & Inline Create Trigger (<= 960px only) */}
+        <div className="quizlet-mobile-folders-bar" aria-label="Thư mục di động">
           <button
             type="button"
             className={`btn btn-sm ${!activeFolderId ? 'btn-primary' : 'btn-secondary'}`}
@@ -761,9 +592,8 @@ export default function LibraryHome({
               if (onClearFolderFilter) onClearFolderFilter();
               else if (onOpenFolder) onOpenFolder(null);
             }}
-            style={{ borderRadius: 999, fontSize: 12, padding: '5px 12px', whiteSpace: 'nowrap', flexShrink: 0 }}
           >
-            <Folder size={14} style={{ marginRight: 4 }} />
+            <Folder size={14} aria-hidden="true" />
             <span>Tất cả ({sets.length})</span>
           </button>
           {folders.map((f) => {
@@ -774,210 +604,436 @@ export default function LibraryHome({
                 type="button"
                 className={`btn btn-sm ${isSelected ? 'btn-primary' : 'btn-secondary'}`}
                 onClick={() => onOpenFolder && onOpenFolder(f.id)}
-                style={{ borderRadius: 999, fontSize: 12, padding: '5px 12px', whiteSpace: 'nowrap', flexShrink: 0 }}
               >
-                <Folder size={14} color={isSelected ? 'currentColor' : (f.color || 'currentColor')} style={{ marginRight: 4 }} />
+                <Folder size={14} color={isSelected ? 'currentColor' : (f.color || 'currentColor')} aria-hidden="true" />
                 <span>{f.name} ({folderCount(f)})</span>
               </button>
             );
           })}
+          <button
+            type="button"
+            className="btn btn-sm btn-secondary lib-mobile-new-folder-pill"
+            onClick={() => {
+              setIsCreating(true);
+              setTimeout(() => {
+                if (folderInputRef.current) folderInputRef.current.focus();
+              }, 40);
+            }}
+          >
+            <Plus size={14} aria-hidden="true" />
+            <span>Thư mục mới</span>
+          </button>
         </div>
 
-        {/* Section 2: "Gần đây" (Recent / Folder Sets 2-Column Grid — Ảnh 1) */}
-        <div
-          id="quizlet-recent-section"
-          className="quizlet-recent-header-row"
-        >
-          <h2 className="quizlet-section-heading" style={{ margin: 0 }}>
-            Gần đây
-            {activeFolder ? (
-              <span className="quizlet-recent-sub-folder">
-                • {activeFolder.name} ({visibleSets.length})
-              </span>
-            ) : null}
-          </h2>
+        {/* Mobile Inline Folder Create Box (<= 960px only) */}
+        {isCreating && (
+          <div className="lib-mobile-create-folder-box">
+            <form onSubmit={submitCreate} className="lib-inline-form">
+              <Folder size={17} aria-hidden="true" />
+              <input
+                ref={folderInputRef}
+                type="text"
+                className="form-input"
+                placeholder="Nhập tên thư mục mới..."
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                autoFocus
+                inputMode="text"
+                enterKeyHint="done"
+              />
+              <button type="submit" className="btn btn-primary btn-sm" disabled={!newName.trim()}>
+                Lưu
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => { setIsCreating(false); setNewName(''); }}
+              >
+                Hủy
+              </button>
+            </form>
+          </div>
+        )}
 
-          {visibleSets.length > 0 && (
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }} role="group" aria-label="Bộ lọc trạng thái học phần">
-              {[
-                { key: 'all', label: 'Tất cả' },
-                { key: 'due', label: 'Cần ôn hôm nay' },
-                { key: 'unlearned', label: 'Chưa học' },
-              ].map((tab) => {
-                const active = statusFilter === tab.key;
-                return (
+        {/* 2. Unified "Học tiếp" Strip (ONE 3-card row combining enrolled library + personal recent sets) */}
+        {unifiedContinueItems.length > 0 && !mainSearchQuery && (
+          <section className="quizlet-jump-section" aria-label="Học tiếp">
+            <div className="lib-section-head">
+              <h2 className="quizlet-section-heading">Học tiếp</h2>
+              <div className="lib-section-head-actions">
+                {unifiedContinueItems.length > 3 && (
                   <button
-                    key={tab.key}
                     type="button"
-                    className={`btn btn-sm ${active ? 'btn-primary' : 'btn-secondary'}`}
-                    onClick={() => setStatusFilter(tab.key)}
-                    style={{ fontSize: 12, padding: '6px 12px', borderRadius: 999 }}
+                    className="btn btn-ghost btn-sm catalog-view-all"
+                    onClick={() => setShowAllContinue((v) => !v)}
                   >
-                    {tab.label}
+                    {showAllContinue ? 'Thu gọn' : `Xem tất cả (${unifiedContinueItems.length})`}
                   </button>
+                )}
+                {onBrowseCatalog && enrolledLibrarySets.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm catalog-view-all"
+                    onClick={onBrowseCatalog}
+                  >
+                    Khám phá thêm →
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="lib-continue-grid">
+              {visibleContinueItems.map((item) => {
+                const total = item.total || 0;
+                const sorted = item.sorted || 0;
+                const pct = total > 0
+                  ? (sorted > 0 ? Math.min(100, Math.max(8, Math.round((sorted / total) * 100))) : 0)
+                  : 0;
+                const isLibrary = item.kind === 'library';
+
+                return (
+                  <article
+                    key={item.key}
+                    className={`quizlet-jump-card is-unified ${isLibrary ? 'is-library-item' : ''}`}
+                  >
+                    <div className="quizlet-jump-card-left">
+                      <div className="lib-continue-card-meta-row">
+                        {isLibrary ? (
+                          <>
+                            <span className={item.cefrBand ? `catalog-cefr-pill cefr-${item.cefrBand.charAt(0).toLowerCase()}` : 'catalog-track-badge'}>
+                              {item.cefrBand ? `${item.cefrBand} · Thư viện` : 'Thư viện'}
+                            </span>
+                            {onUnenrollLibrarySet && (
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-xs lib-unenroll-btn"
+                                onClick={(e) => onUnenrollLibrarySet(e, item.id)}
+                                onTouchStart={(e) => e.stopPropagation()}
+                              >
+                                Bỏ lưu
+                              </button>
+                            )}
+                          </>
+                        ) : (
+                          <span className="lib-continue-folder-badge">{item.folderName}</span>
+                        )}
+                      </div>
+
+                      <div className="quizlet-jump-card-top">
+                        <h3
+                          className="quizlet-jump-title"
+                          onClick={() => (isLibrary ? onOpenLibrarySet?.(item.raw) : onOpenSet?.(item.id))}
+                        >
+                          {item.title}
+                        </h3>
+                      </div>
+
+                      <div className="quizlet-jump-progress-wrap">
+                        <div className="quizlet-jump-progress-track">
+                          <div
+                            className="quizlet-jump-progress-fill"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                        <div className="quizlet-jump-progress-label">
+                          Đã học được {sorted}/{total} thẻ
+                        </div>
+                      </div>
+
+                      <div className="quizlet-jump-actions">
+                        <button
+                          type="button"
+                          className="quizlet-jump-cta-btn"
+                          onClick={() => (isLibrary ? onOpenLibrarySet?.(item.raw) : onOpenSet?.(item.id))}
+                        >
+                          {isLibrary ? 'Học tiếp' : 'Tiếp tục'}
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* 3. Clean "Danh sách học phần" Section with Sort Pills & Row Overflow Menu */}
+        <section id="quizlet-recent-section" className="lib-sets-section" aria-label="Danh sách học phần">
+          <div className="quizlet-recent-header-row">
+            <h2 className="quizlet-section-heading">
+              Danh sách học phần
+              <span className="quizlet-recent-sub-folder">({filteredMainSets.length})</span>
+            </h2>
+
+            {visibleSets.length > 0 && (
+              <div className="lib-sort-pills" role="group" aria-label="Sắp xếp học phần">
+                {[
+                  { key: 'recent', label: 'Gần đây' },
+                  { key: 'az', label: 'A–Z' },
+                  { key: 'due', label: 'Cần ôn' },
+                ].map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    className={`lib-sort-pill ${sortBy === opt.key ? 'active' : ''}`}
+                    aria-pressed={sortBy === opt.key}
+                    onClick={() => setSortBy(opt.key)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {visibleSets.length === 0 && !mainSearchQuery ? (
+            <div className="lib-empty-box">
+              <div className="lib-empty-text">
+                {activeFolder
+                  ? `Thư mục "${activeFolder.name}" chưa có học phần nào.`
+                  : 'Chưa có học phần nào.'}
+              </div>
+              <div className="lib-action-bar" style={{ justifyContent: 'center' }}>
+                <button type="button" className="btn btn-secondary" onClick={() => onCreateSet && onCreateSet()}>
+                  <PlusCircle size={15} />
+                  <span>Tạo học phần mới</span>
+                </button>
+                <button type="button" className="btn btn-secondary" onClick={() => onOpenImport && onOpenImport()}>
+                  <FolderPlus size={15} />
+                  <span>Nhập từ Quizlet</span>
+                </button>
+              </div>
+            </div>
+          ) : filteredMainSets.length === 0 ? (
+            <div className="lib-empty-box">
+              <div className="lib-empty-text">
+                Không tìm thấy học phần nào khớp bộ lọc hiện tại.
+              </div>
+              <div className="lib-action-bar" style={{ justifyContent: 'center', marginTop: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    setMainSearchQuery('');
+                    setSortBy('recent');
+                  }}
+                >
+                  Xóa bộ lọc
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="lib-set-list quizlet-recent-grid">
+              {filteredMainSets.map((s) => {
+                const st = setStatsMap.get(s.id);
+                const isEditing = editingSetId === s.id;
+                const isMenuOpen = openRowMenuId === s.id;
+                const folder = setFolderMap.get(s.id);
+                const missingCount = Array.isArray(s.cards)
+                  ? s.cards.filter((c) => !c.example || !String(c.example).trim()).length
+                  : 0;
+
+                return (
+                  <div key={s.id} className={`lib-set-row quizlet-recent-item ${isMenuOpen ? 'is-menu-open' : ''}`}>
+                    {isEditing ? (
+                      <form onSubmit={submitRenameSet} className="lib-inline-form" style={{ flex: 1, width: '100%' }}>
+                        <input
+                          type="text"
+                          className="form-input"
+                          value={editSetTitle}
+                          onChange={(e) => setEditSetTitle(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape') setEditingSetId(null);
+                          }}
+                          autoFocus
+                          placeholder="Nhập tên học phần..."
+                          style={{ height: 36, fontSize: 14 }}
+                        />
+                        <button
+                          type="submit"
+                          className="btn btn-primary btn-sm"
+                          disabled={!editSetTitle.trim()}
+                          title="Lưu tên học phần"
+                        >
+                          <Check size={14} />
+                          <span>Lưu</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => setEditingSetId(null)}
+                          title="Hủy"
+                        >
+                          <X size={14} />
+                        </button>
+                      </form>
+                    ) : (
+                      <>
+                        <div
+                          className="quizlet-recent-clickable"
+                          onClick={() => onOpenSet && onOpenSet(s.id)}
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              if (onOpenSet) onOpenSet(s.id);
+                            }
+                          }}
+                        >
+                          <div className="quizlet-recent-icon-box" aria-hidden="true">
+                            <Layers size={19} />
+                          </div>
+                          <div className="lib-set-info">
+                            <div className="lib-set-title">{s.title}</div>
+                            <div className="lib-set-meta">
+                              <span>{s.cards?.length || 0} thẻ</span>
+                              {st?.reviewDueCount > 0 && (
+                                <span className="lib-meta-due">
+                                  · {st.reviewDueCount} từ cần ôn
+                                </span>
+                              )}
+                              {st?.newDueCount > 0 && (
+                                <span className="lib-meta-new">
+                                  · {st.newDueCount} từ mới
+                                </span>
+                              )}
+                              {!activeFolder && folder && (
+                                <span className="lib-meta-folder">
+                                  · {folder.name}
+                                </span>
+                              )}
+                              {missingCount > 0 && (
+                                <span className="badge-missing-examples">
+                                  · Thiếu {missingCount} ví dụ
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="lib-row-actions">
+                          {missingCount > 0 && (
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm btn-batch-fill-examples lib-batch-fill-btn"
+                              title={`Bổ sung ${missingCount} câu ví dụ còn thiếu bằng AI`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setBatchFillTargetSet(s);
+                              }}
+                              onTouchStart={(e) => e.stopPropagation()}
+                            >
+                              <Sparkles size={13} />
+                              <span className="btn-batch-fill-label-desktop">+ Ví dụ ({missingCount})</span>
+                              <span className="btn-batch-fill-label-mobile">{missingCount}</span>
+                            </button>
+                          )}
+
+                          <div
+                            className="lib-overflow-wrap"
+                            ref={isMenuOpen ? rowMenuRef : null}
+                          >
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm lib-icon-btn lib-overflow-trigger"
+                              title="Thao tác học phần"
+                              aria-label="Thao tác học phần"
+                              aria-haspopup="menu"
+                              aria-expanded={isMenuOpen}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setMoveSubmenuSetId(null);
+                                setOpenRowMenuId((cur) => (cur === s.id ? null : s.id));
+                              }}
+                              onTouchStart={(e) => e.stopPropagation()}
+                            >
+                              <MoreHorizontal size={17} />
+                            </button>
+
+                            {isMenuOpen && (
+                              <div className="lib-row-overflow-menu" role="menu">
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className="lib-overflow-item"
+                                  title="Đổi tên học phần"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setOpenRowMenuId(null);
+                                    setEditingSetId(s.id);
+                                    setEditSetTitle(s.title);
+                                  }}
+                                >
+                                  <Pencil size={14} />
+                                  <span>Đổi tên</span>
+                                </button>
+
+                                {folders.length > 0 && (onMoveSets || onToggleSetInFolder) && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      className="lib-overflow-item"
+                                      aria-expanded={moveSubmenuSetId === s.id}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setMoveSubmenuSetId((cur) => (cur === s.id ? null : s.id));
+                                      }}
+                                    >
+                                      <Folder size={14} />
+                                      <span>Chuyển thư mục</span>
+                                    </button>
+                                    {moveSubmenuSetId === s.id && (
+                                      <div className="lib-overflow-submenu">
+                                        {folders.map((f) => {
+                                          const inFolder = (f.setIds || []).includes(s.id);
+                                          return (
+                                            <button
+                                              key={f.id}
+                                              type="button"
+                                              className={`lib-overflow-subitem ${inFolder ? 'is-current' : ''}`}
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                handleMoveSetToFolder(s.id, f.id);
+                                              }}
+                                            >
+                                              <span>{f.name}</span>
+                                              {inFolder && <Check size={12} />}
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+                                  </>
+                                )}
+
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className="lib-overflow-item lib-danger"
+                                  title="Xóa bộ này vĩnh viễn"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setOpenRowMenuId(null);
+                                    if (onDeleteSet) onDeleteSet(s.id);
+                                  }}
+                                >
+                                  <Trash2 size={14} />
+                                  <span>Xóa</span>
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
                 );
               })}
             </div>
           )}
-        </div>
-
-        {visibleSets.length === 0 && !mainSearchQuery ? (
-          <div className="lib-empty-box">
-            <div className="lib-empty-text">
-              {activeFolder
-                ? `Thư mục "${activeFolder.name}" chưa có học phần nào.`
-                : 'Chưa có học phần nào.'}
-            </div>
-            <div className="lib-action-bar" style={{ justifyContent: 'center' }}>
-              <button type="button" className="btn btn-secondary" onClick={() => onCreateSet && onCreateSet()}>
-                <PlusCircle size={15} />
-                <span>Tạo học phần mới</span>
-              </button>
-              <button type="button" className="btn btn-secondary" onClick={() => onOpenImport && onOpenImport()}>
-                <FolderPlus size={15} />
-                <span>Nhập từ Quizlet</span>
-              </button>
-            </div>
-          </div>
-        ) : filteredMainSets.length === 0 ? (
-          <div className="lib-empty-box">
-            <div className="lib-empty-text">
-              Không tìm thấy học phần nào khớp bộ lọc hiện tại.
-            </div>
-            <div className="lib-action-bar" style={{ justifyContent: 'center', marginTop: 8 }}>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => {
-                  setMainSearchQuery('');
-                  setStatusFilter('all');
-                }}
-              >
-                Xóa bộ lọc
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="lib-set-list quizlet-recent-grid">
-            {filteredMainSets.map((s) => {
-              const st = setStatsMap.get(s.id);
-              const isEditing = editingSetId === s.id;
-              const missingCount = Array.isArray(s.cards)
-                ? s.cards.filter((c) => !c.example || !String(c.example).trim()).length
-                : 0;
-              return (
-                <div key={s.id} className="lib-set-row quizlet-recent-item">
-                  {isEditing ? (
-                    <form onSubmit={submitRenameSet} className="lib-inline-form" style={{ flex: 1, width: '100%' }}>
-                      <input
-                        type="text"
-                        className="form-input"
-                        value={editSetTitle}
-                        onChange={(e) => setEditSetTitle(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Escape') setEditingSetId(null);
-                        }}
-                        autoFocus
-                        placeholder="Nhập tên học phần..."
-                        style={{ height: 34, fontSize: 14 }}
-                      />
-                      <button
-                        type="submit"
-                        className="btn btn-primary btn-sm"
-                        disabled={!editSetTitle.trim()}
-                        title="Lưu tên học phần"
-                      >
-                        <Check size={14} />
-                        <span>Lưu</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        onClick={() => setEditingSetId(null)}
-                        title="Hủy"
-                      >
-                        <X size={14} />
-                      </button>
-                    </form>
-                  ) : (
-                    <>
-                      <div
-                        className="quizlet-recent-clickable"
-                        onClick={() => onOpenSet && onOpenSet(s.id)}
-                        role="button"
-                        tabIndex={0}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            if (onOpenSet) onOpenSet(s.id);
-                          }
-                        }}
-                      >
-                        <div className="quizlet-recent-icon-box" aria-hidden="true">
-                          <Layers size={20} />
-                        </div>
-                        <div className="lib-set-info">
-                          <div className="lib-set-title">{s.title}</div>
-                          <div className="lib-set-meta" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                            <span>{s.cards?.length || 0} thẻ</span>
-                            {st?.reviewDueCount > 0 && (
-                              <span className="lib-meta-due">
-                                • {st.reviewDueCount} từ cần ôn
-                              </span>
-                            )}
-                            {st?.newDueCount > 0 && (
-                              <span className="lib-meta-new">
-                                • {st.newDueCount} từ mới
-                              </span>
-                            )}
-                            {missingCount > 0 && (
-                              <span className="badge-missing-examples">
-                                • Thiếu {missingCount} ví dụ
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="lib-row-actions">
-                        {missingCount > 0 && (
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm btn-batch-fill-examples lib-batch-fill-btn"
-                            title={`Bổ sung ${missingCount} câu ví dụ còn thiếu bằng AI`}
-                            onClick={() => setBatchFillTargetSet(s)}
-                          >
-                            <Sparkles size={13} />
-                            <span className="btn-batch-fill-label-desktop">+ Ví dụ ({missingCount})</span>
-                            <span className="btn-batch-fill-label-mobile">{missingCount}</span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm lib-icon-btn"
-                          title="Đổi tên học phần"
-                          onClick={() => {
-                            setEditingSetId(s.id);
-                            setEditSetTitle(s.title);
-                          }}
-                        >
-                          <Pencil size={14} />
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm lib-icon-btn lib-danger"
-                          title="Xóa bộ này vĩnh viễn"
-                          onClick={() => onDeleteSet && onDeleteSet(s.id)}
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    </>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
+        </section>
       </div>
 
       {deleteFolderTarget && (

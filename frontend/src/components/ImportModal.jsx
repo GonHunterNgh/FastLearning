@@ -118,6 +118,67 @@ export default function ImportModal({
 
   // Tab 1: Scrape Quizlet
   const [quizletUrl, setQuizletUrl] = useState('');
+  const [extStatus, setExtStatus] = useState({ checked: false, available: false, version: null });
+  const [isGuideExpanded, setIsGuideExpanded] = useState(true);
+  const [copiedExtUrl, setCopiedExtUrl] = useState(false);
+  const [isRecheckingExt, setIsRecheckingExt] = useState(false);
+  const copyFeedbackTimerRef = useRef(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    detectQuizFastExtension(300)
+      .then((res) => {
+        if (!active) return;
+        setExtStatus({
+          checked: true,
+          available: Boolean(res?.available),
+          version: res?.version || null,
+        });
+      })
+      .catch(() => {
+        if (!active) return;
+        setExtStatus({ checked: true, available: false, version: null });
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
+
+  const recheckExtension = async () => {
+    setIsRecheckingExt(true);
+    try {
+      const res = await detectQuizFastExtension(400);
+      const available = Boolean(res?.available);
+      setExtStatus({
+        checked: true,
+        available,
+        version: res?.version || null,
+      });
+      if (available) {
+        toast(`✅ Extension QuizFast v${res.version || '1.7.1'} đã sẵn sàng!`, { type: 'success' });
+      } else {
+        toast('Chưa phát hiện Extension trên tab này. Nếu bạn vừa cài xong, hãy tải lại trang (F5) rồi bấm kiểm tra lại nhé!', { type: 'info' });
+      }
+    } catch {
+      setExtStatus({ checked: true, available: false, version: null });
+    } finally {
+      setIsRecheckingExt(false);
+    }
+  };
+
+  const handleCopyChromeExtensions = async () => {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText('chrome://extensions');
+      }
+    } catch {
+      // Ignore clipboard permission errors
+    }
+    setCopiedExtUrl(true);
+    if (copyFeedbackTimerRef.current) clearTimeout(copyFeedbackTimerRef.current);
+    copyFeedbackTimerRef.current = setTimeout(() => setCopiedExtUrl(false), 2000);
+  };
 
   const detectedUrls = React.useMemo(() => {
     if (!quizletUrl.trim()) return [];
@@ -239,6 +300,7 @@ export default function ImportModal({
       hasClosedRef.current = true;
       if (progressTimerRef.current) clearInterval(progressTimerRef.current);
       if (tipTimerRef.current) clearInterval(tipTimerRef.current);
+      if (copyFeedbackTimerRef.current) clearTimeout(copyFeedbackTimerRef.current);
       if (abortControllerRef.current) abortControllerRef.current.abort();
     };
   }, []);
@@ -1436,6 +1498,23 @@ export default function ImportModal({
           {/* TAB 3: Scrape Quizlet URL */}
           {activeTab === 'scrape' && (
             <>
+              {extStatus.available && (
+                <div
+                  style={{
+                    background: 'rgba(16, 185, 129, 0.12)',
+                    border: '1px solid rgba(16, 185, 129, 0.35)',
+                    color: 'var(--text-primary)',
+                    borderRadius: 10,
+                    padding: '9px 12px',
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    lineHeight: 1.45,
+                  }}
+                >
+                  ✅ Extension QuizFast v{extStatus.version} đã sẵn sàng — Dán 1 hoặc nhiều link Quizlet là tự nhập ngầm (không bị chặn)
+                </div>
+              )}
+
               <div className="form-group">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                   <label className="form-label" style={{ margin: 0 }}>
@@ -1539,6 +1618,140 @@ export default function ImportModal({
                   Hệ thống tự động trích xuất từ vựng và tự động sinh phiên âm IPA chuẩn.
                 </span>
               </div>
+
+              {extStatus.checked && !extStatus.available && (
+                <div
+                  style={{
+                    background: 'var(--bg-secondary, rgba(66, 85, 255, 0.05))',
+                    border: '1px solid var(--border-color, rgba(66, 85, 255, 0.22))',
+                    borderRadius: 12,
+                    padding: '12px 14px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 10,
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setIsGuideExpanded((prev) => !prev)}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      padding: 0,
+                      width: '100%',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                      color: 'var(--text-primary)',
+                      fontWeight: 700,
+                      fontSize: 13.5,
+                    }}
+                  >
+                    <span>🧩 Hướng dẫn cài Extension nhập Quizlet 1 chạm (1 phút)</span>
+                    <span style={{ fontSize: 12, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+                      {isGuideExpanded ? 'Thu gọn ▲' : 'Mở xem ▼'}
+                    </span>
+                  </button>
+
+                  {isGuideExpanded && (
+                    <ol
+                      style={{
+                        margin: 0,
+                        paddingLeft: 18,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                        fontSize: 12.5,
+                        lineHeight: 1.55,
+                        color: 'var(--text-primary)',
+                      }}
+                    >
+                      <li>
+                        <a
+                          href="/extension/quizfast-extension.zip?v=1.7.1"
+                          download
+                          className="btn btn-primary btn-sm"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            fontSize: 12,
+                            fontWeight: 700,
+                            textDecoration: 'none',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          ⬇ Tải Extension (.zip)
+                        </a>
+                      </li>
+                      <li>
+                        <strong>Giải nén</strong> file <code>.zip</code> vừa tải ra một thư mục.
+                      </li>
+                      <li>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={handleCopyChromeExtensions}
+                            style={{ fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}
+                          >
+                            {copiedExtUrl ? '✓ Đã copy!' : '📋 Copy chrome://extensions'}
+                          </button>
+                          <span style={{ color: 'var(--text-secondary)' }}>
+                            Dán lên thanh địa chỉ Chrome/Edge → bật <strong>Developer mode</strong> góc phải trên → bấm <strong>Load unpacked</strong> → chọn thư mục vừa giải nén.
+                          </span>
+                        </div>
+                      </li>
+                      <li>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                          <span>
+                            Bấm icon 🧩 <strong>QuizFast</strong> trên thanh Chrome → bấm <strong>Kết nối QuizFast</strong> → quay lại đây bấm
+                          </span>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={recheckExtension}
+                            disabled={isRecheckingExt}
+                            style={{ fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}
+                          >
+                            {isRecheckingExt ? 'Đang kiểm tra...' : '🔄 Kiểm tra lại'}
+                          </button>
+                        </div>
+                      </li>
+                    </ol>
+                  )}
+
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      paddingTop: 8,
+                      borderTop: '1px dashed var(--border-color, rgba(120, 130, 160, 0.25))',
+                      fontSize: 12,
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    <span>📱 Đang dùng điện thoại hoặc không muốn cài Extension?</span>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => {
+                        setActiveTab('text');
+                        setErrorMsg('');
+                      }}
+                      style={{ fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}
+                    >
+                      📋 Dùng cách Dán text (cho điện thoại)
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div className="form-group" style={{ marginTop: 14 }}>
                 <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', userSelect: 'none' }}>
