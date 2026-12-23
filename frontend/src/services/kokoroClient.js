@@ -13,7 +13,8 @@ import { downloadModelParallel, isModelCached } from './parallelModelDownloader.
 import { getAppSettings } from './storage.js';
 
 export const KOKORO_VOICES = [
-  { id: 'af_bella', label: '🇺🇸 Bella (Nữ Mỹ)', lang: 'en-us', gender: 'female' },
+  { id: 'af_bella', label: '🇺🇸 Bella (Nữ Mỹ — Mặc định)', lang: 'en-us', gender: 'female' },
+  { id: 'af_heart', label: '🇺🇸 Heart (Nữ Mỹ — Hạng A)', lang: 'en-us', gender: 'female' },
   { id: 'bf_emma', label: '🇬🇧 Emma (Nữ Anh)', lang: 'en-gb', gender: 'female' },
 ];
 

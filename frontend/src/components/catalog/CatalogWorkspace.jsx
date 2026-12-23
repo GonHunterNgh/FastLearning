@@ -400,6 +400,17 @@ export default function CatalogWorkspace({
           >
             <span>Từ điển</span>
           </button>
+
+          {typeof libraryHomeProps.onOpenFeedback === 'function' && (
+            <button
+              type="button"
+              className="catalog-tab-btn catalog-tab-feedback"
+              onClick={() => libraryHomeProps.onOpenFeedback()}
+              title="Gửi góp ý, báo lỗi hoặc đề xuất tính năng mới"
+            >
+              <span>Góp ý</span>
+            </button>
+          )}
         </div>
 
         {subView !== 'dictionary' && (

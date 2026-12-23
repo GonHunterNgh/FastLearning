@@ -591,8 +591,8 @@ export function getAppSettings() {
       } catch (_) {}
     }
 
-    // Chuẩn hóa giọng Kokoro về 2 giọng chuẩn: af_bella (mặc định) và bf_emma
-    if (!['af_bella', 'bf_emma'].includes(parsed.kokoroVoice)) {
+    // Chuẩn hóa giọng Kokoro (ưu tiên giọng Mỹ af_bella mặc định, af_heart Hạng A, bf_emma Anh)
+    if (!['af_bella', 'af_heart', 'bf_emma'].includes(parsed.kokoroVoice)) {
       parsed.kokoroVoice = 'af_bella';
       try {
         safeSetItem(STORAGE_KEY_SETTINGS, parsed);

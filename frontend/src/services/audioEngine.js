@@ -102,6 +102,9 @@ export class AudioEngine {
 
     this._lastUseKokoro = Boolean(settings.useLocalKokoroTTS);
     this._lastKokoroVoice = settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
+    this._serverKokoroEnabled = false;
+    this._serverKokoroProbed = false;
+    this._serverKokoroProbePromise = null;
 
     this.needsResumeOnUserGesture = false;
     this._needsContextRebirth = false;
@@ -630,6 +633,42 @@ export class AudioEngine {
     return candidateItems;
   }
 
+  /**
+   * Kiểm tra 1 lần xem VPS có đang host Kokoro-82M TTS không (/api/tts/capabilities).
+   * Khi VPS host sẵn: client chuyển sang Server Audio (0 MB tải model, 0% CPU/RAM user),
+   * trừ khi user tự bật chế độ Offline (settings.forceOfflineKokoro).
+   */
+  probeServerKokoroCapabilities() {
+    if (this._serverKokoroProbed) return Promise.resolve(this._serverKokoroEnabled);
+    if (this._serverKokoroProbePromise) return this._serverKokoroProbePromise;
+    if (typeof window === 'undefined' || typeof fetch !== 'function') {
+      this._serverKokoroProbed = true;
+      return Promise.resolve(false);
+    }
+    this._serverKokoroProbePromise = fetch('/api/tts/capabilities', { method: 'GET' })
+      .then((res) => (res && res.ok ? res.json() : null))
+      .then((data) => {
+        this._serverKokoroEnabled = Boolean(data?.server_kokoro_enabled && data?.server_kokoro_healthy);
+        this._serverKokoroProbed = true;
+        return this._serverKokoroEnabled;
+      })
+      .catch(() => {
+        this._serverKokoroProbed = true;
+        return false;
+      })
+      .finally(() => {
+        this._serverKokoroProbePromise = null;
+      });
+    return this._serverKokoroProbePromise;
+  }
+
+  shouldUseServerKokoro(settings = {}, customOptions = {}) {
+    if (!this._serverKokoroEnabled) return false;
+    if (settings.forceOfflineKokoro || settings.speechKey) return false;
+    if (customOptions.localOnly || customOptions.forceAzure) return false;
+    return true;
+  }
+
   _prewarmAzureLightweight(rawWords, customOptions = {}) {
     if (typeof fetch !== 'function' || !Array.isArray(rawWords) || rawWords.length === 0) return;
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
@@ -651,7 +690,12 @@ export class AudioEngine {
       ? customOptions.headwordCount
       : rawWords.length;
 
-    if (settings.useLocalKokoroTTS && !customOptions.forceAzureFallback) {
+    if (!this._serverKokoroProbed && typeof window !== 'undefined') {
+      this.probeServerKokoroCapabilities();
+    }
+    const useServerKokoro = this.shouldUseServerKokoro(settings, customOptions);
+
+    if (settings.useLocalKokoroTTS && !customOptions.forceAzureFallback && !useServerKokoro) {
       const canKokoro = !kokoroClient || typeof kokoroClient.canPrefetchLocally !== 'function' || kokoroClient.canPrefetchLocally();
       if (canKokoro) {
         const kokoroVoice = customOptions.kokoroVoice || settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
@@ -685,8 +729,12 @@ export class AudioEngine {
       // canPrefetchLocally() === false -> fall through to Azure prefetch path
     }
 
-    const voice = customOptions.voice || settings.speechVoice || this.activeVoice;
-    const rate = customOptions.rate || settings.speechRate || this.activeRate;
+    const kokoroVoice = customOptions.kokoroVoice || settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
+    const kokoroEmotion = customOptions.kokoroEmotion || settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION;
+    const voice = useServerKokoro
+      ? kokoroVoice
+      : (customOptions.voice || settings.speechVoice || this.activeVoice);
+    const rate = useServerKokoro ? '0%' : (customOptions.rate || settings.speechRate || this.activeRate);
     const candidateItems = this._buildAzureCandidates(rawWords, voice, rate);
 
     if (candidateItems.length === 0) return;
@@ -707,6 +755,7 @@ export class AudioEngine {
           voice,
           rate,
         };
+        if (useServerKokoro) payload.emotion = kokoroEmotion;
         if (settings.speechKey) payload.speech_key = settings.speechKey;
         if (settings.speechRegion) payload.speech_region = settings.speechRegion;
 
@@ -858,8 +907,9 @@ export class AudioEngine {
       voice = this.activeVoice;
     }
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
+    const useServerKokoro = this.shouldUseServerKokoro(settings, options || {});
 
-    if (settings.useLocalKokoroTTS) {
+    if (settings.useLocalKokoroTTS && !useServerKokoro) {
       const canKokoro = !kokoroClient || typeof kokoroClient.canPrefetchLocally !== 'function' || kokoroClient.canPrefetchLocally();
       if (canKokoro) {
         const headwords = [];
@@ -1609,6 +1659,9 @@ export class AudioEngine {
       voice: azureVoice,
       rate,
     };
+    if (KOKORO_VOICES.some((v) => v.id === azureVoice)) {
+      payload.emotion = settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION;
+    }
     if (lemmaId) payload.lemma_id = lemmaId;
     if (settings.speechKey) payload.speech_key = settings.speechKey;
     if (settings.speechRegion) payload.speech_region = settings.speechRegion;
@@ -1734,9 +1787,13 @@ export class AudioEngine {
     }
 
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
+    if (!this._serverKokoroProbed && typeof window !== 'undefined') {
+      this.probeServerKokoroCapabilities();
+    }
     const localOnly = Boolean(customOptions.localOnly);
+    const useServerKokoro = this.shouldUseServerKokoro(settings, customOptions);
     // forceAzure: cổng nghe thử giọng khi Kokoro chưa ready -> đi thẳng server TTS, không tải model
-    const useKokoro = !customOptions.forceAzure && (localOnly || Boolean(settings.useLocalKokoroTTS));
+    const useKokoro = !useServerKokoro && !customOptions.forceAzure && (localOnly || Boolean(settings.useLocalKokoroTTS));
     const requestedAccentLang = typeof customOptions.voice === 'string'
       ? (customOptions.voice.startsWith('en-GB-') ? 'en-gb' : customOptions.voice.startsWith('en-US-') ? 'en-us' : null)
       : null;
@@ -1745,8 +1802,10 @@ export class AudioEngine {
       : null;
     const kokoroVoice = customOptions.kokoroVoice || accentMatchedKokoroVoice || settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
     const kokoroEmotion = customOptions.kokoroEmotion || settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION;
-    const azureVoice = customOptions.voice || settings.speechVoice || this.activeVoice || 'en-GB-SoniaNeural';
-    const rate = customOptions.rate || settings.speechRate || this.activeRate;
+    const azureVoice = useServerKokoro
+      ? kokoroVoice
+      : (customOptions.voice || settings.speechVoice || this.activeVoice || 'en-GB-SoniaNeural');
+    const rate = useServerKokoro ? '0%' : (customOptions.rate || settings.speechRate || this.activeRate);
     const numericSpeed = rateToKokoroSpeed(rate, kokoroEmotion);
     const customIpa = typeof customOptions.ipa === 'string' ? customOptions.ipa.trim() : '';
     const customLemmaId = typeof customOptions.lemmaId === 'string' ? customOptions.lemmaId.trim() : '';
