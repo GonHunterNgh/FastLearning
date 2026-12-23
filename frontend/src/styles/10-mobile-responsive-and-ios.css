@@ -546,9 +546,9 @@ textarea:focus-visible,
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: #fca5a5;
-  background: rgba(192, 57, 43, 0.14);
-  border: 1px solid rgba(192, 57, 43, 0.34);
+  color: var(--accent-interactive-text);
+  background: var(--accent-blue-light);
+  border: 1px solid color-mix(in srgb, var(--accent-blue) 30%, transparent);
   border-radius: 999px;
   padding: 4px 10px;
   font-size: 12px;
@@ -559,20 +559,20 @@ textarea:focus-visible,
 }
 
 .btn.btn-batch-fill-examples:hover {
-  background: rgba(192, 57, 43, 0.24);
-  border-color: rgba(192, 57, 43, 0.52);
+  background: color-mix(in srgb, var(--accent-blue) 18%, transparent);
+  border-color: color-mix(in srgb, var(--accent-blue) 46%, transparent);
   transform: translateY(-1px);
 }
 
 [data-theme="light"] .btn.btn-batch-fill-examples {
-  color: #991b1b;
-  background: #fef2f2;
-  border-color: rgba(153, 27, 27, 0.24);
+  color: var(--accent-interactive-text);
+  background: var(--accent-blue-light);
+  border-color: color-mix(in srgb, var(--accent-blue) 26%, transparent);
 }
 
 [data-theme="light"] .btn.btn-batch-fill-examples:hover {
-  background: #fee2e2;
-  border-color: rgba(153, 27, 27, 0.42);
+  background: color-mix(in srgb, var(--accent-blue) 16%, transparent);
+  border-color: color-mix(in srgb, var(--accent-blue) 42%, transparent);
 }
 
 .btn-batch-fill-label-desktop {

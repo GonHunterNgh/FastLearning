@@ -153,7 +153,7 @@ export default function BatchFillModal({
               <div
                 style={{
                   background: 'var(--accent-blue-light)',
-                  border: '1px solid rgba(192, 57, 43, 0.24)',
+                  border: '1px solid color-mix(in srgb, var(--accent-blue) 26%, transparent)',
                   borderRadius: 10,
                   padding: '12px 14px',
                   marginBottom: 16,

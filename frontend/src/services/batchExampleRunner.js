@@ -24,7 +24,7 @@ export const CHUNK_DELAY_MS = 1500;
 export const RETRY_DELAYS_MS = [5000, 15000, 30000];
 
 function isRetryableStatus(status) {
-  return status === 429 || status === 502 || status === 503;
+  return status === 429 || status === 502 || status === 503 || status === 504;
 }
 
 function sleepWithAbort(ms, signal) {

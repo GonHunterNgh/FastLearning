@@ -529,6 +529,15 @@ def test_sentence_contains_term_extended_forms():
     assert _sentence_contains_term("He felt much better yesterday.", "feel") is True
     assert _sentence_contains_term("We left the office at six.", "leave") is True
     assert _sentence_contains_term("They took the budget into account.", "take sth into account") is True
+    # Must NOT match phrase when only 1 word matches and the rest of the phrase is absent
+    assert _sentence_contains_term("They took the bus home.", "take sth into account") is False
+
+
+def test_definition_matches_lemma_prevents_wrong_sense():
+    from services.ai_service import _definition_matches_lemma
+
+    assert _definition_matches_lemma("nhường đường", "mang lại sản lượng", "tạo ra hoặc mang lại kết quả") is False
+    assert _definition_matches_lemma("kiên cường, bền bỉ", "kiên cường", "có khả năng phục hồi nhanh") is True
 
 
 @pytest.mark.asyncio

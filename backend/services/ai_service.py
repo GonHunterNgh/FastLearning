@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import json
 import re
+import time
 from collections import OrderedDict
 from typing import Any
 
@@ -153,12 +154,43 @@ _WORDBANK_POS_NORMALIZE = {
 }
 
 
+def _definition_matches_lemma(card_def: str, lemma_short_vi: str, lemma_meaning_vi: str) -> bool:
+    """Xác nhận nghĩa tiếng Việt của card có trùng khớp ý với lemma trong WordBank."""
+    def _tokens(text: str) -> set[str]:
+        cleaned = re.sub(r"[^\w\s]", " ", (text or "").lower())
+        stop = {"của", "và", "là", "có", "một", "các", "những", "cho", "với", "từ", "được", "sự", "việc", "cái", "người", "làm", "ra", "vào", "lên", "xuống"}
+        return {t for t in cleaned.split() if len(t) >= 2 and t not in stop}
+
+    card_clean = re.sub(r"[^\w\s]", " ", (card_def or "").lower()).strip()
+    if not card_clean:
+        return False
+
+    lemma_texts = [t for t in (lemma_short_vi, lemma_meaning_vi) if t]
+    if not lemma_texts:
+        return False
+
+    combined_lemma = " ".join(lemma_texts).lower()
+    # Direct substring match on comma/semicolon-separated clauses
+    for clause in re.split(r"[,;/()]+", card_clean):
+        c = clause.strip()
+        if len(c) >= 3 and c in combined_lemma:
+            return True
+
+    card_toks = _tokens(card_clean)
+    lemma_toks = _tokens(combined_lemma)
+    if not card_toks or not lemma_toks:
+        return False
+    overlap = card_toks & lemma_toks
+    return len(overlap) >= min(2, len(card_toks))
+
+
 def _lookup_local_word_bank_examples(entries: list[dict[str, Any]]) -> dict[str, dict[str, str]]:
     """Tra ví dụ EN+VI đã kiểm duyệt từ bảng WordBankLemma (SQLite local, 0ms, 0 token AI).
 
     Chỉ khớp bảo thủ:
-    - Nếu thẻ có pos -> chỉ lấy lemma đúng (word, pos).
-    - Nếu thẻ không có pos -> chỉ lấy khi word có duy nhất 1 lemma published có ví dụ.
+    - Nếu thẻ có pos -> chuẩn hóa bỏ dấu chấm (vd 'v.' -> 'v'); nếu pos lạ không nhận diện được thì bỏ qua local hit.
+    - Nếu thẻ không có pos -> chỉ xét khi word có duy nhất 1 lemma published có ví dụ.
+    - Bắt buộc xác nhận nghĩa tiếng Việt của thẻ trùng khớp với nghĩa của lemma trong WordBank.
     Trả dict key -> {"example": ..., "example_vi": ..., "ipa": ...}.
     """
     if not entries:
@@ -208,10 +240,20 @@ def _lookup_local_word_bank_examples(entries: list[dict[str, Any]]) -> dict[str,
         candidates = rows_by_word.get(term_l)
         if not candidates:
             continue
-        pos_norm = _WORDBANK_POS_NORMALIZE.get(str(entry.get("pos") or "").strip().lower(), "")
+        raw_pos = str(entry.get("pos") or "").strip().lower()
+        cleaned_pos = re.sub(r"[^a-z]", "", raw_pos)
+        pos_norm = _WORDBANK_POS_NORMALIZE.get(cleaned_pos, "")
+
+        # Phân biệt POS trống vs POS lạ không nhận diện được
+        if raw_pos and not pos_norm:
+            continue
+
         chosen = None
         if pos_norm:
-            pos_matches = [c for c in candidates if _WORDBANK_POS_NORMALIZE.get((c.pos or "").strip().lower(), "") == pos_norm]
+            pos_matches = [
+                c for c in candidates
+                if _WORDBANK_POS_NORMALIZE.get(re.sub(r"[^a-z]", "", (c.pos or "").strip().lower()), "") == pos_norm
+            ]
             if len(pos_matches) == 1:
                 chosen = pos_matches[0]
         elif len(candidates) == 1:
@@ -219,6 +261,15 @@ def _lookup_local_word_bank_examples(entries: list[dict[str, Any]]) -> dict[str,
 
         if chosen is None:
             continue
+
+        # Xác nhận nghĩa của card khớp với sense của WordBank trước khi nhận local hit
+        if not _definition_matches_lemma(
+            str(entry.get("definition") or ""),
+            str(getattr(chosen, "short_meaning_vi", "") or ""),
+            str(getattr(chosen, "meaning_vi", "") or ""),
+        ):
+            continue
+
         ex_en = remove_chinese_characters(str(chosen.example_en or "")).strip()
         ex_vi = remove_chinese_characters(str(chosen.example_vi or "")).strip()
         if not ex_en or not ex_vi:
@@ -716,7 +767,7 @@ class AIService:
                     "id": card_id,
                     "example": cached_entry.get("example", ""),
                     "example_vi": cached_entry.get("example_vi", ""),
-                    "ipa": ipa_val,
+                    "ipa": ipa_val or cached_entry.get("ipa", ""),
                 })
             else:
                 dedup_key = f"{raw_term.lower()}||{pos.lower()}||{raw_def.lower()}"
@@ -750,6 +801,14 @@ class AIService:
         active_zen_key = self._resolve_zen_key(api_key)
 
         upstream_error = None
+        # Ngân sách thời gian tổng cho toàn request (< 120s proxy_read_timeout của Nginx)
+        request_deadline = time.monotonic() + 75.0
+
+        def _remaining_timeout(cap: float) -> float | None:
+            rem = request_deadline - time.monotonic()
+            if rem < 2.0:
+                return None
+            return min(cap, rem)
 
         def _merge_upstream_error(candidate):
             nonlocal upstream_error
@@ -826,6 +885,10 @@ class AIService:
                     break
                 rate_limited_models = 0
                 for g_model in groq_models_to_try:
+                    call_timeout = _remaining_timeout(20.0)
+                    if call_timeout is None:
+                        _note("groq", 504, None)
+                        break
                     try:
                         headers = {
                             "Content-Type": "application/json",
@@ -837,7 +900,7 @@ class AIService:
                             "temperature": 0.2,
                             "max_tokens": max_tokens,
                         }
-                        resp = await http_client.post(groq_url, headers=headers, json=payload, timeout=22.0)
+                        resp = await http_client.post(groq_url, headers=headers, json=payload, timeout=call_timeout)
                         if resp.status_code == 200:
                             content = resp.json()["choices"][0]["message"]["content"]
                             if content:
@@ -854,19 +917,24 @@ class AIService:
                         print(f"Groq batch_fill_examples warning ({g_model}): {e}")
                 if not is_byok and rate_limited_models and rate_limited_models == len(groq_models_to_try):
                     llm_router.mark_key_cooldown(g_key, cooldown_seconds=60)
+                if _remaining_timeout(2.0) is None:
+                    break
 
-            # 2. Server failover: Ollama Cloud -> OpenRouter (using shared http_client)
+            # 2. Server failover: Ollama Cloud -> OpenRouter (using shared http_client & deadline)
             if not content and not is_byok:
                 ollama_key = getattr(config, "OLLAMA_API_KEY", "")
                 ollama_base = getattr(config, "OLLAMA_BASE_URL", "https://ollama.com/v1").rstrip("/")
                 if ollama_key:
                     for o_model in ("gpt-oss:120b", "gemma4:31b"):
+                        call_timeout = _remaining_timeout(18.0)
+                        if call_timeout is None:
+                            break
                         try:
                             resp = await http_client.post(
                                 f"{ollama_base}/chat/completions",
                                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {ollama_key}"},
                                 json={"model": o_model, "messages": messages, "temperature": 0.2, "max_tokens": max_tokens},
-                                timeout=20.0,
+                                timeout=call_timeout,
                             )
                             if resp.status_code == 200:
                                 content = resp.json()["choices"][0]["message"]["content"]
@@ -887,12 +955,15 @@ class AIService:
                         "z-ai/glm-5.3:free",
                         "nvidia/nemotron-3.5-lightning:free",
                     ):
+                        call_timeout = _remaining_timeout(20.0)
+                        if call_timeout is None:
+                            break
                         try:
                             resp = await http_client.post(
                                 f"{or_base}/chat/completions",
                                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {or_key}"},
                                 json={"model": or_model, "messages": messages, "temperature": 0.2, "max_tokens": max_tokens},
-                                timeout=25.0,
+                                timeout=call_timeout,
                             )
                             if resp.status_code == 200:
                                 content = resp.json()["choices"][0]["message"]["content"]
@@ -906,25 +977,27 @@ class AIService:
 
             # 3. Fallback to OpenCode Zen if still empty
             if not content and active_zen_key:
-                try:
-                    headers = {
-                        "Content-Type": "application/json",
-                        "Authorization": f"Bearer {active_zen_key}",
-                    }
-                    payload = {
-                        "model": self.default_model,
-                        "messages": messages,
-                        "temperature": 0.25,
-                        "max_tokens": max_tokens,
-                    }
-                    resp = await http_client.post(f"{self.base_url}/chat/completions", headers=headers, json=payload, timeout=22.0)
-                    if resp.status_code == 200:
-                        content = resp.json()["choices"][0]["message"]["content"]
-                    else:
-                        _note("opencode_zen", resp.status_code, _parse_retry_after(resp))
-                except Exception as e:
-                    _note("opencode_zen", None, None)
-                    print(f"OpenCode Zen batch_fill_examples fallback warning: {e}")
+                call_timeout = _remaining_timeout(20.0)
+                if call_timeout is not None:
+                    try:
+                        headers = {
+                            "Content-Type": "application/json",
+                            "Authorization": f"Bearer {active_zen_key}",
+                        }
+                        payload = {
+                            "model": self.default_model,
+                            "messages": messages,
+                            "temperature": 0.25,
+                            "max_tokens": max_tokens,
+                        }
+                        resp = await http_client.post(f"{self.base_url}/chat/completions", headers=headers, json=payload, timeout=call_timeout)
+                        if resp.status_code == 200:
+                            content = resp.json()["choices"][0]["message"]["content"]
+                        else:
+                            _note("opencode_zen", resp.status_code, _parse_retry_after(resp))
+                    except Exception as e:
+                        _note("opencode_zen", None, None)
+                        print(f"OpenCode Zen batch_fill_examples fallback warning: {e}")
 
             return content, (None if content else call_error)
 
@@ -987,7 +1060,11 @@ class AIService:
             if hit:
                 ai_response_cache.set(
                     entry["cache_key"],
-                    {"example": hit["example"], "example_vi": hit["example_vi"]},
+                    {
+                        "example": hit["example"],
+                        "example_vi": hit["example_vi"],
+                        "ipa": hit.get("ipa", ""),
+                    },
                 )
                 for cid, c_ipa in entry["ids"]:
                     results.append({
@@ -1192,7 +1269,7 @@ def _sentence_contains_term(sentence: str, term: str) -> bool:
         content_words = [w for w in words if w not in placeholders and len(w) > 2]
         if not content_words:
             content_words = [w for w in words if len(w) > 1]
-        return any(_sentence_contains_term(s_lower, w) for w in content_words)
+        return all(_sentence_contains_term(s_lower, w) for w in content_words)
 
     w = words[0]
     # Exact word boundary
