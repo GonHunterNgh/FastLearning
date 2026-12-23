@@ -16,8 +16,18 @@ if [ -z "${VENV_DIR:-}" ]; then
   fi
 fi
 MODEL_DIR="/opt/quizfast/models"
-SERVICE_USER="${SERVICE_USER:-$(awk -F= '/^User=/{print $2; exit}' /etc/systemd/system/quizfast.service 2>/dev/null || echo ubuntu)}"
-QUIZFAST_ENV_FILE="${QUIZFAST_ENV_FILE:-$(awk -F= '/^EnvironmentFile=/{gsub(/^-/, "", $2); print $2; exit}' /etc/systemd/system/quizfast.service 2>/dev/null || echo "$BACKEND_DIR/.env")}"
+if [ -z "${SERVICE_USER:-}" ]; then
+  SERVICE_USER="$(awk -F= '/^User=/{gsub(/^[ \t]+|[ \t]+$/, "", $2); print $2; exit}' /etc/systemd/system/quizfast.service 2>/dev/null || true)"
+fi
+SERVICE_USER="${SERVICE_USER:-ubuntu}"
+if ! id "$SERVICE_USER" >/dev/null 2>&1; then
+  echo "❌ System user '$SERVICE_USER' does not exist." >&2
+  exit 1
+fi
+if [ -z "${QUIZFAST_ENV_FILE:-}" ]; then
+  QUIZFAST_ENV_FILE="$(awk -F= '/^EnvironmentFile=/{gsub(/^-/, "", $2); gsub(/^[ \t]+|[ \t]+$/, "", $2); print $2; exit}' /etc/systemd/system/quizfast.service 2>/dev/null || true)"
+fi
+QUIZFAST_ENV_FILE="${QUIZFAST_ENV_FILE:-$BACKEND_DIR/.env}"
 
 echo "=================================================="
 echo "🔊 QuizFast Server-Side Kokoro-82M TTS Installer"
