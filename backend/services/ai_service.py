@@ -77,12 +77,20 @@ def _batch_token_budget(item_count: int) -> int:
 
 
 def _extract_json(text: str) -> Any:
-    """Robust JSON extraction: tries raw, markdown code block, and outer bracket search. Never raises."""
+    """Robust JSON extraction: tries raw, markdown code block, outer brackets, wrapper unwrap, and partial object salvage. Never raises."""
     if not text or not isinstance(text, str):
         return []
     cleaned = text.strip()
+
+    def _unwrap(parsed: Any) -> Any:
+        if isinstance(parsed, dict):
+            for k in ("items", "results", "examples", "data", "cards"):
+                if isinstance(parsed.get(k), list):
+                    return parsed[k]
+        return parsed
+
     try:
-        return json.loads(cleaned)
+        return _unwrap(json.loads(cleaned))
     except json.JSONDecodeError:
         pass
 
@@ -90,21 +98,136 @@ def _extract_json(text: str) -> Any:
     m = re.search(r"```(?:json)?\s*(\[.*?\]|\{.*?\})\s*```", cleaned, re.DOTALL)
     if m:
         try:
-            return json.loads(m.group(1))
+            return _unwrap(json.loads(m.group(1)))
         except Exception:
             pass
 
     # Outer bracket matching: [ ... ] or { ... }
-    for opener, closer in (("[", "]"), ("{", "}")):
+    # Nếu chuỗi bắt đầu bằng '[' (mảng bị cắt cụt) thì KHÔNG lấy cặp '{...}' lẻ đầu tiên,
+    # mà để vòng salvage bên dưới cứu toàn bộ các object hoàn chỉnh thành list.
+    bracket_pairs = (("[", "]"),) if cleaned.lstrip().startswith("[") else (("[", "]"), ("{", "}"))
+    for opener, closer in bracket_pairs:
         i = cleaned.find(opener)
         j = cleaned.rfind(closer)
         if i != -1 and j > i:
             try:
-                return json.loads(cleaned[i : j + 1])
+                return _unwrap(json.loads(cleaned[i : j + 1]))
             except Exception:
                 pass
 
-    return []
+    # Salvage complete JSON objects from a truncated array (e.g. finish_reason=length)
+    decoder = json.JSONDecoder()
+    salvaged = []
+    idx = 0
+    n = len(cleaned)
+    while idx < n:
+        brace = cleaned.find("{", idx)
+        if brace == -1:
+            break
+        try:
+            obj, end = decoder.raw_decode(cleaned, brace)
+            if isinstance(obj, dict) and obj.get("key"):
+                salvaged.append(obj)
+            idx = end
+        except json.JSONDecodeError:
+            idx = brace + 1
+
+    return salvaged
+
+
+_WORDBANK_POS_NORMALIZE = {
+    "n": "n", "noun": "n",
+    "v": "v", "verb": "v",
+    "adj": "adj", "a": "adj", "adjective": "adj",
+    "adv": "adv", "adverb": "adv",
+    "prep": "prep", "preposition": "prep",
+    "conj": "conj", "conjunction": "conj",
+    "pron": "pron", "pronoun": "pron",
+    "det": "det", "determiner": "det",
+    "interj": "interj", "interjection": "interj",
+}
+
+
+def _lookup_local_word_bank_examples(entries: list[dict[str, Any]]) -> dict[str, dict[str, str]]:
+    """Tra ví dụ EN+VI đã kiểm duyệt từ bảng WordBankLemma (SQLite local, 0ms, 0 token AI).
+
+    Chỉ khớp bảo thủ:
+    - Nếu thẻ có pos -> chỉ lấy lemma đúng (word, pos).
+    - Nếu thẻ không có pos -> chỉ lấy khi word có duy nhất 1 lemma published có ví dụ.
+    Trả dict key -> {"example": ..., "example_vi": ..., "ipa": ...}.
+    """
+    if not entries:
+        return {}
+    terms_lower = list({str(e.get("term") or "").strip().lower() for e in entries if str(e.get("term") or "").strip()})
+    if not terms_lower:
+        return {}
+
+    try:
+        from database import SessionLocal
+        from models import WordBankLemma
+        from sqlalchemy import func
+    except Exception:
+        return {}
+
+    rows_by_word: dict[str, list[Any]] = {}
+    db = None
+    try:
+        db = SessionLocal()
+        rows = (
+            db.query(WordBankLemma)
+            .filter(
+                func.lower(WordBankLemma.word).in_(terms_lower),
+                WordBankLemma.status == "published",
+                WordBankLemma.example_en != "",
+                WordBankLemma.example_vi != "",
+            )
+            .all()
+        )
+        for r in rows:
+            w = (r.word or "").strip().lower()
+            if w:
+                rows_by_word.setdefault(w, []).append(r)
+    except Exception as e:
+        print(f"batch_fill_examples local word_bank lookup warning: {e}")
+        return {}
+    finally:
+        if db is not None:
+            try:
+                db.close()
+            except Exception:
+                pass
+
+    matched: dict[str, dict[str, str]] = {}
+    for entry in entries:
+        term_l = str(entry.get("term") or "").strip().lower()
+        candidates = rows_by_word.get(term_l)
+        if not candidates:
+            continue
+        pos_norm = _WORDBANK_POS_NORMALIZE.get(str(entry.get("pos") or "").strip().lower(), "")
+        chosen = None
+        if pos_norm:
+            pos_matches = [c for c in candidates if _WORDBANK_POS_NORMALIZE.get((c.pos or "").strip().lower(), "") == pos_norm]
+            if len(pos_matches) == 1:
+                chosen = pos_matches[0]
+        elif len(candidates) == 1:
+            chosen = candidates[0]
+
+        if chosen is None:
+            continue
+        ex_en = remove_chinese_characters(str(chosen.example_en or "")).strip()
+        ex_vi = remove_chinese_characters(str(chosen.example_vi or "")).strip()
+        if not ex_en or not ex_vi:
+            continue
+        if ex_vi.lower() == str(entry.get("definition") or "").strip().lower():
+            continue
+        words_count = len(ex_en.split())
+        if 3 <= words_count <= 35 and _sentence_contains_term(ex_en, entry["term"]):
+            matched[entry["key"]] = {
+                "example": ex_en,
+                "example_vi": ex_vi,
+                "ipa": str(chosen.ipa_us or chosen.ipa or "").strip(),
+            }
+    return matched
 
 
 def parse_ai_json_response(raw_text: str) -> list[dict[str, str]]:
@@ -664,30 +787,119 @@ class AIService:
                     return None
 
             content = ""
+            http_client = get_shared_http_client()
 
-            # Call Groq API
-            if groq_key:
-                try:
-                    headers = {
-                        "Content-Type": "application/json",
-                        "Authorization": f"Bearer {groq_key}",
-                    }
-                    payload = {
-                        "model": groq_model,
-                        "messages": messages,
-                        "temperature": 0.2,
-                        "max_tokens": max_tokens,
-                    }
-                    resp = await get_shared_http_client().post(groq_url, headers=headers, json=payload, timeout=14.0)
-                    if resp.status_code == 200:
-                        content = resp.json()["choices"][0]["message"]["content"]
-                    else:
-                        _note("groq", resp.status_code, _parse_retry_after(resp))
-                except Exception as e:
-                    _note("groq", None, None)
-                    print(f"Groq batch_fill_examples warning: {e}")
+            # Build Groq candidate keys: explicit BYOK key respects caller's single key/model;
+            # server pool rotates across GROQ_API_KEYS + multi-model + Ollama Cloud + OpenRouter.
+            from services.llm_router import llm_router
 
-            # Fallback to OpenCode Zen if Groq failed
+            custom_groq = groq_api_key or (api_key if api_key and api_key.startswith("gsk_") else None)
+            is_byok = bool(custom_groq)
+            groq_keys_to_try: list[str] = []
+            if is_byok:
+                groq_keys_to_try.append(custom_groq)
+            else:
+                pool_len = len(getattr(llm_router, "_keys", []) or [])
+                for _ in range(pool_len):
+                    k = llm_router.get_next_groq_key()
+                    if k and k not in groq_keys_to_try:
+                        groq_keys_to_try.append(k)
+                if groq_key and groq_key not in groq_keys_to_try:
+                    groq_keys_to_try.append(groq_key)
+
+            groq_models_to_try = (
+                [groq_model]
+                if is_byok
+                else list(dict.fromkeys(
+                    m for m in (groq_model, "llama-3.3-70b-versatile", "openai/gpt-oss-120b", "openai/gpt-oss-20b") if m
+                ))
+            )
+
+            # 1. Call Groq API (multi-key rotation + model fallback on server pool)
+            for g_key in groq_keys_to_try:
+                if content:
+                    break
+                rate_limited_models = 0
+                for g_model in groq_models_to_try:
+                    try:
+                        headers = {
+                            "Content-Type": "application/json",
+                            "Authorization": f"Bearer {g_key}",
+                        }
+                        payload = {
+                            "model": g_model,
+                            "messages": messages,
+                            "temperature": 0.2,
+                            "max_tokens": max_tokens,
+                        }
+                        resp = await http_client.post(groq_url, headers=headers, json=payload, timeout=22.0)
+                        if resp.status_code == 200:
+                            content = resp.json()["choices"][0]["message"]["content"]
+                            if content:
+                                break
+                        else:
+                            _note("groq", resp.status_code, _parse_retry_after(resp))
+                            if resp.status_code in (429, 413):
+                                rate_limited_models += 1
+                                continue
+                            if resp.status_code in (401, 403):
+                                break
+                    except Exception as e:
+                        _note("groq", None, None)
+                        print(f"Groq batch_fill_examples warning ({g_model}): {e}")
+                if not is_byok and rate_limited_models and rate_limited_models == len(groq_models_to_try):
+                    llm_router.mark_key_cooldown(g_key, cooldown_seconds=60)
+
+            # 2. Server failover: Ollama Cloud -> OpenRouter (using shared http_client)
+            if not content and not is_byok:
+                ollama_key = getattr(config, "OLLAMA_API_KEY", "")
+                ollama_base = getattr(config, "OLLAMA_BASE_URL", "https://ollama.com/v1").rstrip("/")
+                if ollama_key:
+                    for o_model in ("gpt-oss:120b", "gemma4:31b"):
+                        try:
+                            resp = await http_client.post(
+                                f"{ollama_base}/chat/completions",
+                                headers={"Content-Type": "application/json", "Authorization": f"Bearer {ollama_key}"},
+                                json={"model": o_model, "messages": messages, "temperature": 0.2, "max_tokens": max_tokens},
+                                timeout=20.0,
+                            )
+                            if resp.status_code == 200:
+                                content = resp.json()["choices"][0]["message"]["content"]
+                                if content:
+                                    break
+                            else:
+                                _note("ollama", resp.status_code, _parse_retry_after(resp))
+                        except Exception as e:
+                            _note("ollama", None, None)
+                            print(f"Ollama batch_fill_examples fallback warning ({o_model}): {e}")
+
+            if not content and not is_byok:
+                or_key = getattr(config, "OPENROUTER_API_KEY", "")
+                or_base = getattr(config, "OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
+                if or_key:
+                    for or_model in (
+                        "google/gemma-4-26b-a4b-it:free",
+                        "z-ai/glm-5.3:free",
+                        "nvidia/nemotron-3.5-lightning:free",
+                    ):
+                        try:
+                            resp = await http_client.post(
+                                f"{or_base}/chat/completions",
+                                headers={"Content-Type": "application/json", "Authorization": f"Bearer {or_key}"},
+                                json={"model": or_model, "messages": messages, "temperature": 0.2, "max_tokens": max_tokens},
+                                timeout=25.0,
+                            )
+                            if resp.status_code == 200:
+                                content = resp.json()["choices"][0]["message"]["content"]
+                                if content:
+                                    break
+                            else:
+                                _note("openrouter", resp.status_code, _parse_retry_after(resp))
+                        except Exception as e:
+                            _note("openrouter", None, None)
+                            print(f"OpenRouter batch_fill_examples fallback warning ({or_model}): {e}")
+
+            # 3. Fallback to OpenCode Zen if still empty
             if not content and active_zen_key:
                 try:
                     headers = {
@@ -700,7 +912,7 @@ class AIService:
                         "temperature": 0.25,
                         "max_tokens": max_tokens,
                     }
-                    resp = await get_shared_http_client().post(f"{self.base_url}/chat/completions", headers=headers, json=payload, timeout=20.0)
+                    resp = await http_client.post(f"{self.base_url}/chat/completions", headers=headers, json=payload, timeout=22.0)
                     if resp.status_code == 200:
                         content = resp.json()["choices"][0]["message"]["content"]
                     else:
@@ -763,7 +975,30 @@ class AIService:
                                 translations[str(obj["key"])] = vi
             return translations
 
-        # 4. Hybrid: tra Free Dictionary API trước cho từng từ duy nhất.
+        # 3.5. Tầng 1 (0ms, 0 token AI): Tra trước kho từ vựng local WordBankLemma
+        local_matches = await asyncio.to_thread(_lookup_local_word_bank_examples, pending_entries)
+        after_local_entries = []
+        for entry in pending_entries:
+            hit = local_matches.get(entry["key"])
+            if hit:
+                ai_response_cache.set(
+                    entry["cache_key"],
+                    {"example": hit["example"], "example_vi": hit["example_vi"]},
+                )
+                for cid, c_ipa in entry["ids"]:
+                    results.append({
+                        "id": cid,
+                        "example": hit["example"],
+                        "example_vi": hit["example_vi"],
+                        "ipa": c_ipa or hit.get("ipa", ""),
+                    })
+            else:
+                after_local_entries.append(entry)
+
+        if not after_local_entries:
+            return {"success": True, "results": results, "failures": failures, "upstream_error": None}
+
+        # 4. Hybrid: tra Free Dictionary API trước cho từng từ duy nhất còn lại.
         # Sense nào chốt được duy nhất một câu ví dụ (đã lọc theo pos và qua
         # kiểm định độ dài + chứa từ) thì dùng luôn câu của từ điển — cả lô
         # chỉ tốn thêm 1 lần gọi AI để dịch các câu đó sang tiếng Việt. Từ
@@ -775,13 +1010,13 @@ class AIService:
         remaining_entries = []
         try:
             senses_by_term = await dictionary_service.get_sense_examples_many(
-                [e["term"] for e in pending_entries]
+                [e["term"] for e in after_local_entries]
             )
         except Exception as e:
             print(f"batch_fill_examples dictionary lookup warning: {e}")
             senses_by_term = {}
 
-        for entry in pending_entries:
+        for entry in after_local_entries:
             senses = senses_by_term.get(entry["term"].strip().lower()) or []
             picked = dictionary_service.pick_example(senses, entry["pos"]) if senses else None
             example_en = ""
@@ -935,7 +1170,8 @@ class AIService:
 def _sentence_contains_term(sentence: str, term: str) -> bool:
     """
     Checks if an English sentence contains the term, supporting morphological
-    inflections (plural -s/es, past -ed/d, continuous -ing) and phrasal compounds.
+    inflections (plural -s/es, past -ed/d, continuous -ing, doubled consonant,
+    y->i, irregular verbs/adjectives) and phrasal compounds (ignoring sb/sth).
     """
     if not sentence or not term:
         return False
@@ -945,24 +1181,51 @@ def _sentence_contains_term(sentence: str, term: str) -> bool:
     if not words:
         return False
 
-    # Multi-word compound / phrasal verb check
+    # Multi-word compound / phrasal verb check (ignore placeholder tokens like sb/sth)
     if len(words) > 1:
         if t_clean in s_lower or " ".join(words[:2]) in s_lower:
             return True
-        return any(re.search(rf"\b{re.escape(w)}", s_lower) for w in words if len(w) > 2)
+        placeholders = {"sb", "sth", "somebody", "something", "oneself", "one", "a", "an", "the", "to", "of"}
+        content_words = [w for w in words if w not in placeholders and len(w) > 2]
+        if not content_words:
+            content_words = [w for w in words if len(w) > 1]
+        return any(_sentence_contains_term(s_lower, w) for w in content_words)
 
     w = words[0]
     # Exact word boundary
     if re.search(rf"\b{re.escape(w)}\b", s_lower):
         return True
 
-    # Common stem check for regular inflections (e.g. run -> running, study -> studied)
-    stem = w[:-1] if len(w) > 4 and w.endswith("e") else (w[:-1] if len(w) > 4 and w.endswith("y") else w)
+    # Regular suffix & spelling variations (including short words: try->tried, stop->stopped, die->dying)
+    if len(w) >= 3:
+        if w.endswith("y"):
+            stem_y = w[:-1]
+            if len(stem_y) >= 2 and re.search(rf"\b{re.escape(stem_y)}(?:ies|ied|ying|ier|iest)\b", s_lower):
+                return True
+        if w.endswith("ie"):
+            stem_ie = w[:-2]
+            if stem_ie and re.search(rf"\b{re.escape(stem_ie)}ying\b", s_lower):
+                return True
+        if w.endswith("e"):
+            stem_e = w[:-1]
+            if len(stem_e) >= 2 and re.search(rf"\b{re.escape(stem_e)}(?:ed|ing|er|est|es|s)\b", s_lower):
+                return True
+        # Doubled final consonant (stop->stopped, plan->planning, big->bigger)
+        if re.search(rf"\b{re.escape(w)}{re.escape(w[-1])}(?:ed|ing|er|est)\b", s_lower):
+            return True
+
+    # General stem check for longer words (len > 4)
+    stem = w[:-1] if len(w) > 4 and w.endswith(("e", "y")) else w
     if len(stem) >= 3 and re.search(rf"\b{re.escape(stem)}\w*", s_lower):
         return True
 
-    # Irregular forms mapping for common English verbs
+    # Irregular forms mapping for common English verbs & adjectives
     IRREGULAR_STEMS = {
+        "be": ["am", "is", "are", "was", "were", "been", "being"],
+        "have": ["has", "had", "having"],
+        "do": ["does", "did", "done", "doing"],
+        "say": ["says", "said", "saying"],
+        "get": ["gets", "got", "gotten", "getting"],
         "run": ["ran", "running", "runs"],
         "take": ["took", "taken", "taking", "takes"],
         "go": ["went", "gone", "going", "goes"],
@@ -983,6 +1246,57 @@ def _sentence_contains_term(sentence: str, term: str) -> bool:
         "break": ["broke", "broken", "breaking", "breaks"],
         "fall": ["fell", "fallen", "falling", "falls"],
         "hold": ["held", "holding", "holds"],
+        "know": ["knew", "known", "knowing", "knows"],
+        "leave": ["left", "leaving", "leaves"],
+        "feel": ["felt", "feeling", "feels"],
+        "begin": ["began", "begun", "beginning", "begins"],
+        "keep": ["kept", "keeping", "keeps"],
+        "grow": ["grew", "grown", "growing", "grows"],
+        "draw": ["drew", "drawn", "drawing", "draws"],
+        "drive": ["drove", "driven", "driving", "drives"],
+        "eat": ["ate", "eaten", "eating", "eats"],
+        "fly": ["flew", "flown", "flying", "flies"],
+        "swim": ["swam", "swum", "swimming", "swims"],
+        "drink": ["drank", "drunk", "drinking", "drinks"],
+        "sing": ["sang", "sung", "singing", "sings"],
+        "win": ["won", "winning", "wins"],
+        "lose": ["lost", "losing", "loses"],
+        "pay": ["paid", "paying", "pays"],
+        "meet": ["met", "meeting", "meets"],
+        "sit": ["sat", "sitting", "sits"],
+        "stand": ["stood", "standing", "stands"],
+        "understand": ["understood", "understanding", "understands"],
+        "catch": ["caught", "catching", "catches"],
+        "send": ["sent", "sending", "sends"],
+        "spend": ["spent", "spending", "spends"],
+        "build": ["built", "building", "builds"],
+        "sleep": ["slept", "sleeping", "sleeps"],
+        "wear": ["wore", "worn", "wearing", "wears"],
+        "sell": ["sold", "selling", "sells"],
+        "hear": ["heard", "hearing", "hears"],
+        "mean": ["meant", "meaning", "means"],
+        "lead": ["led", "leading", "leads"],
+        "rise": ["rose", "risen", "rising", "rises"],
+        "throw": ["threw", "thrown", "throwing", "throws"],
+        "forget": ["forgot", "forgotten", "forgetting", "forgets"],
+        "forgive": ["forgave", "forgiven", "forgiving", "forgives"],
+        "freeze": ["froze", "frozen", "freezing", "freezes"],
+        "hide": ["hid", "hidden", "hiding", "hides"],
+        "ride": ["rode", "ridden", "riding", "rides"],
+        "shake": ["shook", "shaken", "shaking", "shakes"],
+        "steal": ["stole", "stolen", "stealing", "steals"],
+        "tear": ["tore", "torn", "tearing", "tears"],
+        "wake": ["woke", "woken", "waking", "wakes"],
+        "good": ["better", "best"],
+        "bad": ["worse", "worst"],
+        "far": ["farther", "further", "farthest", "furthest"],
+        "child": ["children"],
+        "person": ["people"],
+        "man": ["men"],
+        "woman": ["women"],
+        "foot": ["feet"],
+        "tooth": ["teeth"],
+        "mouse": ["mice"],
     }
     if w in IRREGULAR_STEMS:
         for form in IRREGULAR_STEMS[w]:

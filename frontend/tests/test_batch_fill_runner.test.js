@@ -166,3 +166,38 @@ test('runner records failures after retries are exhausted on persistent 429', as
     globalThis.fetch = originalFetch;
   }
 });
+
+test('runner automatically recovers partial AI/validation failures in a small recovery pass', async () => {
+  const cards = [
+    { id: '1', term: 'apple', definition: 'quả táo' },
+    { id: '2', term: 'banana', definition: 'quả chuối' },
+    { id: '3', term: 'cherry', definition: 'quả anh đào' },
+  ];
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, opts) => {
+    const items = JSON.parse(opts.body).items;
+    calls.push(items.map((it) => it.id));
+    if (calls.length === 1) {
+      // First pass succeeds for card 1, drops cards 2 & 3
+      return jsonResponse(200, {
+        success: true,
+        results: [{ id: '1', example: 'I eat an apple daily.', example_vi: 'Tôi ăn táo mỗi ngày.', ipa: '' }],
+        failures: [
+          { id: '2', reason: 'ai_generation_failed', ipa: '' },
+          { id: '3', reason: 'term_not_in_example', ipa: '' },
+        ],
+      });
+    }
+    // Recovery pass succeeds for cards 2 & 3
+    return jsonResponse(200, successBody(items.map((it) => ({ id: it.id, term: it.term }))));
+  };
+  try {
+    const result = await runBatchFillExamples(cards, FAST);
+    assert.deepEqual(calls, [['1', '2', '3'], ['2', '3']]);
+    assert.equal(result.updatedCount, 3);
+    assert.equal(result.failures.length, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

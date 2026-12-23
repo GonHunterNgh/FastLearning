@@ -196,28 +196,34 @@ select:hover {
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 4px;
-  margin: 6px auto 0;
+  gap: 8px;
+  margin: 10px auto 0;
 }
 
 .quiet-control-btn {
-  min-height: 40px;
-  padding: 6px 10px;
-  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid var(--border-color);
   border-radius: 999px;
-  background: transparent;
+  background: var(--bg-card);
   color: var(--text-secondary);
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: transform 150ms ease, background-color 150ms ease, color 150ms ease;
+  white-space: nowrap;
+  transition: transform 150ms ease, background-color 150ms ease, border-color 150ms ease, color 150ms ease;
 }
 
 .quiet-control-btn:hover {
   background: var(--bg-card-hover);
+  border-color: var(--border-hover, var(--border-color));
   color: var(--text-primary);
-  transform: translateY(-2px);
+  transform: translateY(-1px);
 }
 
 .quiet-control-btn:active {
@@ -225,16 +231,74 @@ select:hover {
   transition-duration: 90ms;
 }
 
+.quiet-control-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--text-muted);
+  opacity: 0.45;
+  flex-shrink: 0;
+  transition: background-color 150ms ease, opacity 150ms ease;
+}
+
 .quiet-control-btn.is-active,
 .quiet-control-btn.is-active:hover,
 .quiet-control-btn.is-active:active {
   color: var(--accent-interactive-text);
   background: var(--accent-blue-light);
+  border-color: color-mix(in srgb, var(--accent-blue) 30%, transparent);
+}
+
+.quiet-control-btn.is-active .quiet-control-dot {
+  background: var(--accent-blue);
+  opacity: 1;
 }
 
 [data-theme="light"] .quiet-control-btn.is-active:hover,
 [data-theme="light"] .quiet-control-btn.is-active:active {
   color: var(--accent-blue-hover);
+}
+
+.terms-section .terms-btn-batch-fill {
+  height: 38px;
+  min-height: 40px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent-interactive-text);
+  background: var(--accent-blue-light);
+  border: 1px solid color-mix(in srgb, var(--accent-blue) 26%, transparent);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.terms-section .terms-btn-batch-fill:hover {
+  background: color-mix(in srgb, var(--accent-blue) 16%, transparent);
+  border-color: color-mix(in srgb, var(--accent-blue) 42%, transparent);
+}
+
+.terms-btn-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--accent-blue) 14%, transparent);
+  color: var(--accent-interactive-text);
+}
+
+@media (max-width: 768px) {
+  .terms-section .terms-btn-batch-fill {
+    flex: 1;
+    justify-content: center;
+    font-size: 12.5px;
+    height: auto;
+  }
 }
 
 .btn-lg {

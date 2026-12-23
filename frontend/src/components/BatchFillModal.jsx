@@ -107,8 +107,8 @@ export default function BatchFillModal({
                 width: 32,
                 height: 32,
                 borderRadius: 8,
-                background: 'rgba(66, 85, 255, 0.12)',
-                color: 'var(--accent-blue)',
+                background: 'var(--accent-blue-light)',
+                color: 'var(--accent-interactive-text)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -152,8 +152,8 @@ export default function BatchFillModal({
               )}
               <div
                 style={{
-                  background: 'rgba(245, 158, 11, 0.1)',
-                  border: '1px solid rgba(245, 158, 11, 0.3)',
+                  background: 'var(--accent-blue-light)',
+                  border: '1px solid rgba(192, 57, 43, 0.24)',
                   borderRadius: 10,
                   padding: '12px 14px',
                   marginBottom: 16,
@@ -162,10 +162,10 @@ export default function BatchFillModal({
                   gap: 10,
                 }}
               >
-                <AlertTriangle size={18} style={{ color: '#f59e0b', flexShrink: 0, marginTop: 2 }} />
+                <Sparkles size={18} style={{ color: 'var(--accent-interactive-text)', flexShrink: 0, marginTop: 2 }} />
                 <div style={{ fontSize: 13, lineHeight: 1.5, color: 'var(--text-primary)' }}>
                   Học phần <strong>"{set.title}"</strong> có{' '}
-                  <span style={{ color: '#f59e0b', fontWeight: 700 }}>{missingCards.length}</span> / {set.cards?.length} từ chưa có câu ví dụ.
+                  <span style={{ color: 'var(--accent-interactive-text)', fontWeight: 700 }}>{missingCards.length}</span> / {set.cards?.length} từ chưa có câu ví dụ.
                 </div>
               </div>
 

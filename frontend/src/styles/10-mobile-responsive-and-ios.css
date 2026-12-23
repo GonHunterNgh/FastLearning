@@ -546,11 +546,11 @@ textarea:focus-visible,
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: #fcd34d;
-  background: rgba(245, 158, 11, 0.14);
-  border: 1px solid rgba(245, 158, 11, 0.35);
-  border-radius: var(--radius-sm, 6px);
-  padding: 4px 9px;
+  color: #fca5a5;
+  background: rgba(192, 57, 43, 0.14);
+  border: 1px solid rgba(192, 57, 43, 0.34);
+  border-radius: 999px;
+  padding: 4px 10px;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
@@ -559,20 +559,20 @@ textarea:focus-visible,
 }
 
 .btn.btn-batch-fill-examples:hover {
-  background: rgba(245, 158, 11, 0.22);
-  border-color: rgba(245, 158, 11, 0.55);
+  background: rgba(192, 57, 43, 0.24);
+  border-color: rgba(192, 57, 43, 0.52);
   transform: translateY(-1px);
 }
 
 [data-theme="light"] .btn.btn-batch-fill-examples {
-  color: #92400e;
-  background: #fef3c7;
-  border-color: rgba(146, 64, 14, 0.28);
+  color: #991b1b;
+  background: #fef2f2;
+  border-color: rgba(153, 27, 27, 0.24);
 }
 
 [data-theme="light"] .btn.btn-batch-fill-examples:hover {
-  background: #fde68a;
-  border-color: rgba(146, 64, 14, 0.45);
+  background: #fee2e2;
+  border-color: rgba(153, 27, 27, 0.42);
 }
 
 .btn-batch-fill-label-desktop {

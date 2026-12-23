@@ -365,12 +365,12 @@
 
 .lib-meta-due { color: #fca5a5; font-size: 11px; font-weight: 600; }
 .lib-meta-new { color: #cbd5e1; font-size: 11px; }
-.badge-missing-examples { color: #fcd34d; background: rgba(217, 119, 6, 0.2); border-radius: 999px; padding: 1px 7px; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; gap: 3px; }
-.lib-batch-fill-btn span, .lib-batch-fill-btn svg { color: #fcd34d; }
+.badge-missing-examples { color: #fca5a5; background: rgba(192, 57, 43, 0.18); border-radius: 999px; padding: 1px 7px; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; gap: 3px; }
+.lib-batch-fill-btn span, .lib-batch-fill-btn svg { color: #fca5a5; }
 [data-theme="light"] .lib-meta-due { color: #b91c1c; }
 [data-theme="light"] .lib-meta-new { color: #475569; }
-[data-theme="light"] .badge-missing-examples { color: #92400e; background: #fef3c7; }
-[data-theme="light"] .lib-batch-fill-btn span, [data-theme="light"] .lib-batch-fill-btn svg { color: #92400e; }
+[data-theme="light"] .badge-missing-examples { color: #991b1b; background: #fef2f2; }
+[data-theme="light"] .lib-batch-fill-btn span, [data-theme="light"] .lib-batch-fill-btn svg { color: #991b1b; }
 [data-theme="light"] .quizlet-sidebar-item.folder-active, [data-theme="light"] .quizlet-sidebar-item.folder-active .quizlet-sidebar-folder-name { color: #7f1d1d; background: #f8e8e8; }
 [data-theme="light"] .quizlet-sidebar-item-row.folder-active { background: #f8e8e8; }
 

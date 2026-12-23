@@ -160,7 +160,7 @@ async def translate_example_sentence(
     }
 
 @router.post("/api/ai/batch-fill-examples")
-@rate_limit(max_requests=15, window_seconds=60, endpoint_name="batch_fill_examples", bypass_authenticated=False)
+@rate_limit(max_requests=30, window_seconds=60, endpoint_name="batch_fill_examples", bypass_authenticated=False)
 async def batch_fill_examples_route(
     req: BatchFillExamplesRequest,
     request: Request,
