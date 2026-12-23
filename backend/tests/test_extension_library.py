@@ -447,3 +447,75 @@ def test_extension_card_save_with_multiple_imported_sets_queries_only_missing_se
     res2 = client.post('/api/extension/cards', headers=headers, json={'set_id': 'set-main', 'term': 'delta', 'definition': 'bon'})
     assert res2.status_code == 200
     assert res2.json()['stats']['retained'] == 2
+
+
+def test_extension_import_set_cleans_cards_deduplicates_title_and_skips_global_cache(library):
+    from models import QuizletCache
+
+    client, headers, uid = library
+    qid = "888777666"
+    with SessionLocal() as db:
+        db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).delete()
+        db.commit()
+        cache_before = db.query(QuizletCache).count()
+
+    payload = {
+        "title": "TOEIC Core Vocabulary",
+        "source_url": f"https://quizlet.com/vn/{qid}/toeic-core-flash-cards/",
+        "cards": [
+            {
+                "term": "abundant",
+                "definition": "dồi dào (adj) | Ví dụ: We have abundant evidence.",
+            },
+            {
+                "term": "mentor",
+                "definition": "người cố vấn",
+                "example": "She is my mentor.",
+                "example_vi": "Cô ấy là người cố vấn của tôi.",
+                "pos": "n",
+                "ipa": "/ˈmentɔːr/",
+            },
+        ],
+    }
+
+    first = client.post("/api/extension/import-set", headers=headers, json=payload)
+    assert first.status_code == 200
+    body1 = first.json()
+    assert body1["ok"] is True
+    assert body1["set"]["title"] == "TOEIC Core Vocabulary"
+    assert body1["set"]["cards"] == 2
+    assert len(body1["set"]["folderIds"]) == 1
+    assert body1["url"] == f"/home?set={body1['set']['id']}"
+
+    with SessionLocal() as db:
+        folder = db.get(Folder, (body1["set"]["folderIds"][0], uid))
+        assert folder is not None
+        assert folder.name == "import từ extension"
+        assert body1["set"]["id"] in json.loads(folder.set_ids)
+
+        saved_set = db.get(StudySet, (body1["set"]["id"], uid))
+        assert saved_set is not None
+        saved_cards = json.loads(saved_set.cards)
+        assert len(saved_cards) == 2
+        assert saved_cards[0]["term"] == "abundant"
+        assert saved_cards[0]["definition"] == "dồi dào"
+        assert saved_cards[0]["pos"] == "adj"
+        assert saved_cards[0]["example"] == "We have abundant evidence."
+        assert saved_cards[0]["ipa"]
+        assert saved_cards[0]["id"].startswith("c-ext-")
+
+        assert saved_cards[1]["term"] == "mentor"
+        assert saved_cards[1]["example"] == "She is my mentor."
+        assert saved_cards[1]["example_vi"] == "Cô ấy là người cố vấn của tôi."
+        assert saved_cards[1]["pos"] == "n"
+        assert saved_cards[1]["ipa"] == "/ˈmentɔːr/"
+
+    second = client.post("/api/extension/import-set", headers=headers, json=payload)
+    assert second.status_code == 200
+    body2 = second.json()
+    assert body2["set"]["title"] == "TOEIC Core Vocabulary (2)"
+    assert body2["set"]["id"] != body1["set"]["id"]
+
+    with SessionLocal() as db:
+        assert db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).first() is None
+        assert db.query(QuizletCache).count() == cache_before

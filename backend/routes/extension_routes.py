@@ -35,12 +35,15 @@ from pydantic import BaseModel, Field
 from routes.sync_routes import _enqueue_set_words
 from services.context_lookup_service import clean_lookup_term, lookup_word_with_context
 from services.default_library import (
+    _target_id,
     default_import_target,
     ensure_default_library,
     import_stats,
     lock_library_user,
     read_list,
 )
+from services.phonetics_service import get_word_ipa
+from services.quizlet_scraper import create_parsed_term
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/api/extension", tags=["Extension"])
@@ -217,6 +220,22 @@ class ExtensionSetCreate(BaseModel):
     folder_id: str | None = Field(default=None, max_length=100)
 
 
+class ExtensionImportCard(BaseModel):
+    term: str = Field(..., min_length=1, max_length=500)
+    definition: str = Field(..., min_length=1, max_length=2000)
+    example: str | None = Field(None, max_length=1000)
+    example_vi: str | None = Field(None, max_length=1000)
+    pos: str | None = Field(None, max_length=40)
+    ipa: str | None = Field(None, max_length=120)
+
+
+class ExtensionSetImportRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=255)
+    cards: list[ExtensionImportCard] = Field(..., min_length=1, max_length=2000)
+    folder_id: str | None = None
+    source_url: str | None = Field(None, max_length=500)
+
+
 @router.get("/sets")
 def list_extension_sets(
     current_user: User = Depends(get_extension_user),
@@ -317,7 +336,6 @@ def create_extension_set(
         if folder is None:
             raise HTTPException(status_code=404, detail="Không tìm thấy thư mục.")
     if folder is None:
-        from services.default_library import _target_id
         folder_id, folder = _target_id(db, current_user.id, 'folder')
         if folder is None:
             folder = Folder(id=folder_id, user_id=current_user.id, name='import từ extension', color='#c0392b', set_ids='[]')
@@ -347,6 +365,99 @@ def create_extension_set(
             "cards": 0,
             "folderIds": [folder.id] if folder is not None else [],
         },
+    }
+
+
+@router.post("/import-set")
+def import_extension_set(
+    payload: ExtensionSetImportRequest,
+    current_user: User = Depends(get_extension_user),
+    db: Session = Depends(get_db),
+):
+    lock_library_user(db, current_user.id)
+    base_title = payload.title.strip()
+    if not base_title:
+        raise HTTPException(status_code=400, detail="Tên bộ từ đang trống.")
+
+    folder = None
+    if payload.folder_id:
+        folder = (
+            db.query(Folder)
+            .filter(Folder.user_id == current_user.id, Folder.id == payload.folder_id)
+            .first()
+        )
+        if folder is None:
+            raise HTTPException(status_code=404, detail="Không tìm thấy thư mục.")
+    else:
+        folder_id, folder = _target_id(db, current_user.id, "folder")
+        if folder is None:
+            folder = Folder(
+                id=folder_id,
+                user_id=current_user.id,
+                name="import từ extension",
+                color="#c0392b",
+                set_ids="[]",
+            )
+            db.add(folder)
+
+    existing_titles = {
+        row[0]
+        for row in db.query(StudySet.title).filter(StudySet.user_id == current_user.id).all()
+    }
+    unique_title = base_title
+    if unique_title in existing_titles:
+        n = 2
+        while f"{base_title} ({n})" in existing_titles:
+            n += 1
+        unique_title = f"{base_title} ({n})"
+
+    ts_ms = int(time.time() * 1000)
+    parsed_cards: list[dict[str, Any]] = []
+    for idx, c in enumerate(payload.cards):
+        term_obj = create_parsed_term(c.term, c.definition)
+        if not term_obj:
+            continue
+        if c.example and c.example.strip():
+            term_obj["example"] = c.example.strip()
+        if c.example_vi and c.example_vi.strip():
+            term_obj["example_vi"] = c.example_vi.strip()
+        if c.pos and c.pos.strip():
+            term_obj["pos"] = c.pos.strip()
+        if c.ipa and c.ipa.strip():
+            term_obj["ipa"] = c.ipa.strip()
+        if not term_obj.get("ipa"):
+            term_obj["ipa"] = get_word_ipa(term_obj["term"])
+        term_obj["id"] = f"c-ext-{ts_ms}-{idx}"
+        parsed_cards.append(term_obj)
+
+    if not parsed_cards:
+        raise HTTPException(status_code=400, detail="Không có thẻ hợp lệ nào để nhập.")
+
+    new_set = StudySet(
+        id=f"set-ext-{ts_ms}-{secrets.token_hex(4)}",
+        user_id=current_user.id,
+        title=unique_title,
+        description="Nhập từ Quizlet qua Extension QuizFast",
+        cards=json.dumps(parsed_cards, ensure_ascii=False),
+        is_shared=False,
+    )
+    db.add(new_set)
+    db.flush()
+    if folder is not None:
+        ids = read_list(folder.set_ids)
+        if new_set.id not in ids:
+            ids.append(new_set.id)
+            folder.set_ids = json.dumps(ids, ensure_ascii=False)
+    db.commit()
+    return {
+        "ok": True,
+        "set": {
+            "id": new_set.id,
+            "title": new_set.title,
+            "cards": len(parsed_cards),
+            "folderIds": [folder.id] if folder is not None else [],
+        },
+        "url": f"/home?set={new_set.id}",
     }
 
 

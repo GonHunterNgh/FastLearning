@@ -12,8 +12,224 @@
 (() => {
   'use strict';
 
+  const EXTENSION_VERSION = '1.7.0';
   const isProdQuizFast = location.origin === 'https://quizfast.nntz.tech';
   const isTopFrame = (!window.top || window === window.top);
+  const isQuizFastBridgeOrigin = (
+    isProdQuizFast ||
+    location.hostname === 'localhost' ||
+    location.hostname === '127.0.0.1'
+  );
+  const isQuizletHost = (() => {
+    const h = String(location.hostname || '').toLowerCase();
+    return h === 'quizlet.com' || h.endsWith('.quizlet.com');
+  })();
+  const isQuizletStudySetPage = isQuizletHost && /^\/(?:[a-z]{2}\/)?\d+/i.test(String(location.pathname || ''));
+
+  // ---------- Quizlet Page Extractor (Flow A & Flow B) ----------
+  function cleanQuizletTitle(raw) {
+    return String(raw || '')
+      .replace(/\s*[-|–]\s*Quizlet.*$/i, '')
+      .replace(/\s*Flashcards\s*$/i, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function extractQuizletSetFromPage() {
+    const docTitle = String(document.title || '');
+    const docTitleLower = docTitle.toLowerCase();
+    const isChallenge = Boolean(
+      docTitleLower.includes('just a moment') ||
+      docTitleLower.includes('chờ một chút') ||
+      (typeof document.querySelector === 'function' && (
+        document.querySelector('#challenge-running') ||
+        document.querySelector('.px-captcha')
+      ))
+    );
+
+    const cards = [];
+    let title = '';
+    const pushCard = (rawTerm, rawDef) => {
+      const term = String(rawTerm || '').trim();
+      const definition = String(rawDef || '').trim();
+      if (term && definition) cards.push({ term, definition });
+    };
+
+    // Strategy 1: <script id="__NEXT_DATA__">
+    try {
+      const nextScript = typeof document.getElementById === 'function'
+        ? document.getElementById('__NEXT_DATA__')
+        : null;
+      if (nextScript && nextScript.textContent) {
+        const nextData = JSON.parse(nextScript.textContent);
+        const pageProps = nextData?.props?.pageProps || {};
+        let reduxState = null;
+        if (pageProps.dehydratedReduxStateKey) {
+          reduxState = typeof pageProps.dehydratedReduxStateKey === 'string'
+            ? JSON.parse(pageProps.dehydratedReduxStateKey)
+            : pageProps.dehydratedReduxStateKey;
+        }
+        title = cleanQuizletTitle(
+          pageProps?.set?.title ||
+          reduxState?.setPage?.set?.title ||
+          reduxState?.studyModesCommon?.studiableData?.set?.title ||
+          ''
+        );
+
+        const studiableItems = reduxState?.studyModesCommon?.studiableData?.studiableItems;
+        if (Array.isArray(studiableItems) && studiableItems.length > 0) {
+          for (const item of studiableItems) {
+            const sides = Array.isArray(item?.cardSides) ? item.cardSides : [];
+            const wordSide = sides.find((s) => s?.label === 'word') || sides[0];
+            const defSide = sides.find((s) => s?.label === 'definition') || sides[1];
+            const readSideText = (side) => {
+              const media = Array.isArray(side?.media) ? side.media : [];
+              const textMedia = media.find((m) => m && m.type === 1 && m.plainText) || media.find((m) => m && m.plainText);
+              return textMedia ? textMedia.plainText : '';
+            };
+            pushCard(readSideText(wordSide), readSideText(defSide));
+          }
+        }
+
+        if (cards.length === 0 && Array.isArray(pageProps.terms)) {
+          for (const t of pageProps.terms) {
+            pushCard(t?.word ?? t?.term, t?.definition);
+          }
+        }
+
+        if (cards.length === 0 && Array.isArray(pageProps?.set?.terms)) {
+          for (const t of pageProps.set.terms) {
+            pushCard(t?.word ?? t?.term, t?.definition);
+          }
+        }
+      }
+    } catch (_) {}
+
+    // Strategy 2: DOM fallback
+    if (cards.length === 0 && typeof document.querySelectorAll === 'function') {
+      try {
+        const containerSelectors = [
+          '.SetPageTerms-term',
+          '[data-testid="set-page-term-card"]',
+          '.SetPageTerm-content',
+        ];
+        let termNodes = [];
+        for (const sel of containerSelectors) {
+          const found = document.querySelectorAll(sel);
+          if (found && found.length > 0) {
+            termNodes = Array.from(found);
+            break;
+          }
+        }
+        for (const node of termNodes) {
+          if (!node || typeof node.querySelector !== 'function') continue;
+          const wordEl = node.querySelector('.SetPageTerm-wordText');
+          const defEl = node.querySelector('.SetPageTerm-definitionText');
+          if (wordEl && defEl) {
+            pushCard(wordEl.textContent, defEl.textContent);
+            continue;
+          }
+          if (typeof node.querySelectorAll === 'function') {
+            const texts = node.querySelectorAll('.TermText');
+            if (texts && texts.length >= 2) {
+              pushCard(texts[0].textContent, texts[1].textContent);
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Strategy 3: <script type="application/ld+json">
+    if (cards.length === 0 && typeof document.querySelectorAll === 'function') {
+      try {
+        const ldScripts = document.querySelectorAll('script[type="application/ld+json"]');
+        for (const scriptEl of Array.from(ldScripts || [])) {
+          if (!scriptEl?.textContent) continue;
+          let ld;
+          try { ld = JSON.parse(scriptEl.textContent); } catch (_) { continue; }
+          const roots = Array.isArray(ld)
+            ? ld
+            : (Array.isArray(ld?.['@graph']) ? [ld, ...ld['@graph']] : [ld]);
+          for (const root of roots) {
+            if (!title && root?.name) title = cleanQuizletTitle(root.name);
+            const parts = Array.isArray(root?.hasPart) ? root.hasPart : [];
+            for (const part of parts) {
+              const term = part?.text || part?.name || '';
+              const def = part?.acceptedAnswer?.text || part?.suggestedAnswer?.text || part?.description || '';
+              pushCard(term, def);
+            }
+          }
+          if (cards.length > 0) break;
+        }
+      } catch (_) {}
+    }
+
+    if (!title && typeof document.querySelector === 'function') {
+      try {
+        const h1 = document.querySelector('h1');
+        if (h1 && h1.textContent) title = cleanQuizletTitle(h1.textContent);
+      } catch (_) {}
+    }
+    if (!title) {
+      title = cleanQuizletTitle(docTitle) || 'Học phần Quizlet';
+    }
+
+    return {
+      ok: cards.length > 0,
+      title,
+      cards,
+      isChallenge,
+      url: location.href,
+    };
+  }
+
+  // ---------- Flow B: Web-to-Extension bridge on QuizFast pages ----------
+  if (isTopFrame && isQuizFastBridgeOrigin) {
+    try {
+      if (document.documentElement) {
+        if (!document.documentElement.dataset) document.documentElement.dataset = {};
+        document.documentElement.dataset.quizfastExtensionVersion = EXTENSION_VERSION;
+      }
+    } catch (_) {}
+
+    window.addEventListener('message', (event) => {
+      if (event.source !== window) return;
+      const data = event.data;
+      if (!data || data.source !== 'QUIZFAST_WEB') return;
+      const targetOrigin = (window.location && window.location.origin) || location.origin || '*';
+
+      if (data.type === 'PING_EXTENSION') {
+        if (typeof window.postMessage === 'function') {
+          window.postMessage(
+            {
+              source: 'QUIZFAST_EXT',
+              type: 'PONG_EXTENSION',
+              requestId: data.requestId,
+              version: EXTENSION_VERSION,
+            },
+            targetOrigin
+          );
+        }
+        return;
+      }
+
+      if (data.type === 'SCRAPE_QUIZLET_VIA_EXTENSION') {
+        send({ type: 'SCRAPE_QUIZLET_URL_IN_TAB', url: data.url }, (res) => {
+          if (typeof window.postMessage === 'function') {
+            window.postMessage(
+              {
+                source: 'QUIZFAST_EXT',
+                type: 'SCRAPE_QUIZLET_RESULT',
+                requestId: data.requestId,
+                ...(res || { ok: false, error: 'Không nhận được phản hồi từ extension.' }),
+              },
+              targetOrigin
+            );
+          }
+        });
+      }
+    });
+  }
 
   // Xóa sạch cookie mirror cũ nếu có và gửi sync tài khoản từ top-level page của QuizFast production
   if (isProdQuizFast && isTopFrame) {
@@ -32,7 +248,7 @@
     } catch (_) {}
   }
 
-  // Lắng nghe yêu cầu đọc auth từ background: chỉ phản hồi trên production QuizFast, top frame và tới đúng extension sender
+  // Lắng nghe yêu cầu đọc auth / extract Quizlet từ background
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg && msg.type === 'GET_QUIZFAST_AUTH') {
       if (!chrome.runtime?.id || sender?.id !== chrome.runtime.id) {
@@ -53,6 +269,29 @@
         });
       } catch (_) {
         sendResponse(null);
+      }
+      return true;
+    }
+
+    if (msg && msg.type === 'EXTRACT_QUIZLET_SET') {
+      if (!chrome.runtime?.id || sender?.id !== chrome.runtime.id) {
+        sendResponse(null);
+        return false;
+      }
+      if (!isTopFrame) {
+        return false;
+      }
+      try {
+        sendResponse(extractQuizletSetFromPage());
+      } catch (err) {
+        sendResponse({
+          ok: false,
+          title: '',
+          cards: [],
+          isChallenge: false,
+          url: location.href,
+          error: String((err && err.message) || err),
+        });
       }
       return true;
     }
@@ -806,4 +1045,125 @@
       });
     });
   }
+
+  // ---------- Flow A: Floating 1-click Import FAB on quizlet.com study set pages ----------
+  function mountQuizletImportFab() {
+    if (!isTopFrame || !isQuizletStudySetPage) return;
+    if (typeof document.getElementById === 'function' && document.getElementById('quizfast-import-fab-host')) return;
+    if (!document.documentElement || typeof document.createElement !== 'function') return;
+
+    const fabHost = document.createElement('div');
+    fabHost.id = 'quizfast-import-fab-host';
+    fabHost.style.cssText = 'position:fixed;bottom:20px;right:20px;z-index:2147483646;';
+    const fabShadow = fabHost.attachShadow({ mode: 'open' });
+    fabShadow.innerHTML = `
+      <style>
+        :host { all: initial; }
+        .qf-fab-wrap {
+          font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+          display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
+        }
+        .qf-fab-pill {
+          display: inline-flex; align-items: center; gap: 6px;
+          background: #c0392b; color: #ffffff; border-radius: 999px;
+          box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+          padding: 4px 6px 4px 14px;
+        }
+        .qf-fab-pill.success { background: #15803d; }
+        .qf-fab-btn {
+          background: transparent; border: none; color: #ffffff;
+          font-size: 13.5px; font-weight: 700; cursor: pointer;
+          padding: 6px 4px; white-space: nowrap; line-height: 1.2;
+        }
+        .qf-fab-btn:disabled { opacity: 0.78; cursor: wait; }
+        .qf-fab-close {
+          background: rgba(255, 255, 255, 0.18); border: none; color: #ffffff;
+          width: 24px; height: 24px; border-radius: 50%; cursor: pointer;
+          font-size: 15px; line-height: 1; display: inline-flex;
+          align-items: center; justify-content: center;
+        }
+        .qf-fab-close:hover { background: rgba(255, 255, 255, 0.3); }
+        .qf-fab-msg {
+          display: none; max-width: 300px; background: #141a2e; color: #eef1ff;
+          border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 10px;
+          padding: 8px 12px; font-size: 12.5px; line-height: 1.45;
+          box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+        }
+        .qf-fab-msg.show { display: block; }
+        .qf-fab-msg a { color: #ffb3ab; font-weight: 600; text-decoration: underline; margin-left: 4px; }
+      </style>
+      <div class="qf-fab-wrap">
+        <div class="qf-fab-msg" id="qf-fab-msg" role="status" aria-live="polite"></div>
+        <div class="qf-fab-pill" id="qf-fab-pill">
+          <button type="button" class="qf-fab-btn" id="qf-fab-import">⚡ Nhập vào QuizFast</button>
+          <button type="button" class="qf-fab-close" id="qf-fab-dismiss" aria-label="Đóng" title="Ẩn nút này">×</button>
+        </div>
+      </div>
+    `;
+    document.documentElement.appendChild(fabHost);
+
+    const pillEl = fabShadow.getElementById('qf-fab-pill');
+    const importBtn = fabShadow.getElementById('qf-fab-import');
+    const dismissBtn = fabShadow.getElementById('qf-fab-dismiss');
+    const msgEl = fabShadow.getElementById('qf-fab-msg');
+    let importedOpenUrl = '';
+
+    const showMsg = (htmlText) => {
+      if (!msgEl) return;
+      msgEl.innerHTML = htmlText;
+      msgEl.classList.add('show');
+    };
+    const clearMsg = () => {
+      if (!msgEl) return;
+      msgEl.textContent = '';
+      msgEl.classList.remove('show');
+    };
+
+    if (dismissBtn) {
+      dismissBtn.addEventListener('click', () => {
+        if (typeof fabHost.remove === 'function') fabHost.remove();
+        else fabHost.style.display = 'none';
+      });
+    }
+
+    if (importBtn) {
+      importBtn.addEventListener('click', async () => {
+        if (importedOpenUrl) {
+          window.open(importedOpenUrl, '_blank', 'noopener');
+          return;
+        }
+        clearMsg();
+        const extracted = extractQuizletSetFromPage();
+        if (!extracted.cards || extracted.cards.length === 0) {
+          showMsg('Không tìm thấy thẻ từ trên trang này');
+          return;
+        }
+        importBtn.disabled = true;
+        importBtn.textContent = `Đang nhập ${extracted.cards.length} từ...`;
+        const res = await request({
+          type: 'IMPORT_QUIZLET_SET',
+          title: extracted.title,
+          cards: extracted.cards,
+          sourceUrl: location.href,
+        });
+        importBtn.disabled = false;
+        if (res && res.ok) {
+          const count = res.count || extracted.cards.length;
+          importedOpenUrl = res.openUrl || 'https://quizfast.nntz.tech/home';
+          if (pillEl) pillEl.classList.add('success');
+          importBtn.textContent = `✓ Đã nhập ${count} từ — Mở học`;
+          clearMsg();
+          return;
+        }
+        importBtn.textContent = '⚡ Nhập vào QuizFast';
+        if (res && (res.needsAuth || res.needLogin)) {
+          showMsg('Hãy kết nối tài khoản trong icon QuizFast <a href="https://quizfast.nntz.tech" target="_blank" rel="noopener noreferrer">Mở QuizFast</a>');
+        } else {
+          showMsg(escapeHtml((res && res.error) || 'Không thể nhập học phần. Thử lại sau.'));
+        }
+      });
+    }
+  }
+
+  mountQuizletImportFab();
 })();
