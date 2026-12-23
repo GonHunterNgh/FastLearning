@@ -366,7 +366,7 @@ export async function batchFillExamplesApi(items, options = {}) {
     throw new Error('Phiên đăng nhập đã hết hạn');
   }
 
-  if (res.status === 429 || res.status === 502 || res.status === 503) {
+  if (res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504) {
     // Lỗi tạm thời phía AI (rate limit / upstream sập): gắn status + Retry-After
     // để batchExampleRunner retry theo backoff thay vì coi là fail hẳn.
     const errData = await res.json().catch(() => ({}));

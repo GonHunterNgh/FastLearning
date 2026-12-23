@@ -506,27 +506,21 @@ function TermsList({
           </button>
 
           {/* Batch Fill Missing Examples (Chỉ hiển thị khi có từ bị khuyết ví dụ) */}
-          {cards.filter((c) => !c.example || !String(c.example).trim()).length > 0 && (
-            <button
-              type="button"
-              className="btn btn-secondary terms-btn-batch-fill"
-              style={{
-                height: 38,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                color: '#f59e0b',
-                borderColor: 'rgba(245, 158, 11, 0.4)',
-                background: 'rgba(245, 158, 11, 0.08)',
-                fontWeight: 600,
-              }}
-              onClick={() => setIsBatchModalOpen(true)}
-              title={`Bổ sung ${cards.filter((c) => !c.example || !String(c.example).trim()).length} câu ví dụ còn thiếu bằng AI`}
-            >
-              <Sparkles size={16} />
-              <span>+ Ví dụ ({cards.filter((c) => !c.example || !String(c.example).trim()).length})</span>
-            </button>
-          )}
+          {cards.filter((c) => !c.example || !String(c.example).trim()).length > 0 && (() => {
+            const missingCount = cards.filter((c) => !c.example || !String(c.example).trim()).length;
+            return (
+              <button
+                type="button"
+                className="btn btn-secondary terms-btn-batch-fill"
+                onClick={() => setIsBatchModalOpen(true)}
+                title={`Bổ sung ${missingCount} câu ví dụ còn thiếu bằng AI`}
+              >
+                <Sparkles size={15} />
+                <span>+ Ví dụ</span>
+                <span className="terms-btn-count">{missingCount}</span>
+              </button>
+            );
+          })()}
 
           {/* Add card */}
           <button

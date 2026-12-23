@@ -25,14 +25,17 @@ def auth_headers():
 
 @pytest.fixture(autouse=True)
 def _dictionary_no_hits(monkeypatch):
-    """Mặc định tắt tra từ điển trong các test đường AI (trả {} để hành vi
-    giống trước khi có hybrid, và không gọi mạng thật). Test hybrid tự
-    patch lại get_sense_examples_many bằng mock riêng."""
+    """Mặc định tắt tra từ điển & word_bank local trong các test đường AI (trả {} để hành vi
+    giống trước khi có hybrid, không gọi mạng thật và không dính seed SQLite). Test hybrid/local tự
+    patch lại bằng mock riêng."""
     async def _fake_many(terms):
         return {}
 
     monkeypatch.setattr(
         "services.dictionary_service.get_sense_examples_many", _fake_many
+    )
+    monkeypatch.setattr(
+        "services.ai_service._lookup_local_word_bank_examples", lambda entries: {}
     )
 
 
@@ -497,3 +500,61 @@ async def test_batch_fill_dictionary_translation_failure_falls_back_to_generatio
         assert "became scarce" in res["results"][0]["example"]
         assert calls["translate"] >= 1
         assert calls["generate"] >= 1
+
+
+def test_extract_json_unwrap_and_salvage():
+    from services.ai_service import _extract_json, _extract_json_list
+
+    wrapped = '{"items": [{"key": "k_0", "example": "She tried hard.", "example_vi": "Cô ấy đã cố gắng."}]}'
+    assert len(_extract_json_list(wrapped)) == 1
+    assert _extract_json_list(wrapped)[0]["key"] == "k_0"
+
+    # Regular suggestion dict with "examples" must stay a dict in _extract_json
+    suggestion = '{"word": "try", "definition": "cố gắng", "examples": ["Try again."]}'
+    assert isinstance(_extract_json(suggestion), dict)
+    assert _extract_json(suggestion)["definition"] == "cố gắng"
+
+    truncated = (
+        '[{"key": "k_0", "example": "He stopped early.", "example_vi": "Anh ấy dừng sớm."}, '
+        '{"key": "k_1", "example": "They were'
+    )
+    salvaged = _extract_json_list(truncated)
+    assert len(salvaged) == 1
+    assert salvaged[0]["key"] == "k_0"
+
+
+def test_sentence_contains_term_extended_forms():
+    assert _sentence_contains_term("She tried her best to win.", "try") is True
+    assert _sentence_contains_term("The train stopped at the station.", "stop") is True
+    assert _sentence_contains_term("He felt much better yesterday.", "feel") is True
+    assert _sentence_contains_term("We left the office at six.", "leave") is True
+    assert _sentence_contains_term("They took the budget into account.", "take sth into account") is True
+    # Must NOT match phrase when only 1 word matches and the rest of the phrase is absent
+    assert _sentence_contains_term("They took the bus home.", "take sth into account") is False
+
+
+def test_definition_matches_lemma_prevents_wrong_sense():
+    from services.ai_service import _definition_matches_lemma
+
+    assert _definition_matches_lemma("nhường đường", "mang lại sản lượng", "tạo ra hoặc mang lại kết quả") is False
+    assert _definition_matches_lemma("kiên cường, bền bỉ", "kiên cường", "có khả năng phục hồi nhanh") is True
+
+
+@pytest.mark.asyncio
+async def test_batch_fill_uses_local_word_bank_first():
+    service = AIService()
+    items = [{"id": "c1", "term": "resilient", "pos": "adj", "definition": "kiên cường", "needs_ipa": True}]
+    local_hit = {
+        "k_0": {
+            "example": "Children are remarkably resilient after difficult changes.",
+            "example_vi": "Trẻ em phục hồi đáng kinh ngạc sau những thay đổi khó khăn.",
+            "ipa": "/rɪˈzɪl.jənt/",
+        }
+    }
+    with patch("services.ai_service._lookup_local_word_bank_examples", return_value=local_hit), \
+         patch("services.ai_service.get_shared_http_client") as mock_client:
+        res = await service.batch_fill_examples(items, groq_api_key="gsk_test")
+        assert len(res["results"]) == 1
+        assert res["results"][0]["example"] == local_hit["k_0"]["example"]
+        assert res["results"][0]["example_vi"] == local_hit["k_0"]["example_vi"]
+        assert not mock_client.called

@@ -12,6 +12,9 @@ export const CHUNK_SIZE = MAX_ITEMS_PER_REQUEST; // tên cũ, giữ làm alias
 // từng đợt ~10 từ, giao diện áp dụng ngay từng đợt thay vì chờ cả bộ 50 từ.
 export const APPLY_CHUNK_SIZE = 10;
 
+// Kích thước chunk nhỏ hơn cho lượt cứu các từ bị sót (partial failure)
+export const RECOVERY_CHUNK_SIZE = 5;
+
 // Nghỉ nhịp giữa các request (chỉ còn gặp khi bộ > 50 từ phải gửi nhiều request).
 export const CHUNK_DELAY_MS = 1500;
 
@@ -21,7 +24,7 @@ export const CHUNK_DELAY_MS = 1500;
 export const RETRY_DELAYS_MS = [5000, 15000, 30000];
 
 function isRetryableStatus(status) {
-  return status === 429 || status === 502 || status === 503;
+  return status === 429 || status === 502 || status === 503 || status === 504;
 }
 
 function sleepWithAbort(ms, signal) {
@@ -232,6 +235,81 @@ export async function runBatchFillExamples(cards = [], options = {}) {
         processedCount,
         totalCount: missingCards.length,
       });
+    }
+  }
+
+  // 3.5. Lượt cứu tự động (partial-failure recovery): nếu có từ bị sót do AI
+  //      bỏ quên hoặc validation loại, gom lại và thử lại 1 lần theo chunk nhỏ (5 từ).
+  //      Chỉ cứu các lỗi cục bộ của AI/validation (không spam thêm request nếu vừa cạn retry 429/mạng).
+  const RECOVERABLE_REASONS = new Set([
+    'ai_generation_failed',
+    'term_not_in_example',
+    'invalid_sentence_length',
+    'tautological_translation',
+  ]);
+  const retryableFailedIds = new Set(
+    allFailures
+      .filter((f) => f && f.id != null && RECOVERABLE_REASONS.has(f.reason) && !resultsMap.has(String(f.id)))
+      .map((f) => String(f.id))
+  );
+  const recoveryCards = missingCards.filter((c) => retryableFailedIds.has(String(c.id)));
+
+  if (recoveryCards.length > 0 && !signal?.aborted) {
+    const recoveryChunks = [];
+    for (let i = 0; i < recoveryCards.length; i += RECOVERY_CHUNK_SIZE) {
+      recoveryChunks.push(recoveryCards.slice(i, i + RECOVERY_CHUNK_SIZE));
+    }
+
+    for (let rIdx = 0; rIdx < recoveryChunks.length; rIdx++) {
+      if (signal?.aborted) {
+        throw new DOMException('Thao tác đã bị hủy bởi người dùng.', 'AbortError');
+      }
+      if (interChunkDelay > 0) {
+        await sleepWithAbort(interChunkDelay, signal);
+      }
+      const rChunk = recoveryChunks[rIdx];
+      const rItems = rChunk.map((c) => {
+        const parsed = parseCardTerm(c.term);
+        return {
+          id: String(c.id),
+          term: parsed.cleanWord || c.term,
+          definition: c.definition || '',
+          pos: parsed.pos?.tag || (c.pos ? String(c.pos) : undefined),
+          needs_ipa: !c.ipa || !String(c.ipa).trim(),
+        };
+      });
+
+      try {
+        const rRes = await batchFillExamplesApi(rItems, { signal, apiKey, groqApiKey });
+        if (rRes && Array.isArray(rRes.results) && rRes.results.length > 0) {
+          const recoveredIds = new Set();
+          rRes.results.forEach((r) => {
+            if (r && r.id != null) {
+              const sid = String(r.id);
+              resultsMap.set(sid, r);
+              recoveredIds.add(sid);
+            }
+          });
+          // Gỡ các từ đã cứu thành công khỏi danh sách failures
+          for (let i = allFailures.length - 1; i >= 0; i--) {
+            if (recoveredIds.has(String(allFailures[i]?.id))) {
+              allFailures.splice(i, 1);
+            }
+          }
+          if (typeof onChunk === 'function') {
+            onChunk({
+              patchedCards: buildPatchedCards(),
+              resultsMap: new Map(resultsMap),
+              updatedCount: countUpdatedCards(),
+              processedCount,
+              totalCount: missingCards.length,
+            });
+          }
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') throw err;
+        // Lượt cứu lỗi mạng/rate-limit -> giữ nguyên kết quả & failures đã có
+      }
     }
   }
 
