@@ -897,7 +897,19 @@ async function handleImportQuizletSet(msg, sender) {
   if (!isAllowedQuizletImportSender(sender)) {
     return { ok: false, error: 'Untrusted sender origin' };
   }
-  const cards = Array.isArray(msg?.cards) ? msg.cards.filter((c) => c && String(c.term || '').trim() && String(c.definition || '').trim()) : [];
+  const cards = Array.isArray(msg?.cards)
+    ? msg.cards
+        .filter((c) => c && String(c.term || '').trim() && String(c.definition || '').trim())
+        .slice(0, 2000)
+        .map((c) => ({
+          term: String(c.term).trim().slice(0, 500),
+          definition: String(c.definition).trim().slice(0, 2000),
+          ...(c.example ? { example: String(c.example).trim().slice(0, 1000) } : {}),
+          ...(c.example_vi ? { example_vi: String(c.example_vi).trim().slice(0, 1000) } : {}),
+          ...(c.pos ? { pos: String(c.pos).trim().slice(0, 40) } : {}),
+          ...(c.ipa ? { ipa: String(c.ipa).trim().slice(0, 120) } : {}),
+        }))
+    : [];
   if (cards.length === 0) {
     return { ok: false, error: 'Không có thẻ từ hợp lệ để nhập.' };
   }
@@ -914,6 +926,8 @@ async function handleImportQuizletSet(msg, sender) {
   }
 
   const apiBase = await getApiBase();
+  const safeTitle = String(msg.title || 'Học phần Quizlet').trim().slice(0, 255) || 'Học phần Quizlet';
+  const safeSourceUrl = String(msg.sourceUrl || msg.source_url || '').trim().slice(0, 500);
   let res;
   try {
     res = await fetch(apiBase + '/api/extension/import-set', {
@@ -923,9 +937,9 @@ async function handleImportQuizletSet(msg, sender) {
         Authorization: 'Bearer ' + token,
       },
       body: JSON.stringify({
-        title: String(msg.title || 'Học phần Quizlet').trim(),
+        title: safeTitle,
         cards,
-        source_url: String(msg.sourceUrl || msg.source_url || '').trim(),
+        source_url: safeSourceUrl || null,
       }),
       signal: AbortSignal.timeout(15000),
     });
@@ -940,7 +954,17 @@ async function handleImportQuizletSet(msg, sender) {
   let data = null;
   try { data = await res.json(); } catch (_) {}
   if (res.status !== 200 || !data?.ok) {
-    return { ok: false, error: (data && typeof data.detail === 'string' && data.detail) || `Lỗi nhập học phần (${res.status}).` };
+    let errText = '';
+    if (data && typeof data.detail === 'string') {
+      errText = data.detail;
+    } else if (data && Array.isArray(data.detail) && data.detail.length > 0) {
+      errText = data.detail
+        .slice(0, 2)
+        .map((d) => (d && (d.msg || d.message)) || String(d))
+        .filter(Boolean)
+        .join('; ');
+    }
+    return { ok: false, error: errText || `Lỗi nhập học phần (${res.status}).` };
   }
   const openPath = data.url || '/home';
   const openUrl = openPath.startsWith('http://') || openPath.startsWith('https://')

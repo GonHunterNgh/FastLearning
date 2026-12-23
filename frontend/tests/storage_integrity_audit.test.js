@@ -525,21 +525,33 @@ test('Storage Integrity & Account Isolation Audit Test Suite', async (suite) => 
   // --------------------------------------------------------------------------
   // B30: getAppSettings normalizes voiceId & migrates legacy settings
   // --------------------------------------------------------------------------
-  await suite.test('B30: getAppSettings defaults voiceId to us-female and migrates legacy speechVoice', () => {
+  await suite.test('B30: getAppSettings preserves legacy US/UK voice selection and defaults to us-female', () => {
+    // Legacy user who had en-GB-SoniaNeural forced by old defaults + af_bella (US) must stay us-female
+    mockStorage.setItem(
+      'quizlet_jenny_settings_v1',
+      JSON.stringify({ speechVoice: 'en-GB-SoniaNeural', legacyVoice: 'af_bella' })
+    );
+    assert.equal(getAppSettings().voiceId, 'us-female', 'Legacy af_bella + en-GB-SoniaNeural must migrate to us-female');
+
+    // Legacy user who explicitly chose bf_emma (UK) must stay uk-female
+    mockStorage.setItem(
+      'quizlet_jenny_settings_v1',
+      JSON.stringify({ speechVoice: 'en-GB-SoniaNeural', legacyVoice: 'bf_emma' })
+    );
+    assert.equal(getAppSettings().voiceId, 'uk-female', 'Legacy bf_emma must migrate to uk-female');
+
+    // Legacy user with only forced en-GB-SoniaNeural defaults to us-female (US-first)
     mockStorage.setItem(
       'quizlet_jenny_settings_v1',
       JSON.stringify({ speechVoice: 'en-GB-SoniaNeural' })
     );
-
-    const migrated = getAppSettings();
-    assert.equal(migrated.voiceId, 'uk-female', 'Legacy en-GB speechVoice should migrate to uk-female');
+    assert.equal(getAppSettings().voiceId, 'us-female', 'Legacy default speechVoice without UK voice must default to us-female');
 
     mockStorage.setItem(
       'quizlet_jenny_settings_v1',
       JSON.stringify({ voiceId: 'af_bella' })
     );
-    const normalized = getAppSettings();
-    assert.equal(normalized.voiceId, 'us-female', 'Legacy af_bella should normalize to us-female');
+    assert.equal(getAppSettings().voiceId, 'us-female', 'Legacy af_bella should normalize to us-female');
   });
 
   await suite.test('guest deletion retains undeleted decks and persists the filtered library', () => {

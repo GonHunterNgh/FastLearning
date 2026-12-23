@@ -91,6 +91,9 @@ def collect_corpus_texts() -> tuple[list[str], list[str]]:
     return headwords, examples
 
 
+MIN_AUDIO_CACHE_FREE_BYTES = 64 * 1024
+
+
 async def run_pass(
     plan: list[tuple[str, str]],
     *,
@@ -107,7 +110,7 @@ async def run_pass(
         for text in ordered_texts:
             if max_items > 0 and stats["generated"] >= max_items:
                 return stats
-            if is_audio_cache_full(cache_dir, 64 * 1024)[0]:
+            if is_audio_cache_full(cache_dir, MIN_AUDIO_CACHE_FREE_BYTES)[0]:
                 print("[pregen] Audio cache ceiling reached; pausing pre-generation.")
                 return stats
 

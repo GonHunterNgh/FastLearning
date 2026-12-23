@@ -601,9 +601,14 @@ export function getAppSettings() {
     }
 
     if (rawParsed && !rawParsed.voiceId) {
-      parsed.voiceId = (typeof rawParsed.speechVoice === 'string' && rawParsed.speechVoice.startsWith('en-GB'))
-        ? 'uk-female'
-        : DEFAULT_VOICE_ID;
+      const legacyVals = Object.values(rawParsed);
+      if (legacyVals.includes('bf_emma')) {
+        parsed.voiceId = 'uk-female';
+      } else if (legacyVals.includes('af_bella') || legacyVals.includes('af_heart')) {
+        parsed.voiceId = 'us-female';
+      } else {
+        parsed.voiceId = DEFAULT_VOICE_ID;
+      }
       migrated = true;
     } else {
       const normalizedVoice = normalizeVoiceId(parsed.voiceId);

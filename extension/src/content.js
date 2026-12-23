@@ -1214,4 +1214,23 @@
   }
 
   mountQuizletImportFab();
+
+  // Re-sync Quizlet FAB across SPA client-side route transitions
+  if (isTopFrame && isQuizletHost) {
+    let lastQuizletPath = location.pathname;
+    const syncQuizletFabForRoute = () => {
+      if (location.pathname === lastQuizletPath) return;
+      lastQuizletPath = location.pathname;
+      const existing = typeof document.getElementById === 'function'
+        ? document.getElementById('quizfast-import-fab-host')
+        : null;
+      const isSetPageNow = /^\/(?:[a-z]{2}\/)?\d+/i.test(location.pathname || '');
+      if (existing && typeof existing.remove === 'function') existing.remove();
+      if (isSetPageNow) mountQuizletImportFab();
+    };
+    window.addEventListener('popstate', syncQuizletFabForRoute);
+    if (typeof setInterval === 'function') {
+      setInterval(syncQuizletFabForRoute, 1500);
+    }
+  }
 })();

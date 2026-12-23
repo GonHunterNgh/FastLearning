@@ -43,8 +43,7 @@
   "permissions": [
     "storage",
     "contextMenus",
-    "notifications",
-    "tabs"
+    "notifications"
   ],
   "version": "1.7.0"
 }
