@@ -1916,3 +1916,230 @@
     text-align: center;
   }
 }
+
+/* ==========================================================================
+   Unified Collapsible Workspace Sidebar & Redesigned Sidebar Toggle (v2)
+   ========================================================================== */
+
+.header-brand-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.header-sidebar-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.09s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .header-sidebar-toggle:hover {
+    background: var(--bg-card-hover);
+    border-color: var(--border-color);
+    color: var(--text-primary);
+  }
+}
+
+.header-sidebar-toggle:active {
+  transform: scale(0.95);
+}
+
+.header-sidebar-toggle:focus-visible {
+  outline: 2px solid var(--brand-primary, var(--accent-blue));
+  outline-offset: 2px;
+}
+
+.header-sidebar-toggle.is-collapsed {
+  background: var(--bg-card);
+  border-color: var(--border-color);
+  color: var(--accent-interactive-text);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  [data-theme="light"] .header-sidebar-toggle.is-collapsed:hover {
+    background: #fffafb;
+    border-color: rgba(185, 28, 28, 0.35);
+    color: #b91c1c;
+  }
+
+  [data-theme="dark"] .header-sidebar-toggle.is-collapsed:hover {
+    background: var(--bg-card-hover);
+    border-color: var(--accent-interactive-text);
+    color: var(--accent-interactive-text);
+  }
+}
+
+/* Unified Workspace App Shell */
+.catalog-workspace.quizlet-dashboard-layout {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  gap: 0;
+  align-items: start;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0 0 36px;
+}
+
+.catalog-workspace.quizlet-dashboard-layout.sidebar-collapsed {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: none;
+  margin: 0;
+}
+
+.catalog-workspace-main {
+  min-width: 0;
+  width: 100%;
+  padding: 14px 28px 36px;
+}
+
+.catalog-workspace[data-subview="my_sets"] .catalog-workspace-main {
+  padding: 0 0 36px;
+}
+
+.catalog-workspace.sidebar-collapsed .catalog-workspace-main {
+  max-width: 1160px;
+  margin: 0 auto;
+}
+
+.catalog-workspace > .quizlet-sidebar {
+  top: 57px;
+  min-height: calc(100vh - 57px);
+  padding: 14px 10px 24px 12px;
+  gap: 8px;
+  background: var(--bg-secondary);
+}
+
+[data-theme="light"] .catalog-workspace > .quizlet-sidebar {
+  background: #faf9f7;
+}
+
+.catalog-workspace > .quizlet-sidebar .quizlet-sidebar-heading {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 4px 10px;
+}
+
+.quizlet-sidebar-divider {
+  height: 1px;
+  background: var(--border-color);
+  margin: 6px 8px;
+}
+
+.quizlet-sidebar-nav-item {
+  position: relative;
+  padding: 9px 12px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: 600;
+  gap: 10px;
+  color: var(--text-secondary);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .quizlet-sidebar-nav-item:hover {
+    color: var(--text-primary);
+    background: var(--bg-card-hover);
+  }
+}
+
+.quizlet-sidebar-nav-item.active {
+  background: var(--accent-soft, var(--accent-blue-light));
+  color: var(--accent-interactive-text);
+  font-weight: 700;
+}
+
+.quizlet-sidebar-nav-item.active::before {
+  content: '';
+  position: absolute;
+  left: -12px;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--brand-primary, #b91c1c);
+}
+
+[data-theme="light"] .quizlet-sidebar-nav-item.active {
+  background: #fdf2f2;
+  color: #b91c1c;
+}
+
+[data-theme="light"] .quizlet-sidebar-nav-item.active .quizlet-sidebar-folder-count {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+[data-theme="dark"] .quizlet-sidebar-nav-item.active .quizlet-sidebar-folder-count {
+  background: rgba(248, 113, 113, 0.16);
+  color: var(--accent-interactive-text);
+}
+
+/* Primary 4-tab pills now live in WorkspaceSidebar on Desktop (>960px) and mobile-bottom-tab-bar on Mobile (<=768px) */
+.catalog-tablet-only-pills {
+  display: none;
+}
+
+.catalog-workspace[data-subview="my_sets"] .catalog-top-switcher,
+.catalog-workspace[data-subview="dictionary"] .catalog-top-switcher,
+.catalog-workspace[data-subview="attribution"] .catalog-top-switcher {
+  display: none;
+}
+
+.catalog-workspace[data-subview="catalog"] .catalog-top-switcher {
+  justify-content: flex-end;
+  border-bottom: none;
+  margin-bottom: 8px;
+  padding-bottom: 0;
+}
+
+@media (min-width: 769px) and (max-width: 960px) {
+  .catalog-workspace .catalog-top-switcher {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 0 12px;
+    margin-bottom: 12px;
+    border-bottom: 1px solid var(--border-color);
+  }
+
+  .catalog-tablet-only-pills {
+    display: inline-flex;
+  }
+}
+
+@media (max-width: 960px) {
+  .catalog-workspace.quizlet-dashboard-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .catalog-workspace-main {
+    padding: 8px 16px 24px;
+  }
+}
+
+@media (max-width: 768px) {
+  .catalog-workspace.quizlet-dashboard-layout {
+    padding: 0 0 calc(84px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .catalog-workspace-main,
+  .catalog-workspace[data-subview="my_sets"] .catalog-workspace-main {
+    padding: 8px 12px 16px;
+  }
+}

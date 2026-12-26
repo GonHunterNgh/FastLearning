@@ -144,12 +144,14 @@ test('QuizMode.jsx & MatchMode.jsx: hide in-game deck selectors and display sani
   assert.match(matchSrc, /id="match-few-cards-deck-select"/, 'MatchMode must keep fallback selector when deck has < 4 cards');
 });
 
-test('LibraryHome.jsx & App.jsx: Quizlet Home Dashboard layout and BN2 showLibrary priority lifecycle', () => {
+test('LibraryHome.jsx, CatalogWorkspace.jsx & App.jsx: Quizlet Home Dashboard layout and BN2 showLibrary priority lifecycle', () => {
   const libSrc = readSrc('src/components/LibraryHome.jsx');
+  const catalogSrc = readSrc('src/components/catalog/CatalogWorkspace.jsx');
+  const sidebarSrc = readSrc('src/components/catalog/WorkspaceSidebar.jsx');
   const appSrc = readSrc('src/App.jsx');
 
-  assert.match(libSrc, /quizlet-dashboard-layout/, 'LibraryHome must use Quizlet dashboard layout');
-  assert.match(libSrc, /quizlet-sidebar/, 'LibraryHome must render left sidebar');
+  assert.match(catalogSrc, /quizlet-dashboard-layout/, 'CatalogWorkspace must use Quizlet dashboard layout');
+  assert.match(sidebarSrc, /quizlet-sidebar/, 'WorkspaceSidebar must render left sidebar');
   assert.match(libSrc, /Học tiếp/, 'LibraryHome must render Học tiếp section');
   assert.match(libSrc, /Đã học được \{sorted\}\/\{total\} thẻ/, 'LibraryHome must display learned card progress');
   assert.match(libSrc, /quizlet-recent-grid/, 'LibraryHome must render 2-column Gần đây grid');

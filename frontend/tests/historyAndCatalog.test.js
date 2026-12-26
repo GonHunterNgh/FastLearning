@@ -377,7 +377,7 @@ test('Catalog attribution entry is a secondary footer after main content', () =>
   const footer = entry.findParent((p) => p.isJSXElement() && p.node.openingElement.name.name === 'footer');
   assert.ok(footer, 'Attribution entry must be in a secondary footer, not the primary tab row');
   const workspace = footer.parentPath.node;
-  assert.ok(workspace.openingElement.attributes.some((a) => a.name?.name === 'className' && a.value?.value === 'catalog-workspace'));
+  assert.ok(workspace.openingElement.attributes.some((a) => a.name?.name === 'className' && (a.value?.value === 'catalog-workspace-main' || a.value?.value === 'catalog-workspace')));
   const contentIndex = workspace.children.findIndex((n) => n.type === 'JSXExpressionContainer' && n.expression.type === 'ConditionalExpression');
   assert.ok(contentIndex >= 0 && workspace.children.indexOf(footer.node) > contentIndex,
     'Footer must follow the complete catalog/my-sets/attribution content, not just the top navigation');

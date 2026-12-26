@@ -73,9 +73,9 @@ test('Group C5: App.jsx conditionally supplies onToggleSidebar only when sidebar
   );
 });
 
-test('Group C6: LibraryHome.jsx sets id="quizlet-sidebar" for a11y pairing', () => {
-  const libContent = readSrc('src/components/LibraryHome.jsx');
-  assert.match(libContent, /<aside[^>]*id=['"]quizlet-sidebar['"]/, 'LibraryHome aside must have id="quizlet-sidebar"');
+test('Group C6: WorkspaceSidebar.jsx sets id="quizlet-sidebar" for a11y pairing', () => {
+  const sidebarContent = readSrc('src/components/catalog/WorkspaceSidebar.jsx');
+  assert.match(sidebarContent, /<aside[^>]*id=['"]quizlet-sidebar['"]/, 'WorkspaceSidebar aside must have id="quizlet-sidebar"');
 });
 
 test('Group C7: Breakpoint constants match between Header resize handling and CSS rules', () => {

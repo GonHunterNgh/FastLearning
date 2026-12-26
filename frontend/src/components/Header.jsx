@@ -224,38 +224,28 @@ export default function Header({
     <header className={`app-header ${isStudyActive ? 'study-active-mobile' : ''}`}>
       <div className="header-container">
         <div className="header-left">
-          {onToggleSidebar && (
-            <button
-              type="button"
-              className="btn btn-icon btn-ghost header-sidebar-toggle"
-              onClick={(e) => {
-                if (onToggleSidebar) {
-                  onToggleSidebar(e);
-                }
-              }}
-              title={isSidebarCollapsed ? 'Mở rộng thanh thư mục' : 'Thu gọn thanh thư mục'}
-              aria-label={isSidebarCollapsed ? 'Mở rộng thanh thư mục' : 'Thu gọn thanh thư mục'}
-              aria-controls="quizlet-sidebar"
-              aria-expanded={!isSidebarCollapsed}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                width: 36,
-                height: 36,
-                padding: 0,
-                borderRadius: 8,
-                marginRight: 4,
-                flexShrink: 0,
-                position: 'relative',
-              }}
-            >
-              {isSidebarCollapsed ? <PanelLeft size={20} /> : <PanelLeftClose size={20} />}
-            </button>
-          )}
+          <div className="header-brand-cluster">
+            {onToggleSidebar && (
+              <button
+                type="button"
+                className={`header-sidebar-toggle ${isSidebarCollapsed ? 'is-collapsed' : ''}`}
+                onClick={(e) => {
+                  if (onToggleSidebar) {
+                    onToggleSidebar(e);
+                  }
+                }}
+                title={isSidebarCollapsed ? 'Mở thanh điều hướng' : 'Thu gọn thanh điều hướng'}
+                aria-label={isSidebarCollapsed ? 'Mở thanh điều hướng' : 'Thu gọn thanh điều hướng'}
+                aria-controls="quizlet-sidebar"
+                aria-expanded={!isSidebarCollapsed}
+              >
+                {isSidebarCollapsed ? <PanelLeft size={17} strokeWidth={1.9} /> : <PanelLeftClose size={17} strokeWidth={1.9} />}
+              </button>
+            )}
 
-          <div className="logo-brand" onClick={onOpenLibrary} style={{ cursor: 'pointer' }}>
-            <span>QuizFast</span>
+            <div className="logo-brand" onClick={onOpenLibrary} style={{ cursor: 'pointer' }}>
+              <span>QuizFast</span>
+            </div>
           </div>
 
           <div

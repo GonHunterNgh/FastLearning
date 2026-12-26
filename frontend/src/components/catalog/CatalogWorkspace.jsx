@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense } from 'react';
 import { Search, X, Library, BookOpen, BookA, PlusCircle } from 'lucide-react';
 import WarmPaperCatalogOverview from './WarmPaperCatalogOverview';
+import WorkspaceSidebar from './WorkspaceSidebar';
 import historyAdapter, { parseLocationQuery } from '../../navigation/historyAdapter';
 import {
   fetchLibraryManifest,
@@ -66,6 +67,7 @@ export default function CatalogWorkspace({
   onOpenAuth,
   dictionaryJumpRequest = null,
   folderJumpSeq = 0,
+  isSidebarCollapsed = false,
   ...libraryHomeProps
 }) {
   const userId = String(currentUser?.id ?? 'guest');
@@ -361,60 +363,84 @@ export default function CatalogWorkspace({
   const ieltsTopics = Array.isArray(manifest?.ieltsTopics) ? manifest.ieltsTopics : [];
 
   return (
-    <div className="catalog-workspace" data-subview={subView}>
-      {/* Top Primary Switcher — Clean text-only tabs per AGENTS.md Rule 2.27 */}
-      <nav className="catalog-top-switcher" aria-label="Điều hướng không gian học tập">
-        <div className="catalog-switcher-pills" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subView === 'catalog'}
-            className={`catalog-tab-btn ${subView === 'catalog' ? 'active' : ''}`}
-            onClick={() => switchTab('catalog')}
-          >
-            <span className="catalog-tab-label-full">Kho từ vựng có sẵn</span>
-            <span className="catalog-tab-label-short" aria-hidden="true">Kho từ</span>
-            {manifest?.totalPublishedSets > 0 && (
-              <span className="catalog-tab-count">{manifest.totalPublishedSets}</span>
-            )}
-          </button>
+    <div
+      className={`catalog-workspace quizlet-dashboard-layout ${isSidebarCollapsed ? 'sidebar-collapsed' : ''}`}
+      data-subview={subView}
+    >
+      {!isSidebarCollapsed && (
+        <WorkspaceSidebar
+          subView={subView}
+          onSwitchTab={switchTab}
+          catalogCount={Number(manifest?.totalPublishedSets || 0)}
+          mySetsCount={sets.length + enrolledSets.length}
+          sets={sets}
+          folders={folders}
+          activeFolderId={activeFolderId}
+          isGuest={isGuest}
+          onOpenFolder={libraryHomeProps.onOpenFolder}
+          onClearFolderFilter={libraryHomeProps.onClearFolderFilter}
+          onCreateFolder={libraryHomeProps.onCreateFolder}
+          onRenameFolder={libraryHomeProps.onRenameFolder}
+          onDeleteFolder={libraryHomeProps.onDeleteFolder}
+          onOpenFeedback={libraryHomeProps.onOpenFeedback}
+          onOpenAuth={onOpenAuth}
+        />
+      )}
 
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subView === 'my_sets'}
-            className={`catalog-tab-btn ${subView === 'my_sets' ? 'active' : ''}`}
-            onClick={() => switchTab('my_sets')}
-          >
-            <span className="catalog-tab-label-full">Bộ từ của tôi</span>
-            <span className="catalog-tab-label-short" aria-hidden="true">Bộ của tôi</span>
-            <span className="catalog-tab-count">{sets.length + enrolledSets.length}</span>
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subView === 'dictionary'}
-            className={`catalog-tab-btn ${subView === 'dictionary' ? 'active' : ''}`}
-            onClick={() => switchTab('dictionary')}
-          >
-            <span>Từ điển</span>
-          </button>
-
-          {typeof libraryHomeProps.onOpenFeedback === 'function' && (
+      <div className="catalog-workspace-main">
+        {/* Tablet-only (769–960px) switcher + Catalog quick actions; hidden on Desktop (>960px) for my_sets/dictionary */}
+        <nav className="catalog-top-switcher" aria-label="Điều hướng nhanh">
+          <div className="catalog-switcher-pills catalog-tablet-only-pills" role="tablist">
             <button
               type="button"
-              className="catalog-tab-btn catalog-tab-feedback"
-              onClick={() => libraryHomeProps.onOpenFeedback()}
-              title="Gửi góp ý, báo lỗi hoặc đề xuất tính năng mới"
+              role="tab"
+              aria-selected={subView === 'catalog'}
+              className={`catalog-tab-btn ${subView === 'catalog' ? 'active' : ''}`}
+              onClick={() => switchTab('catalog')}
             >
-              <span>Góp ý</span>
+              <span className="catalog-tab-label-full">Kho từ vựng có sẵn</span>
+              <span className="catalog-tab-label-short" aria-hidden="true">Kho từ</span>
+              {manifest?.totalPublishedSets > 0 && (
+                <span className="catalog-tab-count">{manifest.totalPublishedSets}</span>
+              )}
             </button>
-          )}
-        </div>
 
-        {subView !== 'dictionary' && (
-          <div className="catalog-top-actions">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subView === 'my_sets'}
+              className={`catalog-tab-btn ${subView === 'my_sets' ? 'active' : ''}`}
+              onClick={() => switchTab('my_sets')}
+            >
+              <span className="catalog-tab-label-full">Bộ từ của tôi</span>
+              <span className="catalog-tab-label-short" aria-hidden="true">Bộ của tôi</span>
+              <span className="catalog-tab-count">{sets.length + enrolledSets.length}</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subView === 'dictionary'}
+              className={`catalog-tab-btn ${subView === 'dictionary' ? 'active' : ''}`}
+              onClick={() => switchTab('dictionary')}
+            >
+              <span>Từ điển</span>
+            </button>
+
+            {typeof libraryHomeProps.onOpenFeedback === 'function' && (
+              <button
+                type="button"
+                className="catalog-tab-btn catalog-tab-feedback"
+                onClick={() => libraryHomeProps.onOpenFeedback()}
+                title="Gửi góp ý, báo lỗi hoặc đề xuất tính năng mới"
+              >
+                <span>Góp ý</span>
+              </button>
+            )}
+          </div>
+
+          {subView !== 'dictionary' && (
+            <div className="catalog-top-actions">
             <button
               type="button"
               className="btn btn-secondary btn-sm"
@@ -804,6 +830,7 @@ export default function CatalogWorkspace({
           Nguồn &amp; Giấy phép
         </button>
       </footer>
+      </div>
 
       {/* Mobile Bottom Tab Bar — Home/Catalog/My Sets/Dictionary only (<=768px, z-index 90 < modals 1200) */}
       <nav className="mobile-bottom-tab-bar" aria-label="Điều hướng nhanh di động">
