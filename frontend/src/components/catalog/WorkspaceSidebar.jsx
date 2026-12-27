@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   BookOpen, Layers, BookA, MessageSquare, Folder, Plus, Pencil, Trash2, Check, X,
 } from 'lucide-react';
@@ -13,13 +13,14 @@ export default function WorkspaceSidebar({
   folders = [],
   activeFolderId = null,
   isGuest = false,
+  isCollapsed = false,
   onOpenFolder,
   onClearFolderFilter,
   onCreateFolder,
   onRenameFolder,
   onDeleteFolder,
+  onMoveSets,
   onOpenFeedback,
-  onOpenAuth,
 }) {
   const [isCreating, setIsCreating] = useState(false);
   const [newName, setNewName] = useState('');
@@ -31,19 +32,23 @@ export default function WorkspaceSidebar({
     setEditingId(null);
   }, [activeFolderId]);
 
-  const folderCount = (folder) => {
-    const ids = new Set(folder?.setIds || []);
-    return sets.filter((s) => ids.has(s.id)).length;
-  };
+  const folderCountMap = useMemo(() => {
+    const validSetIds = new Set(sets.map((s) => s.id));
+    const map = new Map();
+    for (const folder of folders) {
+      let count = 0;
+      for (const sid of (folder?.setIds || [])) {
+        if (validSetIds.has(sid)) count += 1;
+      }
+      map.set(folder.id, count);
+    }
+    return map;
+  }, [sets, folders]);
 
   const submitCreate = (e) => {
     e.preventDefault();
     const trimmed = newName.trim();
     if (!trimmed) return;
-    if (isGuest) {
-      if (onOpenAuth) onOpenAuth('/home?tab=my-sets');
-      return;
-    }
     if (onCreateFolder) onCreateFolder(trimmed);
     setNewName('');
     setIsCreating(false);
@@ -59,20 +64,12 @@ export default function WorkspaceSidebar({
   };
 
   const handleSelectAllSets = () => {
-    if (isGuest) {
-      if (onOpenAuth) onOpenAuth('/home?tab=my-sets');
-      return;
-    }
     if (onClearFolderFilter) onClearFolderFilter();
     else if (onOpenFolder) onOpenFolder(null);
     if (subView !== 'my_sets' && onSwitchTab) onSwitchTab('my_sets');
   };
 
   const handleSelectFolder = (folderId, isCurrentlySelected) => {
-    if (isGuest) {
-      if (onOpenAuth) onOpenAuth('/home?tab=my-sets');
-      return;
-    }
     if (subView !== 'my_sets') {
       if (onOpenFolder) onOpenFolder(folderId);
       if (onSwitchTab) onSwitchTab('my_sets');
@@ -90,7 +87,13 @@ export default function WorkspaceSidebar({
 
   return (
     <>
-      <aside id="quizlet-sidebar" className="quizlet-sidebar" aria-label="Điều hướng và thư mục học tập">
+      <aside
+        id="quizlet-sidebar"
+        className="quizlet-sidebar"
+        aria-label="Điều hướng và thư mục học tập"
+        hidden={isCollapsed}
+        aria-hidden={isCollapsed || undefined}
+      >
         {/* Primary Navigation — 4 core workspace features */}
         <nav className="quizlet-sidebar-group quizlet-sidebar-nav" aria-label="Điều hướng không gian học tập">
           <div className="quizlet-sidebar-heading">KHÁM PHÁ &amp; HỌC TẬP</div>
@@ -247,7 +250,7 @@ export default function WorkspaceSidebar({
                         aria-hidden="true"
                       />
                       <span className="quizlet-sidebar-folder-name">{f.name}</span>
-                      <span className="quizlet-sidebar-folder-count">{folderCount(f)}</span>
+                      <span className="quizlet-sidebar-folder-count">{folderCountMap.get(f.id) || 0}</span>
                     </button>
                     {isSelected && (
                       <div className="quizlet-sidebar-folder-actions">
@@ -288,18 +291,25 @@ export default function WorkspaceSidebar({
         )}
       </aside>
 
-      <DeleteFolderModal
-        isOpen={Boolean(deleteFolderTarget)}
-        folder={deleteFolderTarget}
-        setCount={deleteFolderTarget ? folderCount(deleteFolderTarget) : 0}
-        onClose={() => setDeleteFolderTarget(null)}
-        onConfirmDelete={(mode) => {
-          if (deleteFolderTarget && onDeleteFolder) {
-            onDeleteFolder(deleteFolderTarget.id, { deleteSets: mode === 'deleteSets' });
-          }
-          setDeleteFolderTarget(null);
-        }}
-      />
+      {deleteFolderTarget && (
+        <DeleteFolderModal
+          folder={folders.find((f) => f.id === deleteFolderTarget.id) || deleteFolderTarget}
+          sets={sets}
+          folders={folders}
+          onMoveSelected={(selectedIds, targetFolderId, sourceFolderId) => {
+            if (onMoveSets) onMoveSets(selectedIds, targetFolderId, sourceFolderId);
+          }}
+          onDeleteFolderKeepSets={(folderId) => {
+            if (onDeleteFolder) onDeleteFolder(folderId);
+            setDeleteFolderTarget(null);
+          }}
+          onDeleteFolderAndSets={(folderId) => {
+            if (onDeleteFolder) onDeleteFolder(folderId);
+            setDeleteFolderTarget(null);
+          }}
+          onClose={() => setDeleteFolderTarget(null)}
+        />
+      )}
     </>
   );
 }

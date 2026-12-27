@@ -2,11 +2,10 @@ import React, { useMemo, useState, useEffect, useRef } from 'react';
 import {
   Folder, Plus, PlusCircle, FolderPlus,
   Search, Pencil, Trash2, Check, X, Sparkles,
-  Layers, MoreHorizontal, MessageSquarePlus, Flame, ChevronDown,
+  Layers, MoreHorizontal, Flame, ChevronDown,
 } from 'lucide-react';
 import { getSRSStats, getTodayDateString } from '../services/srsEngine';
 import { getSpellingProgress } from '../services/storage';
-import DeleteFolderModal from './DeleteFolderModal.jsx';
 import BatchFillModal from './BatchFillModal.jsx';
 
 function formatTitle(text) {
@@ -32,8 +31,6 @@ export default function LibraryHome({
   onOpenCreateVocab,
   onOpenImport,
   onUpdateSet,
-  onOpenFeedback,
-  isSidebarCollapsed = false,
   dueCardsCount = 0,
   weakCardsCount = 0,
   onStartMicroSprint,
@@ -45,11 +42,8 @@ export default function LibraryHome({
 }) {
   const [isCreating, setIsCreating] = useState(false);
   const [newName, setNewName] = useState('');
-  const [editingId, setEditingId] = useState(null);
-  const [editName, setEditName] = useState('');
   const [editingSetId, setEditingSetId] = useState(null);
   const [editSetTitle, setEditSetTitle] = useState('');
-  const [deleteFolderTarget, setDeleteFolderTarget] = useState(null);
   const [batchFillTargetSet, setBatchFillTargetSet] = useState(null);
   const [mainSearchQuery, setMainSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState('recent'); // 'recent' | 'az' | 'due'
@@ -98,7 +92,6 @@ export default function LibraryHome({
   const activeFolder = activeFolderId ? (folders.find((f) => f.id === activeFolderId) || folders[0] || null) : null;
 
   useEffect(() => {
-    setEditingId(null);
     setEditingSetId(null);
     setOpenRowMenuId(null);
     setMoveSubmenuSetId(null);
@@ -282,22 +275,11 @@ export default function LibraryHome({
     setIsCreating(false);
   };
 
-  const submitRename = (e) => {
-    if (e) e.preventDefault();
-    if (!editName.trim() || !onRenameFolder || !editingId) return;
-    onRenameFolder(editingId, editName.trim());
-    setEditingId(null);
-  };
-
   const submitRenameSet = (e) => {
     if (e) e.preventDefault();
     if (!editSetTitle.trim() || !onRenameSet || !editingSetId) return;
     onRenameSet(editingSetId, editSetTitle.trim());
     setEditingSetId(null);
-  };
-
-  const handleDeleteFolder = (f) => {
-    setDeleteFolderTarget(f);
   };
 
   const handleMoveSetToFolder = (setId, targetFolderId) => {
@@ -902,26 +884,6 @@ export default function LibraryHome({
           )}
         </section>
       </div>
-
-      {deleteFolderTarget && (
-        <DeleteFolderModal
-          folder={folders.find((f) => f.id === deleteFolderTarget.id) || deleteFolderTarget}
-          sets={sets}
-          folders={folders}
-          onMoveSelected={(selectedIds, targetFolderId, sourceFolderId) => {
-            if (onMoveSets) onMoveSets(selectedIds, targetFolderId, sourceFolderId);
-          }}
-          onDeleteFolderKeepSets={(folderId) => {
-            if (onDeleteFolder) onDeleteFolder(folderId);
-            setDeleteFolderTarget(null);
-          }}
-          onDeleteFolderAndSets={(folderId) => {
-            if (onDeleteFolder) onDeleteFolder(folderId);
-            setDeleteFolderTarget(null);
-          }}
-          onClose={() => setDeleteFolderTarget(null)}
-        />
-      )}
 
       {batchFillTargetSet && (
         <BatchFillModal

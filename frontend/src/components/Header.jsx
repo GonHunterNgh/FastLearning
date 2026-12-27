@@ -229,11 +229,7 @@ export default function Header({
               <button
                 type="button"
                 className={`header-sidebar-toggle ${isSidebarCollapsed ? 'is-collapsed' : ''}`}
-                onClick={(e) => {
-                  if (onToggleSidebar) {
-                    onToggleSidebar(e);
-                  }
-                }}
+                onClick={(e) => onToggleSidebar(e)}
                 title={isSidebarCollapsed ? 'Mở thanh điều hướng' : 'Thu gọn thanh điều hướng'}
                 aria-label={isSidebarCollapsed ? 'Mở thanh điều hướng' : 'Thu gọn thanh điều hướng'}
                 aria-controls="quizlet-sidebar"
@@ -1208,6 +1204,20 @@ export default function Header({
                       )}
                     </>
                   )}
+                </button>
+              )}
+
+              {typeof onOpenFeedback === 'function' && (
+                <button
+                  type="button"
+                  className="mobile-drawer-nav-item"
+                  onClick={() => {
+                    setIsDrawerOpen(false);
+                    onOpenFeedback();
+                  }}
+                >
+                  <MessageSquare size={18} color="var(--accent-blue)" />
+                  <span>Báo lỗi &amp; Góp ý</span>
                 </button>
               )}
 

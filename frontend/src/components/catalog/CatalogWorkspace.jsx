@@ -367,25 +367,24 @@ export default function CatalogWorkspace({
       className={`catalog-workspace quizlet-dashboard-layout ${isSidebarCollapsed ? 'sidebar-collapsed' : ''}`}
       data-subview={subView}
     >
-      {!isSidebarCollapsed && (
-        <WorkspaceSidebar
-          subView={subView}
-          onSwitchTab={switchTab}
-          catalogCount={Number(manifest?.totalPublishedSets || 0)}
-          mySetsCount={sets.length + enrolledSets.length}
-          sets={sets}
-          folders={folders}
-          activeFolderId={activeFolderId}
-          isGuest={isGuest}
-          onOpenFolder={libraryHomeProps.onOpenFolder}
-          onClearFolderFilter={libraryHomeProps.onClearFolderFilter}
-          onCreateFolder={libraryHomeProps.onCreateFolder}
-          onRenameFolder={libraryHomeProps.onRenameFolder}
-          onDeleteFolder={libraryHomeProps.onDeleteFolder}
-          onOpenFeedback={libraryHomeProps.onOpenFeedback}
-          onOpenAuth={onOpenAuth}
-        />
-      )}
+      <WorkspaceSidebar
+        subView={subView}
+        onSwitchTab={switchTab}
+        catalogCount={Number(manifest?.totalPublishedSets || 0)}
+        mySetsCount={sets.length + enrolledSets.length}
+        sets={sets}
+        folders={folders}
+        activeFolderId={activeFolderId}
+        isGuest={isGuest}
+        isCollapsed={isSidebarCollapsed}
+        onOpenFolder={libraryHomeProps.onOpenFolder}
+        onClearFolderFilter={libraryHomeProps.onClearFolderFilter}
+        onCreateFolder={libraryHomeProps.onCreateFolder}
+        onRenameFolder={libraryHomeProps.onRenameFolder}
+        onDeleteFolder={libraryHomeProps.onDeleteFolder}
+        onMoveSets={libraryHomeProps.onMoveSets}
+        onOpenFeedback={libraryHomeProps.onOpenFeedback}
+      />
 
       <div className="catalog-workspace-main">
         {/* Tablet-only (769–960px) switcher + Catalog quick actions; hidden on Desktop (>960px) for my_sets/dictionary */}
