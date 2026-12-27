@@ -80,10 +80,11 @@ test('LibraryHome.jsx cấu trúc semantic và quản lý thư mục chuẩn t�
     return fs.existsSync(fromRoot) ? fromRoot : path.resolve(clean);
   };
   const jsx = fs.readFileSync(srcPath('src/components/LibraryHome.jsx'), 'utf8');
+  const sidebarJsx = fs.readFileSync(srcPath('src/components/catalog/WorkspaceSidebar.jsx'), 'utf8');
   assert.match(jsx, /lib-home/, 'phải có className lib-home');
-  assert.match(jsx, /quizlet-sidebar/, 'phải có sidebar điều hướng thư mục');
-  assert.match(jsx, /quizlet-sidebar-folder-name/, 'phải có tên thư mục trong sidebar');
-  assert.match(jsx, /quizlet-sidebar-folder-actions/, 'phải có thao tác thư mục trực tiếp tại sidebar (Ảnh 5)');
+  assert.match(sidebarJsx, /quizlet-sidebar/, 'phải có sidebar điều hướng thư mục');
+  assert.match(sidebarJsx, /quizlet-sidebar-folder-name/, 'phải có tên thư mục trong sidebar');
+  assert.match(sidebarJsx, /quizlet-sidebar-folder-actions/, 'phải có thao tác thư mục trực tiếp tại sidebar (Ảnh 5)');
 });
 
 test('SettingsModal.jsx có cơ chế dọn dẹp âm thanh (stopAudio) khi đóng modal hoặc đổi giọng thử', async () => {

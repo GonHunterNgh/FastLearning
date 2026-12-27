@@ -10,6 +10,7 @@ const __dirname = dirname(__filename);
 
 test('LibraryHome: renders folders without All Sets tile, supports search, rename and delete set', () => {
   const librarySource = readFileSync(join(__dirname, '../src/components/LibraryHome.jsx'), 'utf8');
+  const sidebarSource = readFileSync(join(__dirname, '../src/components/catalog/WorkspaceSidebar.jsx'), 'utf8');
 
   // Must accept onDeleteSet prop
   assert.ok(librarySource.includes('onDeleteSet'), 'LibraryHome must accept onDeleteSet prop');
@@ -18,7 +19,7 @@ test('LibraryHome: renders folders without All Sets tile, supports search, renam
   assert.ok(!librarySource.includes('lib-folder-name">Tất cả học phần<'), 'Must not render All Sets tile');
 
   // Must render folders via folders.map
-  assert.ok(librarySource.includes('folders.map'), 'Must render folder list');
+  assert.ok(librarySource.includes('folders.map') || sidebarSource.includes('folders.map'), 'Must render folder list');
 
   // Fallback to folders[0] when no active folder
   assert.ok(
@@ -28,7 +29,7 @@ test('LibraryHome: renders folders without All Sets tile, supports search, renam
 
   // Must have banner when folders.length === 0
   assert.ok(
-    librarySource.includes('Bạn chưa có thư mục nào. Hãy tạo thư mục đầu tiên để bắt đầu thêm học phần!'),
+    sidebarSource.includes('Bạn chưa có thư mục nào.'),
     'Must show friendly banner when no folders exist'
   );
 

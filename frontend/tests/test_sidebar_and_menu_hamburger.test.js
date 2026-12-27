@@ -73,9 +73,9 @@ test('Group C5: App.jsx conditionally supplies onToggleSidebar only when sidebar
   );
 });
 
-test('Group C6: LibraryHome.jsx sets id="quizlet-sidebar" for a11y pairing', () => {
-  const libContent = readSrc('src/components/LibraryHome.jsx');
-  assert.match(libContent, /<aside[^>]*id=['"]quizlet-sidebar['"]/, 'LibraryHome aside must have id="quizlet-sidebar"');
+test('Group C6: WorkspaceSidebar.jsx sets id="quizlet-sidebar" for a11y pairing', () => {
+  const sidebarContent = readSrc('src/components/catalog/WorkspaceSidebar.jsx');
+  assert.match(sidebarContent, /<aside[^>]*id=['"]quizlet-sidebar['"]/, 'WorkspaceSidebar aside must have id="quizlet-sidebar"');
 });
 
 test('Group C7: Breakpoint constants match between Header resize handling and CSS rules', () => {
@@ -84,4 +84,22 @@ test('Group C7: Breakpoint constants match between Header resize handling and CS
   assert.match(headerContent, /innerWidth\s*>\s*768/, 'Header.jsx must auto-close drawer when window.innerWidth > 768');
   assert.match(css, /@media\s*\(\s*max-width:\s*960px\s*\)/, 'CSS must have max-width: 960px rule');
   assert.match(css, /@media\s*\(\s*max-width:\s*768px\s*\)/, 'CSS must have max-width: 768px rule');
+});
+
+test('Group C8: WorkspaceSidebar DeleteFolderModal contract, tablet switcher specificity & mobile drawer feedback entry', () => {
+  const sidebarContent = readSrc('src/components/catalog/WorkspaceSidebar.jsx');
+  const headerContent = readSrc('src/components/Header.jsx');
+  const css11 = readSrc('src/styles/11-library-home-and-contrast.css');
+
+  // DeleteFolderModal must receive its real contract props (never onConfirmDelete)
+  assert.match(sidebarContent, /onDeleteFolderKeepSets=/, 'WorkspaceSidebar must pass onDeleteFolderKeepSets to DeleteFolderModal');
+  assert.match(sidebarContent, /onMoveSelected=/, 'WorkspaceSidebar must pass onMoveSelected to DeleteFolderModal');
+  assert.doesNotMatch(sidebarContent, /onConfirmDelete=/, 'WorkspaceSidebar must not pass unsupported onConfirmDelete prop');
+
+  // Tablet 769-960px rule must match [data-subview] specificity and desktop hide must be scoped to >=961px
+  assert.match(css11, /@media\s*\(\s*min-width:\s*961px\s*\)\s*\{[\s\S]*?\.catalog-workspace\[data-subview="my_sets"\]\s+\.catalog-top-switcher/, 'Desktop switcher hide must be scoped to min-width: 961px');
+  assert.match(css11, /@media\s*\(\s*min-width:\s*769px\s*\)\s+and\s+\(\s*max-width:\s*960px\s*\)\s*\{[\s\S]*?\.catalog-workspace\[data-subview\]\s+\.catalog-top-switcher[\s\S]*?display:\s*flex/, 'Tablet switcher rule must display: flex across all subviews');
+
+  // Mobile drawer must retain a feedback entry when pills are hidden on <=768px
+  assert.match(headerContent, /mobile-drawer-nav-item[\s\S]*?onOpenFeedback\(\)/, 'Header mobile drawer must provide a Feedback action');
 });

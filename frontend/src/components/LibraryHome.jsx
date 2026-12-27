@@ -2,11 +2,10 @@ import React, { useMemo, useState, useEffect, useRef } from 'react';
 import {
   Folder, Plus, PlusCircle, FolderPlus,
   Search, Pencil, Trash2, Check, X, Sparkles,
-  Layers, MoreHorizontal, MessageSquarePlus, Flame, ChevronDown,
+  Layers, MoreHorizontal, Flame, ChevronDown,
 } from 'lucide-react';
 import { getSRSStats, getTodayDateString } from '../services/srsEngine';
 import { getSpellingProgress } from '../services/storage';
-import DeleteFolderModal from './DeleteFolderModal.jsx';
 import BatchFillModal from './BatchFillModal.jsx';
 
 function formatTitle(text) {
@@ -32,8 +31,6 @@ export default function LibraryHome({
   onOpenCreateVocab,
   onOpenImport,
   onUpdateSet,
-  onOpenFeedback,
-  isSidebarCollapsed = false,
   dueCardsCount = 0,
   weakCardsCount = 0,
   onStartMicroSprint,
@@ -45,11 +42,8 @@ export default function LibraryHome({
 }) {
   const [isCreating, setIsCreating] = useState(false);
   const [newName, setNewName] = useState('');
-  const [editingId, setEditingId] = useState(null);
-  const [editName, setEditName] = useState('');
   const [editingSetId, setEditingSetId] = useState(null);
   const [editSetTitle, setEditSetTitle] = useState('');
-  const [deleteFolderTarget, setDeleteFolderTarget] = useState(null);
   const [batchFillTargetSet, setBatchFillTargetSet] = useState(null);
   const [mainSearchQuery, setMainSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState('recent'); // 'recent' | 'az' | 'due'
@@ -98,7 +92,6 @@ export default function LibraryHome({
   const activeFolder = activeFolderId ? (folders.find((f) => f.id === activeFolderId) || folders[0] || null) : null;
 
   useEffect(() => {
-    setEditingId(null);
     setEditingSetId(null);
     setOpenRowMenuId(null);
     setMoveSubmenuSetId(null);
@@ -282,22 +275,11 @@ export default function LibraryHome({
     setIsCreating(false);
   };
 
-  const submitRename = (e) => {
-    if (e) e.preventDefault();
-    if (!editName.trim() || !onRenameFolder || !editingId) return;
-    onRenameFolder(editingId, editName.trim());
-    setEditingId(null);
-  };
-
   const submitRenameSet = (e) => {
     if (e) e.preventDefault();
     if (!editSetTitle.trim() || !onRenameSet || !editingSetId) return;
     onRenameSet(editingSetId, editSetTitle.trim());
     setEditingSetId(null);
-  };
-
-  const handleDeleteFolder = (f) => {
-    setDeleteFolderTarget(f);
   };
 
   const handleMoveSetToFolder = (setId, targetFolderId) => {
@@ -317,167 +299,8 @@ export default function LibraryHome({
   };
 
   return (
-    <div className={'lib-home quizlet-dashboard-layout' + (isSidebarCollapsed ? ' sidebar-collapsed' : '')}>
-      {/* Left Sidebar Navigation (Desktop > 960px, Flush-Left Sticky) */}
-      {!isSidebarCollapsed && (
-        <aside id="quizlet-sidebar" className="quizlet-sidebar" aria-label="Thư mục học tập">
-          <div className="quizlet-sidebar-group">
-            <div className="quizlet-sidebar-heading lib-sidebar-heading-row">
-              <span>THƯ MỤC CỦA BẠN</span>
-              <button
-                type="button"
-                className="btn btn-ghost btn-xs lib-sidebar-add-btn"
-                onClick={() => setIsCreating((v) => !v)}
-                title="Tạo thư mục mới"
-                aria-label="Tạo thư mục mới"
-              >
-                <Plus size={14} />
-              </button>
-            </div>
-
-            {isCreating && (
-              <form onSubmit={submitCreate} className="lib-inline-form lib-sidebar-inline-form">
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="Tên thư mục mới..."
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  autoFocus
-                />
-                <div className="lib-sidebar-inline-actions">
-                  <button type="submit" className="btn btn-primary btn-sm" disabled={!newName.trim()}>
-                    <Check size={12} />
-                    <span>Tạo</span>
-                  </button>
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setIsCreating(false); setNewName(''); }}>
-                    <X size={12} />
-                  </button>
-                </div>
-              </form>
-            )}
-
-            <div className={`quizlet-sidebar-item-row ${!activeFolderId ? 'folder-active' : ''}`}>
-              <button
-                type="button"
-                className={`quizlet-sidebar-item ${!activeFolderId ? 'folder-active' : ''}`}
-                onClick={() => {
-                  if (onClearFolderFilter) onClearFolderFilter();
-                  else if (onOpenFolder) onOpenFolder(null);
-                }}
-                title="Xem tất cả học phần của bạn"
-              >
-                <Layers size={17} color={!activeFolderId ? 'var(--accent-blue)' : 'var(--text-secondary)'} />
-                <span className="quizlet-sidebar-folder-name">Tất cả học phần</span>
-                <span className="quizlet-sidebar-folder-count">{sets.length}</span>
-              </button>
-            </div>
-
-            {folders.length === 0 && (
-              <div className="lib-sidebar-empty-hint">
-                Bạn chưa có thư mục nào. Hãy tạo thư mục đầu tiên để bắt đầu thêm học phần!
-              </div>
-            )}
-
-            {folders.map((f) => {
-              const isSelected = f.id === (activeFolder?.id || activeFolderId);
-              if (editingId === f.id) {
-                return (
-                  <form key={f.id} onSubmit={submitRename} className="lib-inline-form lib-sidebar-inline-form">
-                    <input
-                      type="text"
-                      className="form-input"
-                      value={editName}
-                      onChange={(e) => setEditName(e.target.value)}
-                      autoFocus
-                    />
-                    <div className="lib-sidebar-inline-actions">
-                      <button type="submit" className="btn btn-primary btn-sm" disabled={!editName.trim()}>
-                        <Check size={12} />
-                      </button>
-                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditingId(null)}>
-                        <X size={12} />
-                      </button>
-                    </div>
-                  </form>
-                );
-              }
-              return (
-                <div
-                  key={f.id}
-                  className={`quizlet-sidebar-item-row ${isSelected ? 'folder-active' : ''}`}
-                >
-                  <button
-                    type="button"
-                    className={`quizlet-sidebar-item ${isSelected ? 'folder-active' : ''}`}
-                    onClick={() => {
-                      if (isSelected) {
-                        if (onClearFolderFilter) onClearFolderFilter();
-                        else if (onOpenFolder) onOpenFolder(null);
-                      } else if (onOpenFolder) {
-                        onOpenFolder(f.id);
-                      }
-                    }}
-                    title={isSelected ? 'Bấm để bỏ lọc (Xem tất cả)' : `Mở thư mục ${f.name}`}
-                  >
-                    <Folder size={17} color={isSelected ? 'var(--accent-blue)' : (f.color || 'currentColor')} />
-                    <span className="quizlet-sidebar-folder-name">{f.name}</span>
-                    <span className="quizlet-sidebar-folder-count">{folderCount(f)}</span>
-                  </button>
-                  {isSelected && (
-                    <div className="quizlet-sidebar-folder-actions">
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-icon btn-xs"
-                        title="Đổi tên thư mục"
-                        aria-label="Đổi tên thư mục"
-                        onClick={(e) => { e.stopPropagation(); setEditingId(f.id); setEditName(f.name); }}
-                      >
-                        <Pencil size={12} />
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-icon btn-xs lib-danger"
-                        title="Xóa thư mục"
-                        aria-label="Xóa thư mục"
-                        onClick={(e) => { e.stopPropagation(); handleDeleteFolder(f); }}
-                      >
-                        <Trash2 size={12} />
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-
-            <button
-              type="button"
-              className="quizlet-sidebar-item quizlet-sidebar-new-folder"
-              onClick={() => setIsCreating((v) => !v)}
-            >
-              <Plus size={17} />
-              <span>Thư mục mới</span>
-            </button>
-          </div>
-
-          {typeof onOpenFeedback === 'function' && (
-            <div className="quizlet-sidebar-group quizlet-sidebar-feedback-group">
-              <div className="quizlet-sidebar-heading">CỘNG ĐỒNG</div>
-              <button
-                type="button"
-                className="quizlet-sidebar-item quizlet-sidebar-feedback-btn"
-                onClick={onOpenFeedback}
-                title="Gửi góp ý, báo lỗi hoặc đề xuất tính năng mới"
-              >
-                <MessageSquarePlus size={17} />
-                <span>Góp ý &amp; Đóng góp</span>
-              </button>
-            </div>
-          )}
-        </aside>
-      )}
-
-      {/* Right Main Column */}
+    <div className="lib-home">
+      {/* Right Main Column (Left Sidebar lives in unified WorkspaceSidebar shell) */}
       <div className="quizlet-dashboard-main">
         {/* 1. Workspace Header Bar */}
         <header className="lib-workspace-header">
@@ -1061,26 +884,6 @@ export default function LibraryHome({
           )}
         </section>
       </div>
-
-      {deleteFolderTarget && (
-        <DeleteFolderModal
-          folder={folders.find((f) => f.id === deleteFolderTarget.id) || deleteFolderTarget}
-          sets={sets}
-          folders={folders}
-          onMoveSelected={(selectedIds, targetFolderId, sourceFolderId) => {
-            if (onMoveSets) onMoveSets(selectedIds, targetFolderId, sourceFolderId);
-          }}
-          onDeleteFolderKeepSets={(folderId) => {
-            if (onDeleteFolder) onDeleteFolder(folderId);
-            setDeleteFolderTarget(null);
-          }}
-          onDeleteFolderAndSets={(folderId) => {
-            if (onDeleteFolder) onDeleteFolder(folderId);
-            setDeleteFolderTarget(null);
-          }}
-          onClose={() => setDeleteFolderTarget(null)}
-        />
-      )}
 
       {batchFillTargetSet && (
         <BatchFillModal
