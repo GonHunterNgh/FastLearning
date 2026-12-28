@@ -79,6 +79,21 @@ export async function playPhonemeAudio(phonemeId) {
   } catch (_) {}
 }
 
+const POS_ALIAS_MAP = {
+  noun: 'n',
+  verb: 'v',
+  adjective: 'adj',
+  adverb: 'adv',
+  preposition: 'prep',
+  conjunction: 'conj',
+  pronoun: 'pron',
+};
+
+export function normalizePosTag(pos) {
+  const clean = String(pos || '').trim().toLowerCase().replace(/\.+$/, '');
+  return POS_ALIAS_MAP[clean] || clean;
+}
+
 /**
  * Shared POS-aware card deduplication for single & batch saves in DictionaryView.
  * Treats missing-POS cards as matching any POS for the same headword, while allowing
@@ -87,13 +102,17 @@ export async function playPhonemeAudio(phonemeId) {
 export function isDuplicateDictionaryCard(cards, entry) {
   const normWord = String(entry?.word || '').trim().toLowerCase();
   if (!normWord) return false;
-  const normEntryPos = String(entry?.pos || '').trim().toLowerCase();
-  const legacyTerm = normEntryPos ? `${normWord} (${normEntryPos})` : normWord;
+  const normEntryPos = normalizePosTag(entry?.pos);
   return (cards || []).some((c) => {
-    const normCard = String(c?.term || '').trim().toLowerCase();
-    const normCardPos = String(c?.pos || '').trim().toLowerCase();
-    if (normCard === legacyTerm) return true;
-    if (normCard !== normWord) return false;
-    return !normEntryPos || !normCardPos || normCardPos === normEntryPos;
+    const rawTerm = String(c?.term || '').trim().toLowerCase();
+    let cardHeadword = rawTerm;
+    let cardPos = normalizePosTag(c?.pos);
+    const legacyMatch = rawTerm.match(/^(.+?)\s*\(([^)]+)\)$/);
+    if (legacyMatch) {
+      cardHeadword = legacyMatch[1].trim();
+      if (!cardPos) cardPos = normalizePosTag(legacyMatch[2]);
+    }
+    if (cardHeadword !== normWord) return false;
+    return !normEntryPos || !cardPos || cardPos === normEntryPos;
   });
 }

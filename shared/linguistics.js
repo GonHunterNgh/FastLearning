@@ -67,7 +67,8 @@ const UK_OUR_EXCEPTIONS = new Set([
 
 function ukToUsLemmaVariant(w) {
   if (!/^[a-z]{5,}$/.test(w)) return null;
-  if (w.endsWith('our') && UK_OUR_EXCEPTIONS.has(w)) return null;
+  const baseOur = w.endsWith('ours') ? w.slice(0, -1) : w;
+  if (baseOur.endsWith('our') && UK_OUR_EXCEPTIONS.has(baseOur)) return null;
   const v = w
     .replace(/^(defen|offen|preten|licen)ce(s|d)?$/, '$1se$2')
     .replace(/^practis(e|es|ed|ing)$/, 'practic$1')
@@ -100,7 +101,6 @@ export function lemmaCandidates(word) {
 
   if (IRREGULAR_MAP[w] && !AMBIGUOUS_WORDS.has(w)) push(IRREGULAR_MAP[w]);
   push(w);
-  if (IRREGULAR_MAP[w] && AMBIGUOUS_WORDS.has(w)) push(IRREGULAR_MAP[w]);
 
   const usVariant = ukToUsLemmaVariant(w);
   if (usVariant) push(usVariant);
@@ -150,6 +150,16 @@ export function lemmaCandidates(word) {
     push(stem + 'e');
     if (w.endsWith('iest')) push(w.slice(0, -4) + 'y');
   }
+
+  // Apply UK->US normalization on extracted stems as well (e.g. colours->colour->color, organised->organise->organize)
+  const snapLen = out.length;
+  for (let i = 0; i < snapLen; i += 1) {
+    const stemUs = ukToUsLemmaVariant(out[i]);
+    if (stemUs) push(stemUs);
+  }
+
+  // Ambiguous irregulars (e.g. bases->basis, wound->wind) stay AFTER regular stems (bases->base)
+  if (IRREGULAR_MAP[w] && AMBIGUOUS_WORDS.has(w)) push(IRREGULAR_MAP[w]);
 
   return out;
 }

@@ -312,9 +312,11 @@ class _SuggestIndexCache:
                 continue
             meaning_display = ((r[7] or "").strip() or (r[3] or "").strip())
             meaning_search = f"{(r[7] or '').strip()} {(r[3] or '').strip()}".strip().lower()
+            short_parts = {p.strip().lower() for p in re.split(r"[,;/]", r[7] or "") if p.strip()}
             if wl in by_word:
                 if meaning_search and meaning_search not in by_word[wl]["meaning_lower"]:
                     by_word[wl]["meaning_lower"] = f"{by_word[wl]['meaning_lower']} {meaning_search}".strip()
+                by_word[wl]["short_parts"].update(short_parts)
                 continue
             item = {
                 "lemma_id": r[0],
@@ -323,6 +325,7 @@ class _SuggestIndexCache:
                 "pos": r[2] or "",
                 "meaning": meaning_display,
                 "meaning_lower": meaning_search,
+                "short_parts": short_parts,
                 "cefr": r[4] or "",
                 "rank": r[5] if r[5] is not None else 999999,
                 "source_kind": r[6] or "base",
@@ -367,13 +370,14 @@ def _lookup_wordbank_sync(
         return None
 
     inferred_pos = infer_pos_from_context(raw_term, context or "") if context else None
-    pos_matched = bool(inferred_pos and any((r.pos or "").lower() == inferred_pos for r in rows))
+    norm_inferred = _norm_pos(inferred_pos) if inferred_pos else ""
+    pos_matched = bool(norm_inferred and any(_norm_pos(r.pos) == norm_inferred for r in rows))
     cand_order = {c: idx for idx, c in enumerate(candidates)}
 
     def _sort_key(r: WordBankLemma) -> tuple[int, int, int]:
         wl = (r.word or "").strip().lower()
         exact_pen = 0 if wl == norm else 1
-        pos_pen = 0 if (inferred_pos and (r.pos or "").lower() == inferred_pos) else 1
+        pos_pen = 0 if (norm_inferred and _norm_pos(r.pos) == norm_inferred) else 1
         rank = r.frequency_rank if r.frequency_rank is not None else 999999
         return (pos_pen, exact_pen, cand_order.get(wl, 50) * 100000 + rank)
 
@@ -396,7 +400,7 @@ def _lookup_wordbank_sync(
 
 def _build_fallback_entry(norm: str, fallback: dict[str, Any]) -> dict[str, Any]:
     fb_word = fallback.get("lemma") or fallback.get("term") or norm
-    fb_pos = fallback.get("posTag") or ""
+    fb_pos = _norm_pos(fallback.get("posTag"))
     raw_fb_ipa = fallback.get("ipa") or ""
     raw_fb_ipa_us = fallback.get("ipaUs") or raw_fb_ipa
     fb_ipa = normalize_to_cambridge_ipa(raw_fb_ipa, accent="uk", word=fb_word) if raw_fb_ipa else ""
@@ -436,10 +440,25 @@ def _escape_like(value: str) -> str:
 
 def _lookup_vietnamese_wordbank_sync(db: Session, norm: str, raw_term: str) -> dict[str, Any] | None:
     norm_low = norm.lower()
-    pattern = f"%{_escape_like(norm)}%"
+    esc = _escape_like(norm_low)
+    pattern = f"%{esc}%"
+    short_col = func.lower(WordBankLemma.short_meaning_vi)
+    part_exact = (
+        short_col.like(f"{esc},%", escape="\\")
+        | short_col.like(f"{esc};%", escape="\\")
+        | short_col.like(f"{esc}/%", escape="\\")
+        | short_col.like(f"%, {esc}", escape="\\")
+        | short_col.like(f"%; {esc}", escape="\\")
+        | short_col.like(f"%/ {esc}", escape="\\")
+        | short_col.like(f"%,{esc}", escape="\\")
+        | short_col.like(f"%, {esc},%", escape="\\")
+        | short_col.like(f"%; {esc};%", escape="\\")
+        | short_col.like(f"%,{esc},%", escape="\\")
+    )
     exact_priority = case(
-        (func.lower(WordBankLemma.short_meaning_vi) == norm_low, 0),
-        else_=1,
+        (short_col == norm_low, 0),
+        (part_exact, 1),
+        else_=2,
     )
     rows: list[WordBankLemma] = (
         db.query(WordBankLemma)
@@ -572,16 +591,20 @@ def dict_suggest(
     items = _suggest_cache.get_items(db)
     prefix_hits: list[dict[str, Any]] = []
     substr_hits: list[dict[str, Any]] = []
-    vi_hits: list[dict[str, Any]] = []
+    vi_exact: list[dict[str, Any]] = []
+    vi_substr: list[dict[str, Any]] = []
     is_vi = _has_vietnamese_diacritics(ql)
 
     for it in items:
         tl = it["term_lower"]
         if is_vi:
-            if len(ql) >= 2 and ql in it.get("meaning_lower", ""):
-                vi_hits.append(it)
-                if len(vi_hits) >= limit:
-                    break
+            if len(ql) >= 2:
+                if ql in it.get("short_parts", ()):
+                    vi_exact.append(it)
+                    if len(vi_exact) >= limit:
+                        break
+                elif ql in it.get("meaning_lower", "") and len(vi_substr) < limit:
+                    vi_substr.append(it)
         elif tl.startswith(ql):
             prefix_hits.append(it)
             if len(prefix_hits) >= limit:
@@ -589,7 +612,7 @@ def dict_suggest(
         elif len(ql) >= 2 and ql in tl and len(substr_hits) < limit:
             substr_hits.append(it)
 
-    merged = (vi_hits if is_vi else (prefix_hits + substr_hits))[:limit]
+    merged = ((vi_exact + vi_substr) if is_vi else (prefix_hits + substr_hits))[:limit]
     return {
         "items": [
             {

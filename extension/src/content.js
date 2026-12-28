@@ -1294,6 +1294,18 @@
       if (isSetPageNow) mountQuizletImportFab();
     };
     window.addEventListener('popstate', syncQuizletFabForRoute);
+    if (typeof history !== 'undefined') {
+      for (const method of ['pushState', 'replaceState']) {
+        if (typeof history[method] === 'function') {
+          const orig = history[method].bind(history);
+          history[method] = function (...args) {
+            const ret = orig(...args);
+            syncQuizletFabForRoute();
+            return ret;
+          };
+        }
+      }
+    }
     if (typeof setInterval === 'function') {
       setInterval(syncQuizletFabForRoute, 1500);
     }

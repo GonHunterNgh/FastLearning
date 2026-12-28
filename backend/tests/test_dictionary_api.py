@@ -274,8 +274,8 @@ def test_lookup_vietnamese_query_matches_wordbank_without_logging_miss(client, d
 
 
 def test_lookup_vietnamese_exact_short_meaning_not_cutoff_by_high_freq_substrings(client, dict_db):
-    # Insert 25 high-frequency substring matches and 1 low-frequency exact match
-    for i in range(25):
+    # Insert 55 high-frequency substring matches (> limit 50) and 1 low-frequency part-exact match
+    for i in range(55):
         dict_db.add(WordBankLemma(
             lemma_id=f"subword{i}__n",
             word=f"subword{i}",
@@ -290,7 +290,7 @@ def test_lookup_vietnamese_exact_short_meaning_not_cutoff_by_high_freq_substring
         word="beautiful",
         pos="adj",
         frequency_rank=8500,
-        short_meaning_vi="đẹp",
+        short_meaning_vi="đẹp, xinh đẹp",
         meaning_vi="đẹp, xinh đẹp",
         status="published",
     ))
@@ -301,6 +301,47 @@ def test_lookup_vietnamese_exact_short_meaning_not_cutoff_by_high_freq_substring
     body = r.json()
     assert body["found"] is True
     assert body["matched_word"] == "beautiful"
+
+    # Suggest must ALSO rank exact Vietnamese short-meaning part ahead of high-freq substrings
+    from routes.dictionary_routes import _suggest_cache
+    _suggest_cache.invalidate()
+    rs = client.get("/api/dict/suggest", params={"q": "đẹp", "limit": 5})
+    assert rs.status_code == 200
+    assert rs.json()["items"][0]["term"] == "beautiful"
+
+
+def test_backend_lemma_candidates_ambiguous_and_uk_us_inflected():
+    from services.context_lookup_service import lemma_candidates
+    bases = lemma_candidates("bases")
+    assert bases[0] == "bases"
+    assert bases.index("base") < bases.index("basis")
+    assert "color" in lemma_candidates("colours")
+    assert "center" in lemma_candidates("centres")
+    assert "organize" in lemma_candidates("organised")
+    assert "flors" not in lemma_candidates("flours")
+    assert "contors" not in lemma_candidates("contours")
+    assert "curriculum" in lemma_candidates("curricula")
+
+
+def test_lookup_pos_alias_normalization_in_wordbank(client, dict_db):
+    dict_db.add(WordBankLemma(
+        lemma_id="sprint__verb",
+        word="sprint",
+        pos="verb",
+        ipa="/sprɪnt/",
+        ipa_us="/sprɪnt/",
+        cefr="B1",
+        frequency_rank=3000,
+        meaning_en="run at full speed",
+        meaning_vi="chạy nước rút",
+        short_meaning_vi="chạy nước rút",
+        status="published",
+    ))
+    dict_db.commit()
+    with patch("routes.dictionary_routes.lookup_word_with_context", new=AsyncMock(side_effect=AssertionError("should not call live fallback when WordBank already has verb"))):
+        r = client.get("/api/dict/lookup", params={"term": "sprint", "context": "I want to sprint fast."})
+    assert r.status_code == 200
+    assert r.json()["primary_lemma_id"] == "sprint__verb"
 
 
 def test_lookup_context_pos_mismatch_keeps_wordbank_when_fallback_pos_still_wrong(client, dict_db):

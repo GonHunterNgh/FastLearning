@@ -135,6 +135,7 @@ _IRREGULAR_MAP = {
     "crises": "crisis", "theses": "thesis", "hypotheses": "hypothesis",
     "diagnoses": "diagnosis", "bases": "basis", "appendices": "appendix",
     "parentheses": "parenthesis", "oases": "oasis", "stimuli": "stimulus", "radii": "radius",
+    "curricula": "curriculum", "strata": "stratum", "memoranda": "memorandum",
     "better": "good", "best": "good", "worse": "bad", "worst": "bad",
     "less": "little", "least": "little", "more": "much", "most": "much",
     "farther": "far", "furthest": "far", "further": "far",
@@ -283,7 +284,8 @@ _UK_OUR_EXCEPTIONS = {
 def uk_to_us_candidate(word: str) -> str | None:
     if len(word) < 5 or not word.isalpha():
         return None
-    if word.endswith("our") and word in _UK_OUR_EXCEPTIONS:
+    base_our = word[:-1] if word.endswith("ours") else word
+    if base_our.endswith("our") and base_our in _UK_OUR_EXCEPTIONS:
         return None
     v = word
     for pat, rep in (
@@ -323,9 +325,6 @@ def lemma_candidates(word: str) -> list[str]:
 
     push(w)
 
-    if w in _IRREGULAR_MAP and w in _AMBIGUOUS_WORDS:
-        push(_IRREGULAR_MAP[w])
-
     def undouble(s: str) -> str | None:
         if len(s) >= 2 and s[-1] == s[-2] and s[-1] not in "aeiou":
             return s[:-1]
@@ -363,11 +362,23 @@ def lemma_candidates(word: str) -> list[str]:
             stems.append(w[:-4] + "y")
         stems.extend([x for x in (undouble(stem), stem + "e", stem) if x])
 
+    # Apply UK->US variant on extracted stems too (e.g. colours->colour->color, organised->organise->organize)
+    extra_us: list[str] = []
+    for s in stems:
+        us_s = uk_to_us_candidate(s)
+        if us_s and us_s not in stems and us_s not in extra_us:
+            extra_us.append(us_s)
+    stems.extend(extra_us)
+
     # Rank CMUDict-verified stems before invalid truncated stems (e.g. acquire before acquir)
     in_cmu = [s for s in stems if _is_in_cmu(s)]
     not_cmu = [s for s in stems if s not in in_cmu]
     for s in in_cmu + not_cmu:
         push(s)
+
+    # Ambiguous irregulars (e.g. bases->basis, wound->wind) stay AFTER regular stems (bases->base)
+    if w in _IRREGULAR_MAP and w in _AMBIGUOUS_WORDS:
+        push(_IRREGULAR_MAP[w])
 
     return out
 

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -85,14 +86,29 @@ test('isDuplicateDictionaryCard: blocks missing-POS legacy card and allows disti
   // Legacy format "record (v)" blocks saving record (v) but allows record (n)
   assert.equal(isDuplicateDictionaryCard([{ term: 'record (v)', pos: '' }], { word: 'record', pos: 'v' }), true);
   assert.equal(isDuplicateDictionaryCard([{ term: 'record (v)', pos: '' }], { word: 'record', pos: 'n' }), false);
+  // POS alias normalization ("verb"/"v." == "v", "noun" == "n")
+  assert.equal(isDuplicateDictionaryCard([{ term: 'record', pos: 'verb' }], { word: 'record', pos: 'v' }), true);
+  assert.equal(isDuplicateDictionaryCard([{ term: 'record', pos: 'v.' }], { word: 'record', pos: 'v' }), true);
+  assert.equal(isDuplicateDictionaryCard([{ term: 'record (verb)', pos: '' }], { word: 'record', pos: 'v' }), true);
 });
 
-test('quizfast-extension.zip manifest.json version matches extension/manifest.json', () => {
-  const srcManifest = JSON.parse(readFileSync(path.join(__dirname, '..', '..', 'extension', 'manifest.json'), 'utf8'));
+test('quizfast-extension.zip contents (manifest + src/*) match extension/ source hashes', () => {
+  const extDir = path.join(__dirname, '..', '..', 'extension');
   const zipPath = path.join(__dirname, '..', 'public', 'extension', 'quizfast-extension.zip');
-  const zipManifestRaw = execFileSync('unzip', ['-p', zipPath, 'manifest.json'], { encoding: 'utf8' });
-  const zipManifest = JSON.parse(zipManifestRaw);
-  assert.equal(zipManifest.version, srcManifest.version);
+  const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
+
+  const filesToCheck = [
+    'manifest.json',
+    ...readdirSync(path.join(extDir, 'src'))
+      .filter((f) => /\.(js|html|css|json)$/.test(f))
+      .map((f) => `src/${f}`),
+  ];
+
+  for (const rel of filesToCheck) {
+    const diskBuf = readFileSync(path.join(extDir, rel));
+    const zipBuf = execFileSync('unzip', ['-p', zipPath, rel]);
+    assert.equal(sha256(zipBuf), sha256(diskBuf), `zip entry ${rel} must match extension/${rel}`);
+  }
 });
 
 test('dictionaryApi.js: no dead playSeq variable left unused', () => {

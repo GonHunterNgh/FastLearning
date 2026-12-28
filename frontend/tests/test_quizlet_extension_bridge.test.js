@@ -171,9 +171,10 @@ function loadContentSandbox({
     };
     return {
       id: '',
+      _removed: false,
       style: { cssText: '' },
       attachShadow: () => shadow,
-      remove() {},
+      remove() { this._removed = true; },
       _shadow: shadow,
     };
   };
@@ -209,7 +210,7 @@ function loadContentSandbox({
           return { textContent: JSON.stringify(nextData) };
         }
         if (id === 'quizfast-import-fab-host') {
-          return appended.find((e) => e.id === 'quizfast-import-fab-host') || null;
+          return appended.find((e) => e.id === 'quizfast-import-fab-host' && !e._removed) || null;
         }
         return null;
       },
@@ -234,6 +235,14 @@ function loadContentSandbox({
       },
       createElement: () => createShadowHost(),
       addEventListener() {},
+    },
+    history: {
+      pushState(_state, _title, url) {
+        if (typeof url === 'string') sandbox.location.pathname = url;
+      },
+      replaceState(_state, _title, url) {
+        if (typeof url === 'string') sandbox.location.pathname = url;
+      },
     },
     window: {
       location: { origin },
@@ -586,24 +595,21 @@ test('background.js: foregrounds tab when challenge is detected and completes on
   }
 });
 
-test('content.js: Flow A FAB mounts after SPA navigation from Quizlet home to a study set page', () => {
+test('content.js: Flow A FAB mounts on pushState into study set and unmounts on pushState away', () => {
   const ctx = loadContentSandbox({
     origin: 'https://quizlet.com',
     hostname: 'quizlet.com',
     pathname: '/latest',
     title: 'Quizlet',
   });
-  assert.equal(
-    ctx.appended.some((el) => el.id === 'quizfast-import-fab-host'),
-    false,
-    'FAB must not mount on Quizlet non-set landing page',
-  );
-  // Simulate SPA route transition to a study set URL
-  ctx.sandbox.location.pathname = '/vn/847570547/bt18-flash-cards/';
-  for (const fn of ctx.winHandlers.popstate || []) fn({});
-  assert.equal(
-    ctx.appended.some((el) => el.id === 'quizfast-import-fab-host'),
-    true,
-    'FAB must mount after SPA popstate transition into a Quizlet study set page',
-  );
+  const activeFab = () => ctx.appended.find((el) => el.id === 'quizfast-import-fab-host' && !el._removed);
+  assert.equal(Boolean(activeFab()), false, 'FAB must not mount on Quizlet non-set landing page');
+
+  // Simulate SPA pushState navigation into a study set URL
+  ctx.sandbox.history.pushState({}, '', '/vn/847570547/bt18-flash-cards/');
+  assert.equal(Boolean(activeFab()), true, 'FAB must mount immediately on pushState into a Quizlet study set page');
+
+  // Simulate SPA pushState navigation away to a non-set page
+  ctx.sandbox.history.pushState({}, '', '/latest');
+  assert.equal(Boolean(activeFab()), false, 'FAB must unmount immediately on pushState away from study set page');
 });

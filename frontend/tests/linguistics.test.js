@@ -32,6 +32,16 @@ describe('shared/linguistics.js', () => {
     const bases = lemmaCandidates('bases');
     assert.equal(bases[0], 'bases');
     assert.ok(bases.indexOf('base') > 0);
+    assert.ok(
+      bases.indexOf('base') < bases.indexOf('basis'),
+      'ambiguous "bases" must rank regular "base" ahead of irregular "basis"',
+    );
+    // Inflected UK->US words must produce US base lemmas without -our false positives
+    assert.ok(lemmaCandidates('colours').includes('color'));
+    assert.ok(lemmaCandidates('centres').includes('center'));
+    assert.ok(lemmaCandidates('organised').includes('organize'));
+    assert.equal(lemmaCandidates('flours').includes('flors'), false);
+    assert.equal(lemmaCandidates('contours').includes('contors'), false);
   });
 
   it('normalizes and detects UK/US spelling variants', () => {
