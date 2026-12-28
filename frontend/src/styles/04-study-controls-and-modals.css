@@ -3,6 +3,7 @@
    Unified Custom Select Controls (Light + Dark, Desktop + Mobile)
    ========================================================================== */
 .form-select,
+select.form-input,
 select {
   appearance: none;
   -webkit-appearance: none;
@@ -22,6 +23,7 @@ select {
 }
 
 .form-select:hover,
+select.form-input:hover,
 select:hover {
   border-color: var(--border-active);
 }

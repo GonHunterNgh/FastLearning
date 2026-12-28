@@ -160,7 +160,7 @@ test('StorageAdapter Test Suite', async (t) => {
     assert.equal(saved, true);
 
     const reloaded = await getAppSettingsAsync();
-    assert.equal(reloaded.speechRate, '+20%');
+    assert.equal(reloaded.speechRate, '0%');
     assert.equal(reloaded.cardFrontSide, 'definition');
     assert.equal(reloaded.voiceId, 'uk-female');
     assert.equal(reloaded.voiceEmotion, 'natural');

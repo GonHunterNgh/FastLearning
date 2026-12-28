@@ -21,10 +21,10 @@ def test_kokoro_voice_and_emotion_normalization():
     assert sk.is_kokoro_voice("uk-female") is True
     assert sk.is_kokoro_voice("en-GB-SoniaNeural") is False
 
-    assert sk.normalize_kokoro_voice("us-female") == "af_bella"
-    assert sk.normalize_kokoro_voice("us-female-alt") == "af_heart"
+    assert sk.normalize_kokoro_voice("us-female") == "af_heart"
+    assert sk.normalize_kokoro_voice("us-female-alt") == "af_bella"
     assert sk.normalize_kokoro_voice("uk-female") == "bf_emma"
-    assert sk.normalize_kokoro_voice("unknown") == "af_bella"
+    assert sk.normalize_kokoro_voice("unknown") == "af_heart"
     assert sk.normalize_kokoro_emotion("energetic") == "energetic"
     assert sk.normalize_kokoro_emotion("bad") == "articulate"
     assert sk.kokoro_lang_for_voice("af_bella") == "en-us"
@@ -42,15 +42,17 @@ def test_kokoro_voice_and_emotion_normalization():
 
 
 def test_kokoro_cache_key_deterministic_and_alias_parity():
-    k1 = sk.kokoro_cache_key("resilient", "af_bella", "articulate")
+    k1 = sk.kokoro_cache_key("resilient", "af_heart", "articulate")
     k2 = sk.kokoro_cache_key("resilient", "us-female", "articulate")
     k3 = sk.kokoro_cache_key("resilient", "bf_emma", "articulate")
     k4 = sk.kokoro_cache_key("resilient", "uk-female", "articulate")
-    k5 = sk.kokoro_cache_key("resilient", "af_bella", "energetic")
+    k5 = sk.kokoro_cache_key("resilient", "af_heart", "energetic")
+    k6 = sk.kokoro_cache_key("resilient", "af_heart", "articulate", resolved_ipa="rɪˈzɪljənt")
     assert k1 == k2
     assert k3 == k4
     assert k1 != k3
     assert k1 != k5
+    assert k1 != k6
 
 
 def test_tts_capabilities_endpoint_removed():
@@ -99,3 +101,65 @@ def test_tts_prefetch_returns_studio_engine_without_kokoro(auth_user, monkeypatc
     assert data["engine"] == "studio"
     assert "kokoro" not in resp.text.lower()
     assert "kokoro" not in str(resp.headers).lower()
+
+
+def test_tts_kokoro_passes_resolved_ipa_for_lemma(monkeypatch, tmp_path):
+    monkeypatch.setattr("config.KOKORO_TTS_URL", "http://127.0.0.1:8880")
+    monkeypatch.setattr("config.AUDIO_CACHE_DIR", tmp_path)
+    fake_mp3 = b"ID3" + b"\x00" * 512
+
+    with (
+        patch("routes.tts_routes._resolve_server_ipa", return_value="riːd") as mock_ipa,
+        patch("routes.tts_routes.synthesize_via_server_kokoro", new=AsyncMock(return_value=fake_mp3)) as mock_synth,
+    ):
+        resp = client.post(
+            "/api/tts",
+            json={"text": "read", "voice": "us-female", "emotion": "articulate", "lemma_id": "read_v"},
+        )
+    assert resp.status_code == 200
+    assert mock_ipa.call_count == 1
+    mock_synth.assert_awaited_once_with(
+        "read", voice="af_heart", emotion="articulate", resolved_ipa="riːd"
+    )
+
+
+def test_resolve_server_ipa_selects_us_or_uk_for_kokoro_voices():
+    from types import SimpleNamespace
+    from routes.tts_routes import _resolve_server_ipa
+
+    fake_row = SimpleNamespace(word="schedule", ipa="/ˈʃedjuːl/", ipa_us="/ˈskedʒuːl/")
+
+    class _FakeDB:
+        def query(self, _model):
+            return self
+
+        def filter(self, *_args, **_kwargs):
+            return self
+
+        def first(self):
+            return fake_row
+
+    db = _FakeDB()
+    assert _resolve_server_ipa(db, "schedule_n", "schedule", "af_heart") == "ˈskedʒuːl"
+    assert _resolve_server_ipa(db, "schedule_n", "schedule", "us-female") == "ˈskedʒuːl"
+    assert _resolve_server_ipa(db, "schedule_n", "schedule", "bf_emma") == "ˈʃedjuːl"
+    assert _resolve_server_ipa(db, "schedule_n", "other", "af_heart") is None
+
+
+def test_tts_kokoro_db_ipa_error_falls_back_to_text_200(monkeypatch, tmp_path):
+    monkeypatch.setattr("config.KOKORO_TTS_URL", "http://127.0.0.1:8880")
+    monkeypatch.setattr("config.AUDIO_CACHE_DIR", tmp_path)
+    fake_mp3 = b"ID3" + b"\x00" * 512
+
+    with (
+        patch("routes.tts_routes._resolve_server_ipa", side_effect=RuntimeError("db down")),
+        patch("routes.tts_routes.synthesize_via_server_kokoro", new=AsyncMock(return_value=fake_mp3)) as mock_synth,
+    ):
+        resp = client.post(
+            "/api/tts",
+            json={"text": "read", "voice": "us-female", "emotion": "articulate", "lemma_id": "read_v"},
+        )
+    assert resp.status_code == 200
+    mock_synth.assert_awaited_once_with(
+        "read", voice="af_heart", emotion="articulate", resolved_ipa=None
+    )
