@@ -252,3 +252,73 @@ def test_last_admin_protection():
     assert res_toggle_self.status_code == 400
     assert "Không thể tự thay đổi" in res_toggle_self.json()["detail"]
 
+
+def test_community_feedbacks_public_filters_and_privacy():
+    """Community feedback board returns public-safe fields, supports filters/search, and omits private context."""
+    # Submit 2 distinct feedbacks (1 system_error with special chars, 1 pronunciation)
+    resp1 = client.post("/api/feedback", json={
+        "feedback_type": "system_error",
+        "card_term": "don't",
+        "set_title": "UI & Mobile",
+        "message": "Nút bấm bị lệch trên iOS <17> & Safari.",
+        "context_info": {"url": "https://secret.internal/page", "platform": "iPhone"}
+    })
+    assert resp1.status_code == 200
+    fb1_id = resp1.json()["id"]
+
+    resp2 = client.post("/api/feedback", json={
+        "feedback_type": "pronunciation",
+        "card_term": "ephemeral",
+        "set_title": "IELTS Band 8",
+        "message": "Âm cuối đọc hơi nhỏ."
+    })
+    assert resp2.status_code == 200
+    fb2_id = resp2.json()["id"]
+
+    # Mark fb2 as resolved as admin
+    admin_login = client.post("/api/auth/login", json={"username": "admin", "password": "123456789"})
+    assert admin_login.status_code == 200
+    admin_token = admin_login.json()["access_token"]
+    patch = client.post(
+        f"/api/admin/feedbacks/{fb2_id}/status",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={"status": "resolved"}
+    )
+    assert patch.status_code == 200
+
+    # 1. Guest can fetch community feedbacks without auth
+    res = client.get("/api/feedbacks/community?limit=50")
+    assert res.status_code == 200
+    body = res.json()
+    assert "feedbacks" in body
+    assert "counts" in body
+    assert body["counts"]["all"] >= 2
+    assert body["counts"]["open"] >= 1
+    assert body["counts"]["resolved"] >= 1
+
+    fb1_item = next((f for f in body["feedbacks"] if f["id"] == fb1_id), None)
+    assert fb1_item is not None
+    assert fb1_item["author_name"] == "Thành viên ẩn danh"
+    assert fb1_item["card_term"] == "don't"
+    assert fb1_item["message"] == "Nút bấm bị lệch trên iOS <17> & Safari."
+    # Privacy check: context_info / user_agent / user_id / class_name must NEVER be exposed
+    assert "context_info" not in fb1_item
+    assert "user_agent" not in fb1_item
+    assert "user_id" not in fb1_item
+    assert "class_name" not in fb1_item
+
+    # 2. Filter by status_filter=resolved
+    res_resolved = client.get("/api/feedbacks/community?status_filter=resolved&limit=50")
+    assert res_resolved.status_code == 200
+    resolved_ids = {f["id"] for f in res_resolved.json()["feedbacks"]}
+    assert fb2_id in resolved_ids
+    assert fb1_id not in resolved_ids
+
+    # 3. Filter by feedback_type + search q
+    res_search = client.get("/api/feedbacks/community?feedback_type=system_error&q=iOS")
+    assert res_search.status_code == 200
+    search_ids = {f["id"] for f in res_search.json()["feedbacks"]}
+    assert fb1_id in search_ids
+    assert fb2_id not in search_ids
+
+

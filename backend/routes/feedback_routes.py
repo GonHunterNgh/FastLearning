@@ -4,10 +4,11 @@ from typing import Any
 
 from auth import get_admin_user, get_optional_user
 from database import get_db
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from middleware.rate_limiter import rate_limit
 from models import Feedback, User
 from pydantic import BaseModel, Field
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, joinedload
 
 router = APIRouter(prefix="/api", tags=["Feedback"])
@@ -72,6 +73,102 @@ def submit_feedback(
         "success": True,
         "id": fb.id,
         "message": "Cảm ơn bạn đã gửi phản hồi! Quản trị viên sẽ sớm kiểm tra và cập nhật.",
+    }
+
+
+ALLOWED_FEEDBACK_TYPES = {"pronunciation", "definition", "system_error", "general"}
+
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+@router.get("/feedbacks/community")
+def get_community_feedbacks(
+    status_filter: str | None = None,
+    feedback_type: str | None = None,
+    q: str | None = None,
+    limit: int = Query(30, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    current_user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    """Public community feedback board (privacy-safe: omits context_info, user_agent, email, class_name)."""
+    # Global status counts across all community feedbacks
+    status_rows = (
+        db.query(Feedback.status, func.count(Feedback.id))
+        .group_by(Feedback.status)
+        .all()
+    )
+    status_map = {str(st or "open").lower(): int(cnt) for st, cnt in status_rows}
+    open_all = status_map.get("open", 0)
+    resolved_all = status_map.get("resolved", 0)
+    total_all = sum(status_map.values())
+
+    query = db.query(Feedback).options(joinedload(Feedback.user))
+
+    if status_filter and status_filter in ("open", "resolved"):
+        query = query.filter(Feedback.status == status_filter)
+
+    if feedback_type and feedback_type in ALLOWED_FEEDBACK_TYPES:
+        query = query.filter(Feedback.feedback_type == feedback_type)
+
+    clean_q = (q or "").strip()[:120]
+    if clean_q:
+        escaped_q = _escape_like(clean_q)
+        pattern = f"%{escaped_q}%"
+        # Also match HTML-escaped variant since submit_feedback stores html.escape()
+        html_pattern = f"%{_escape_like(html.escape(clean_q))}%"
+        query = query.filter(
+            or_(
+                Feedback.message.ilike(pattern, escape="\\"),
+                Feedback.message.ilike(html_pattern, escape="\\"),
+                Feedback.card_term.ilike(pattern, escape="\\"),
+                Feedback.set_title.ilike(pattern, escape="\\"),
+            )
+        )
+
+    filtered_total = query.count()
+    items = (
+        query.order_by(Feedback.created_at.desc(), Feedback.id.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+
+    results = []
+    for item in items:
+        if item.user:
+            author_name = (item.user.full_name or item.user.username or "Thành viên").strip()
+        else:
+            author_name = "Thành viên ẩn danh"
+
+        created_iso = ""
+        if item.created_at:
+            dt = item.created_at
+            created_iso = dt.isoformat() + ("Z" if dt.tzinfo is None else "")
+
+        results.append({
+            "id": item.id,
+            "author_name": author_name,
+            "is_mine": bool(current_user and item.user_id is not None and item.user_id == current_user.id),
+            "feedback_type": item.feedback_type,
+            "card_term": html.unescape(item.card_term) if item.card_term else None,
+            "set_title": html.unescape(item.set_title) if item.set_title else None,
+            "message": html.unescape(item.message) if item.message else "",
+            "status": item.status,
+            "created_at": created_iso,
+        })
+
+    return {
+        "feedbacks": results,
+        "total": filtered_total,
+        "has_more": (offset + len(results)) < filtered_total,
+        "counts": {
+            "all": total_all,
+            "open": open_all,
+            "resolved": resolved_all,
+        },
     }
 
 @router.get("/admin/feedbacks")

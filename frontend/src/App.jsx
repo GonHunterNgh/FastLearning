@@ -1111,6 +1111,16 @@ export default function App() {
   const virtualDeckCardsRef = useRef({ __micro_sprint__: [], __weak_words__: [] });
   const [dictionaryJumpRequest, setDictionaryJumpRequest] = useState({ term: '', seq: 0 });
   const [folderJumpSeq, setFolderJumpSeq] = useState(0);
+  const [feedbackJumpSeq, setFeedbackJumpSeq] = useState(0);
+
+  const handleOpenFeedbackPage = useCallback(() => {
+    if (adminViewMode === 'dashboard') {
+      handleToggleAdminViewMode('student');
+    }
+    setShowLibrary(true);
+    setFeedbackJumpSeq((seq) => seq + 1);
+    historyAdapter.navigateToLibrary(false, 'feedback', { tab: 'feedback' });
+  }, [adminViewMode]);
 
   const {
     activeLibrarySet,
@@ -2309,7 +2319,7 @@ export default function App() {
         adminViewMode={adminViewMode}
         onToggleAdminViewMode={handleToggleAdminViewMode}
         onOpenAdmin={() => handleToggleAdminViewMode('dashboard')}
-        onOpenFeedback={() => handleOpenFeedback(null)}
+        onOpenFeedback={handleOpenFeedbackPage}
         onOpenAnalytics={() => setIsAnalyticsOpen(true)}
         onOpenCommandPalette={handleOpenCommandPalette}
         onLogout={handleLogout}
@@ -2448,6 +2458,7 @@ export default function App() {
                 onForkLibrarySet={handleForkLibrarySet}
                 dictionaryJumpRequest={dictionaryJumpRequest}
                 folderJumpSeq={folderJumpSeq}
+                feedbackJumpSeq={feedbackJumpSeq}
                 dueCardsCount={totalDueCards}
                 weakCardsCount={weakCards.length}
                 onStartMicroSprint={handleStartMicroSprint}
