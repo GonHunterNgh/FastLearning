@@ -93,7 +93,7 @@ export class AudioPlayerEngine {
     // Active-Recall Audio Mode: EN headword -> pause N seconds -> VI meaning & example -> next
     this.activeRecallMode = false;
     this.recallPauseMs = 3000;
-    // Speak Vietnamese meaning via server Kokoro-Vietnamese (with Web Speech fallback), Hands-Free only
+    // Speak Vietnamese meaning via server Vietnamese TTS (with Web Speech fallback), Hands-Free only
     this.speakMeaningEnabled = readSpeakMeaningPref();
     this._viAudio = null;
     this._viBlobCache = new Map();
@@ -445,7 +445,7 @@ export class AudioPlayerEngine {
       return;
     }
 
-    // 1. Primary: Server-side Kokoro-Vietnamese ONNX MP3 (works on lock screen, cached on disk)
+    // 1. Primary: Server-side Vietnamese AI TTS MP3 (works on lock screen, cached on disk)
     const audioUrl = await this._fetchVietnameseAudioUrl(clean);
     if (!this.isPlaying || gen !== this._runGen) return;
     if (audioUrl) {
@@ -453,7 +453,7 @@ export class AudioPlayerEngine {
       if (played) return;
     }
 
-    // 2. Fallback: Browser Web Speech API vi-VN (when server Kokoro-VI is offline/unavailable)
+    // 2. Fallback: Browser Web Speech API vi-VN (when server Vietnamese TTS is offline/unavailable)
     if (
       typeof window === 'undefined' ||
       !window.speechSynthesis ||
@@ -868,7 +868,7 @@ export class AudioPlayerEngine {
       const completedRecall = await this.wait(this.recallPauseMs);
       if (!completedRecall || !this.isPlaying || gen !== this._runGen) return;
 
-      // 2B. ĐỌC NGHĨA TIẾNG VIỆT (Kokoro-Vietnamese ONNX MP3, fallback Web Speech) — tôn trọng công tắc speakMeaningEnabled
+      // 2B. ĐỌC NGHĨA TIẾNG VIỆT (Server Vietnamese TTS MP3, fallback Web Speech) — tôn trọng công tắc speakMeaningEnabled
       if (this.speakMeaningEnabled && meaning) {
         this.phase = 'meaning';
         this.notify();

@@ -2,7 +2,6 @@ from contextlib import closing
 from pathlib import Path
 
 import config
-import pytest
 from fastapi.testclient import TestClient
 from main import app
 from routes import tts_routes

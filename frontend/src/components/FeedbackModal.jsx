@@ -17,7 +17,7 @@ export default function FeedbackModal({
 }) {
   const [feedbackType, setFeedbackType] = useState('pronunciation');
   const [message, setMessage] = useState('');
-  const [isPublic, setIsPublic] = useState(true);
+  const [isPublic, setIsPublic] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -36,7 +36,7 @@ export default function FeedbackModal({
         setFeedbackType('general');
       }
       setMessage('');
-      setIsPublic(true);
+      setIsPublic(false);
       setSuccessMsg('');
       setErrorMsg('');
     }
@@ -198,7 +198,7 @@ export default function FeedbackModal({
               onChange={(e) => setIsPublic(e.target.checked)}
               disabled={isSubmitting || !!successMsg}
             />
-            <span>Hiển thị công khai trên trang Lỗi &amp; Góp ý cộng đồng</span>
+            <span>Hiển thị công khai trên trang Lỗi &amp; Góp ý cộng đồng (kèm tên hiển thị của bạn)</span>
           </label>
 
           {/* Alert Messages */}
