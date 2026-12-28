@@ -1771,7 +1771,7 @@
           Nhớ <span class="italic-highlight">lâu</span>!
         </h1>
         <p class="hero-desc">
-          Phát âm AI ngay trên máy, chạy offline, phản hồi gần như tức thì. Quản lý Thư mục thông minh, tự lưu tiến độ học tập và ôn đúng lúc sắp quên.
+          Phát âm AI bản xứ US/UK phản hồi tức thì, hỗ trợ tùy chọn tải chạy offline. Gợi ý lộ trình theo mục tiêu, quản lý Thư mục và tự nhắc ôn đúng lúc sắp quên.
         </p>
         <div class="hero-action-group">
           <button class="btn-hero-primary" onclick="openRegister(); switchAuthTab('register');">
@@ -1783,9 +1783,9 @@
         </div>
         <div class="hero-trust-row">
           <div class="trust-bullet">✓ Giọng đọc bản xứ chuẩn US/UK</div>
-          <div class="trust-bullet">✓ Quản lý Thư mục & Tự lưu tiến độ</div>
-          <div class="trust-bullet">✓ Nhập 1 chạm Quizlet, Excel, ChatGPT</div>
-          <div class="trust-bullet">✓ 4 chế độ: Flashcard (thẻ 2 mặt), ghép thẻ, chính tả, trắc nghiệm</div>
+          <div class="trust-bullet">✓ Lộ trình cá nhân hóa &amp; Kho từ chuẩn hóa</div>
+          <div class="trust-bullet">✓ Từ điển tích hợp, Extension &amp; Nhập 1 chạm</div>
+          <div class="trust-bullet">✓ 5 chế độ: Flashcard 3D, ghép thẻ, chính tả, kiểm tra, luyện nói Shadowing</div>
         </div>
       </div>
 
@@ -1802,6 +1802,7 @@
             <div class="stage-window-title">
               <span>QuizFast — Học từ vựng thông minh</span>
             </div>
+            <span style="min-width: 65px;" aria-hidden="true"></span>
           </div>
 
           <!-- Study Mode Tabs -->
@@ -2060,34 +2061,40 @@
           </thead>
           <tbody>
             <tr>
-              <td><strong>Phát âm AI</strong></td>
+              <td><strong>Phát âm AI bản xứ</strong></td>
               <td><span class="tick-no">—</span> Không có</td>
               <td><span class="tick-no">—</span> Giọng đọc robot</td>
-              <td class="col-star"><span class="tick-yes">✓</span> Phát âm AI ngay trên máy, chạy offline, phản hồi gần như tức thì, chuẩn US/UK</td>
+              <td class="col-star"><span class="tick-yes">✓</span> Giọng bản xứ US/UK phản hồi tức thì, hỗ trợ tùy chọn tải chạy offline</td>
             </tr>
             <tr>
-              <td><strong>Lưu tiến độ & Thư mục</strong></td>
-              <td><span class="tick-no">—</span> Dễ mất dấu bài</td>
-              <td><span class="tick-no">—</span> Danh sách đơn giản</td>
-              <td class="col-star"><span class="tick-yes">✓</span> Quản lý Thư mục khoa học, F5 không mất bài học</td>
+              <td><strong>Lộ trình &amp; Kho từ chuẩn hóa</strong></td>
+              <td><span class="tick-no">—</span> Tự tìm tài liệu rời rạc</td>
+              <td><span class="tick-no">—</span> Phải tự tìm bộ từ</td>
+              <td class="col-star"><span class="tick-yes">✓</span> Kho từ chuẩn hóa theo cấp độ + thiết lập trình độ hiện tại → mục tiêu để web đề xuất bộ từ</td>
             </tr>
             <tr>
-              <td><strong>Nhập bộ từ</strong></td>
-              <td><span class="tick-no">—</span> Chép tay thủ công</td>
-              <td><span class="tick-no">—</span> Gõ tay từng từ</td>
-              <td class="col-star"><span class="tick-yes">✓</span> 1 chạm từ Quizlet, Excel, ChatGPT kèm IPA & ví dụ song ngữ</td>
-            </tr>
-            <tr>
-              <td><strong>4 Chế độ học tập</strong></td>
+              <td><strong>5 Chế độ học &amp; Nghe rảnh tay</strong></td>
               <td><span class="tick-no">—</span> Chỉ đọc nhẩm</td>
               <td><span class="tick-no">—</span> Giới hạn tính năng</td>
-              <td class="col-star"><span class="tick-yes">✓</span> Thẻ 3D lọc sao/hay quên, Ghép thẻ tính giờ, Chính tả, Kiểm tra</td>
+              <td class="col-star"><span class="tick-yes">✓</span> Thẻ 3D, Ghép thẻ, Chính tả, Kiểm tra, Luyện nói Shadowing &amp; Nghe rảnh tay</td>
             </tr>
             <tr>
-              <td><strong>Nhắc nhở học tập</strong></td>
-              <td><span class="tick-no">—</span> Nhanh quên sau 1 tuần</td>
-              <td><span class="tick-no">—</span> Tự nhớ lịch ôn</td>
-              <td class="col-star"><span class="tick-yes">✓</span> Thuật toán SRS thông minh + Thông báo đẩy Web Push trên iPhone & Android</td>
+              <td><strong>Từ điển &amp; Extension</strong></td>
+              <td><span class="tick-no">—</span> Tra tay từng từ</td>
+              <td><span class="tick-no">—</span> Không tích hợp</td>
+              <td class="col-star"><span class="tick-yes">✓</span> Từ điển tích hợp kèm IPA, ví dụ song ngữ &amp; Extension bôi đen tra/lưu từ 1 chạm</td>
+            </tr>
+            <tr>
+              <td><strong>Lưu tiến độ &amp; Thư mục</strong></td>
+              <td><span class="tick-no">—</span> Dễ mất dấu bài</td>
+              <td><span class="tick-no">—</span> Danh sách đơn giản</td>
+              <td class="col-star"><span class="tick-yes">✓</span> Quản lý Thư mục khoa học, tự lưu tiến độ từng thẻ, F5 không mất bài học</td>
+            </tr>
+            <tr>
+              <td><strong>Nhập bộ từ &amp; Nhắc ôn tập</strong></td>
+              <td><span class="tick-no">—</span> Chép tay, nhanh quên</td>
+              <td><span class="tick-no">—</span> Gõ tay, tự nhớ lịch ôn</td>
+              <td class="col-star"><span class="tick-yes">✓</span> Nhập 1 chạm Quizlet/Excel/ChatGPT + lịch ôn SRS &amp; thông báo đẩy Web Push</td>
             </tr>
           </tbody>
         </table>
@@ -2098,8 +2105,8 @@
     <section class="decks-section" id="decks">
       <div class="section-head">
         <span class="section-tag">Trải nghiệm nhanh</span>
-        <h2 class="section-title">Vào là học ngay — Đầy đủ 4 phương pháp</h2>
-        <p class="section-desc">Không còn các bộ từ mẫu xa lạ. Trực tiếp làm quen với 4 công cụ học tập cốt lõi được thiết kế chuẩn mực trên QuizFast.</p>
+        <h2 class="section-title">Vào là học ngay — Công cụ học từ toàn diện</h2>
+        <p class="section-desc">Làm quen nhanh với các công cụ học tập cốt lõi (kèm Luyện nói Shadowing và Nghe rảnh tay khi vào học) được thiết kế trực quan trên QuizFast.</p>
       </div>
 
       <div class="decks-grid">
@@ -2154,7 +2161,7 @@
                 <span style="font-size: 11px; color: var(--text-muted);">US Native</span>
               </div>
               <div style="background: #ffffff; border: 1px solid var(--border-subtle); padding: 5px 8px; border-radius: 5px; font-family: monospace; font-size: 12px; letter-spacing: 1px; color: var(--text-main);">
-                e p h e m e r a l <span style="color: #06b6d4; font-weight: bold;">|</span>
+                j o u r n e y <span style="color: #06b6d4; font-weight: bold;">|</span>
               </div>
             </div>
           </div>
@@ -2173,7 +2180,7 @@
                 <span>✓</span>
               </div>
               <div class="deck-preview-quiz-opt normal">
-                <span>D. Vĩnh cửu, trường tồn</span>
+                <span>D. Chuyến đi, hành trình</span>
               </div>
             </div>
           </div>
