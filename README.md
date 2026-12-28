@@ -1,14 +1,14 @@
-# ⚡ QuizFast — Next-Gen Spaced Repetition & On-Device AI Voice Flashcards
+# ⚡ QuizFast — Next-Gen Spaced Repetition & Neural AI Voice Flashcards
 
-> **Ứng dụng học từ vựng tiếng Anh hiện đại, kết hợp mô hình AI giọng nói On-Device (Kokoro 82M Neural TTS WebAssembly), thuật toán lặp lại ngắt quãng Spaced Repetition (SRS/IPU), 4 chế độ luyện tập gamified (Learn, Quiz, Match, Spelling), cùng giao diện Stageshow tương tác chuẩn 60–120fps trên iOS PWA & Android.**
+> **Ứng dụng học từ vựng tiếng Anh hiện đại, kết hợp phát âm đa tầng (Server-side Kokoro-82M VPS + Nginx Zero-CPU, tùy chọn Kokoro On-Device Offline & Azure fallback), thuật toán lặp lại ngắt quãng Spaced Repetition (SRS/IPU), 5 chế độ luyện tập (Thẻ ghi nhớ, Trắc nghiệm, Ghép thẻ, Chính tả, Luyện nói Shadowing), từ điển tích hợp và trang Lỗi & Góp ý cộng đồng trên Web & PWA.**
 
 [![Status](https://img.shields.io/badge/Status-Production%20Ready-success?style=for-the-badge)](https://quizfast.nntz.tech)
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-quizfast.nntz.tech-blue?style=for-the-badge&logo=google-chrome)](https://quizfast.nntz.tech)
 [![React 18](https://img.shields.io/badge/React-18.3-61DAFB?style=for-the-badge&logo=react)](https://react.dev/)
-[![Vite 5](https://img.shields.io/badge/Vite-5.4-646CFF?style=for-the-badge&logo=vite)](https://vitejs.dev/)
+[![Vite 8](https://img.shields.io/badge/Vite-8.4-646CFF?style=for-the-badge&logo=vite)](https://vitejs.dev/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110+-009688?style=for-the-badge&logo=fastapi)](https://fastapi.tiangolo.com/)
 [![Python](https://img.shields.io/badge/Python-3.12+-3776AB?style=for-the-badge&logo=python)](https://www.python.org/)
-[![Kokoro-TTS](https://img.shields.io/badge/Kokoro--TTS-On--Device%20Wasm-FF6F00?style=for-the-badge&logo=webassembly)](https://github.com/hexgrad/kokoro)
+[![Kokoro-TTS](https://img.shields.io/badge/Kokoro--82M-VPS%20%2B%20Offline-FF6F00?style=for-the-badge&logo=webassembly)](https://github.com/hexgrad/kokoro)
 [![Tests](https://img.shields.io/badge/Tests-487%20Passed-brightgreen?style=for-the-badge&logo=node.js)](#-kiểm-thử--tiêu-chuẩn-chất-lượng-testing)
 [![PWA Ready](https://img.shields.io/badge/PWA-Installable%20Offline-5A0FC8?style=for-the-badge&logo=pwa)](#-mobile-engine-60120fps--pwa-công-thái-học)
 

@@ -38,10 +38,16 @@ export default function HelpModal({ isOpen, onClose, onSelectMode }) {
             <h3 style={{ margin: '0 0 6px', fontSize: 13.5, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
               <Sparkles size={15} color="#eab308" /> Mẹo nhanh & Phím tắt
             </h3>
-            <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-              {' '}<Volume2 size={13} style={{ verticalAlign: -2 }} />{' '} bấm 🔊 để nghe phát âm ·{' '}
+            <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.65 }}>
+              {' '}<Volume2 size={13} style={{ verticalAlign: -2 }} />{' '} bấm 🔊 để nghe phát âm (hoặc phím <kbd className="kbd">S</kbd>) ·{' '}
+              <kbd className="kbd">E</kbd> nghe câu ví dụ · <kbd className="kbd">Space</kbd> (phím cách) lật thẻ ·{' '}
               <kbd className="kbd">1</kbd> / <kbd className="kbd">←</kbd> Chưa thuộc · <kbd className="kbd">2</kbd> / <kbd className="kbd">→</kbd> Thuộc ·{' '}
-              mở lại hộp thoại này bất cứ lúc nào bằng nút <b>?</b> ở thanh công cụ.
+              <kbd className="kbd">V</kbd> xem 1 mặt · <kbd className="kbd">Ctrl+Z</kbd> / <kbd className="kbd">⌘+Z</kbd> hoàn tác.
+            </p>
+            <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+              <b>Phím toàn cục:</b> <kbd className="kbd">⌘K</kbd> / <kbd className="kbd">Ctrl+K</kbd> hoặc <kbd className="kbd">/</kbd> Tìm nhanh ·{' '}
+              <kbd className="kbd">Alt+N</kbd> Tạo bộ từ · <kbd className="kbd">Alt+I</kbd> Nhập Quizlet / Sheet ·{' '}
+              mở lại hộp thoại này bằng nút <b>?</b> trên thanh công cụ.
             </p>
           </section>
 
@@ -62,16 +68,17 @@ export default function HelpModal({ isOpen, onClose, onSelectMode }) {
               <div><strong style={{ color: 'var(--text-primary)' }}>IPU (Spaced Repetition):</strong> Lịch giãn cách thông minh SRS (1, 2, 4, 7, 14, 28 ngày) giúp ôn tập ngay trước khi quên.</div>
               <div><strong style={{ color: 'var(--text-primary)' }}>POS (Part of Speech):</strong> Từ loại như (n) danh từ, (v) động từ, (adj) tính từ, (adv) trạng từ.</div>
               <div><strong style={{ color: 'var(--text-primary)' }}>Streak (Chuỗi ngày học):</strong> Số ngày liên tiếp bạn duy trì học tập từ vựng mỗi ngày.</div>
-              <div style={{ gridColumn: '1 / -1' }}><strong style={{ color: 'var(--text-primary)' }}>Luyện thi:</strong> Kiểm tra đa dạng với 3 dạng câu hỏi: trắc nghiệm 4 lựa chọn, đúng / sai và điền từ khuyết.</div>
+              <div style={{ gridColumn: '1 / -1' }}><strong style={{ color: 'var(--text-primary)' }}>Trắc nghiệm (Quiz):</strong> Kiểm tra đa dạng với 3 dạng câu hỏi: trắc nghiệm 4 lựa chọn, đúng / sai và cụm từ / họ từ.</div>
               <div style={{ gridColumn: '1 / -1' }}><strong style={{ color: 'var(--text-primary)' }}>Lưu ý phiên học:</strong> Xáo trộn thẻ và lịch sử Hoàn tác áp dụng trong phiên học hiện tại.</div>
             </div>
           </section>
 
           <section>
-            <h3 style={{ margin: '0 0 4px', fontSize: 13.5, color: 'var(--text-primary)' }}>Nút 🔥 “Flashcard” là gì?</h3>
-            <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-              Chế độ học chính: lọc đúng các từ cần ôn hôm nay (số trong huy hiệu là số từ chờ bạn ôn).
-              Bấm vào vẫn học được toàn bộ học phần khi bạn muốn học tự do — không bị ép buộc.
+            <h3 style={{ margin: '0 0 4px', fontSize: 13.5, color: 'var(--text-primary)' }}>Tab “Thẻ ghi nhớ” &amp; Thanh điều hướng bên trái</h3>
+            <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+              <b>Thẻ ghi nhớ</b> là chế độ học chính: số trên huy hiệu là số từ cần ôn hôm nay, và bạn vẫn có thể học tự do toàn bộ học phần bất cứ lúc nào.
+              Thanh điều hướng bên trái (có thể thu gọn trên máy tính) gồm <b>Kho từ vựng có sẵn</b>, <b>Bộ từ của tôi</b> (kèm Thư mục), <b>Từ điển</b> và <b>Lỗi &amp; Góp ý</b> cộng đồng.
+              Bấm <b>+ Tạo mới</b> trên thanh công cụ để tạo bộ từ bằng AI, nhập thủ công hoặc nhập link Quizlet (hỗ trợ Extension).
             </p>
           </section>
         </div>
