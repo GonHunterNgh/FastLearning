@@ -460,7 +460,7 @@ export default function HandsFreeAudioModal({
                 whiteSpace: 'normal',
                 textAlign: 'left',
               }}
-              title="Đọc nghĩa tiếng Việt bằng Kokoro-Vietnamese ngay sau từ tiếng Anh (chỉ chạy trong Nghe rảnh tay)"
+              title="Đọc nghĩa tiếng Việt tự nhiên ngay sau từ tiếng Anh (chỉ chạy trong Nghe rảnh tay)"
             >
               <Volume2 size={14} style={{ flexShrink: 0 }} />
               <span>

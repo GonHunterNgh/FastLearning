@@ -27,7 +27,7 @@ export default function QuizFastModeShowcase({ onSelectMode }) {
           </span>
         </div>
         <p className="qf-bento-desc">
-          Lật thẻ 3D mượt mà, phát âm giọng Mỹ/Anh Kokoro-82M tự nhiên (hỗ trợ Offline) và thuật toán giãn cách thông minh.
+          Lật thẻ 3D mượt mà, phát âm giọng Mỹ/Anh AI tự nhiên (hỗ trợ Offline) và thuật toán giãn cách thông minh.
         </p>
         <div className="qf-bento-preview-box">
           <div className="qf-preview-card-item">

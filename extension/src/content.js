@@ -103,20 +103,24 @@
         const collectCards = (items, readPair) => {
           const list = [];
           const localSeen = new Set();
+          let rawCount = 0;
           for (const item of items) {
             const [rawT, rawD] = readPair(item);
             const t = String(rawT || '').trim();
             const d = String(rawD || '').trim();
             if (!t || !d) continue;
+            rawCount += 1;
             const k = `${t}\u0000${d}`;
             if (localSeen.has(k)) continue;
             localSeen.add(k);
             list.push({ term: t, definition: d });
           }
-          return list;
+          return { list, rawCount };
         };
 
-        let bestList = [];
+        // Assumption: all candidate sources below belong to the same Quizlet set,
+        // so the longest list is the most complete representation (vs truncated preview).
+        let best = { list: [], rawCount: 0 };
         const studiableItems = reduxState?.studyModesCommon?.studiableData?.studiableItems;
         if (Array.isArray(studiableItems) && studiableItems.length > 0) {
           const readSideText = (side) => {
@@ -124,28 +128,29 @@
             const textMedia = media.find((m) => m && m.type === 1 && m.plainText) || media.find((m) => m && m.plainText);
             return textMedia ? textMedia.plainText : '';
           };
-          const reduxList = collectCards(studiableItems, (item) => {
+          const reduxRes = collectCards(studiableItems, (item) => {
             const sides = Array.isArray(item?.cardSides) ? item.cardSides : [];
             const wordSide = sides.find((s) => s?.label === 'word') || sides[0];
             const defSide = sides.find((s) => s?.label === 'definition') || sides[1];
             return [readSideText(wordSide), readSideText(defSide)];
           });
-          if (reduxList.length > bestList.length) bestList = reduxList;
+          if (reduxRes.list.length > best.list.length) best = reduxRes;
         }
 
-        if (Array.isArray(pageProps.terms) && pageProps.terms.length > bestList.length) {
-          const directList = collectCards(pageProps.terms, (t) => [t?.word ?? t?.term, t?.definition]);
-          if (directList.length > bestList.length) bestList = directList;
+        if (Array.isArray(pageProps.terms) && pageProps.terms.length > best.list.length) {
+          const directRes = collectCards(pageProps.terms, (t) => [t?.word ?? t?.term, t?.definition]);
+          if (directRes.list.length > best.list.length) best = directRes;
         }
 
-        if (Array.isArray(pageProps?.set?.terms) && pageProps.set.terms.length > bestList.length) {
-          const setList = collectCards(pageProps.set.terms, (t) => [t?.word ?? t?.term, t?.definition]);
-          if (setList.length > bestList.length) bestList = setList;
+        if (Array.isArray(pageProps?.set?.terms) && pageProps.set.terms.length > best.list.length) {
+          const setRes = collectCards(pageProps.set.terms, (t) => [t?.word ?? t?.term, t?.definition]);
+          if (setRes.list.length > best.list.length) best = setRes;
         }
 
-        for (const c of bestList) {
+        for (const c of best.list) {
           pushCard(c.term, c.definition);
         }
+        cards._rawCount = best.rawCount;
         if (totalDeclared > 0) {
           cards._totalDeclared = totalDeclared;
         }
@@ -153,9 +158,10 @@
     } catch (_) {}
 
     const declaredTotal = Number(cards._totalDeclared) || 0;
+    const jsonRawCount = Math.max(cards.length, Number(cards._rawCount) || 0);
 
     // Strategy 2: DOM fallback (also runs if __NEXT_DATA__ returned a truncated preview)
-    if ((cards.length === 0 || (declaredTotal > 0 && cards.length < declaredTotal)) && typeof document.querySelectorAll === 'function') {
+    if ((cards.length === 0 || (declaredTotal > 0 && jsonRawCount < declaredTotal)) && typeof document.querySelectorAll === 'function') {
       try {
         const containerSelectors = [
           '.SetPageTerms-term',
@@ -223,8 +229,10 @@
       title = cleanQuizletTitle(docTitle) || 'Học phần Quizlet';
     }
 
+    const rawExtractedCount = Math.max(cards.length, Number(cards._rawCount) || 0);
+    delete cards._rawCount;
     delete cards._totalDeclared;
-    const isIncomplete = Boolean(declaredTotal > 0 && cards.length > 0 && cards.length < declaredTotal);
+    const isIncomplete = Boolean(declaredTotal > 0 && cards.length > 0 && rawExtractedCount < declaredTotal);
 
     return {
       ok: cards.length > 0 && !isIncomplete,
@@ -1268,7 +1276,11 @@
           importedOpenUrl = res.openUrl || 'https://quizfast.nntz.tech/home';
           if (pillEl) pillEl.classList.add('success');
           importBtn.textContent = `✓ Đã nhập ${count} từ — Mở học`;
-          clearMsg();
+          if (res.warning) {
+            showMsg(escapeHtml(res.warning));
+          } else {
+            clearMsg();
+          }
           return;
         }
         importBtn.textContent = 'Nhập vào QuizFast';

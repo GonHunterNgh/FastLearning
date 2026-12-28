@@ -929,19 +929,27 @@ async function handleImportQuizletSet(msg, sender) {
   if (!isAllowedQuizletImportSender(sender)) {
     return { ok: false, error: 'Untrusted sender origin' };
   }
-  const cards = Array.isArray(msg?.cards)
-    ? msg.cards
-        .filter((c) => c && String(c.term || '').trim() && String(c.definition || '').trim())
-        .slice(0, 2000)
-        .map((c) => ({
-          term: String(c.term).trim().slice(0, 500),
-          definition: String(c.definition).trim().slice(0, 2000),
-          ...(c.example ? { example: String(c.example).trim().slice(0, 1000) } : {}),
-          ...(c.example_vi ? { example_vi: String(c.example_vi).trim().slice(0, 1000) } : {}),
-          ...(c.pos ? { pos: String(c.pos).trim().slice(0, 40) } : {}),
-          ...(c.ipa ? { ipa: String(c.ipa).trim().slice(0, 120) } : {}),
-        }))
+  const validCards = Array.isArray(msg?.cards)
+    ? msg.cards.filter((c) => c && String(c.term || '').trim() && String(c.definition || '').trim())
     : [];
+  const truncatedCardCount = Math.max(0, validCards.length - 2000);
+  let truncatedFieldCount = 0;
+  const clipField = (val, maxLen) => {
+    const str = String(val).trim();
+    if (str.length > maxLen) {
+      truncatedFieldCount += 1;
+      return str.slice(0, maxLen);
+    }
+    return str;
+  };
+  const cards = validCards.slice(0, 2000).map((c) => ({
+    term: clipField(c.term, 500),
+    definition: clipField(c.definition, 2000),
+    ...(c.example ? { example: clipField(c.example, 1000) } : {}),
+    ...(c.example_vi ? { example_vi: clipField(c.example_vi, 1000) } : {}),
+    ...(c.pos ? { pos: clipField(c.pos, 40) } : {}),
+    ...(c.ipa ? { ipa: clipField(c.ipa, 120) } : {}),
+  }));
   if (cards.length === 0) {
     return { ok: false, error: 'Không có thẻ từ hợp lệ để nhập.' };
   }
@@ -959,7 +967,16 @@ async function handleImportQuizletSet(msg, sender) {
 
   const apiBase = await getApiBase();
   const safeTitle = String(msg.title || 'Học phần Quizlet').trim().slice(0, 255) || 'Học phần Quizlet';
-  const safeSourceUrl = String(msg.sourceUrl || msg.source_url || '').trim().slice(0, 500);
+  let safeSourceUrl = null;
+  const rawSourceUrl = String(msg.sourceUrl || msg.source_url || '').trim().slice(0, 500);
+  if (rawSourceUrl) {
+    try {
+      const parsedUrl = new URL(rawSourceUrl);
+      if (parsedUrl.protocol === 'https:' && (parsedUrl.hostname === 'quizlet.com' || parsedUrl.hostname.endsWith('.quizlet.com'))) {
+        safeSourceUrl = parsedUrl.href.slice(0, 500);
+      }
+    } catch (_) {}
+  }
   let res;
   try {
     res = await fetch(apiBase + '/api/extension/import-set', {
@@ -1002,11 +1019,19 @@ async function handleImportQuizletSet(msg, sender) {
   const openUrl = openPath.startsWith('http://') || openPath.startsWith('https://')
     ? openPath
     : `${apiBase}${openPath.startsWith('/') ? '' : '/'}${openPath}`;
+  const warnings = [];
+  if (truncatedCardCount > 0) {
+    warnings.push(`Học phần vượt giới hạn 2000 thẻ: ${truncatedCardCount} thẻ cuối chưa được nhập.`);
+  }
+  if (truncatedFieldCount > 0) {
+    warnings.push(`${truncatedFieldCount} trường nội dung vượt độ dài tối đa đã được rút gọn.`);
+  }
   return {
     ok: true,
     set: data.set,
     count: (data.set && typeof data.set.cards === 'number') ? data.set.cards : cards.length,
     openUrl,
+    ...(warnings.length > 0 ? { warning: warnings.join(' ') } : {}),
   };
 }
 

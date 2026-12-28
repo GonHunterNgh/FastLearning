@@ -108,7 +108,7 @@ def get_community_feedbacks(
     status_map = {str(st or "open").lower(): int(cnt) for st, cnt in status_rows}
     open_all = status_map.get("open", 0)
     resolved_all = status_map.get("resolved", 0)
-    total_all = open_all + resolved_all
+    total_all = sum(status_map.values())
 
     query = (
         db.query(Feedback)

@@ -13,11 +13,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-<<<<<<< HEAD
-import logging
-=======
 import gc
->>>>>>> origin/develop
+import logging
 import os
 import subprocess
 import time

@@ -125,6 +125,7 @@ def test_tts_kokoro_passes_resolved_ipa_for_lemma(monkeypatch, tmp_path):
 
 def test_resolve_server_ipa_selects_us_or_uk_for_kokoro_voices():
     from types import SimpleNamespace
+
     from routes.tts_routes import _resolve_server_ipa
 
     fake_row = SimpleNamespace(word="schedule", ipa="/ˈʃedjuːl/", ipa_us="/ˈskedʒuːl/")
