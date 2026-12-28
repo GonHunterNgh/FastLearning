@@ -40,9 +40,9 @@ export default function HelpModal({ isOpen, onClose, onSelectMode }) {
             </h3>
             <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.65 }}>
               {' '}<Volume2 size={13} style={{ verticalAlign: -2 }} />{' '} bấm 🔊 để nghe phát âm (hoặc phím <kbd className="kbd">S</kbd>) ·{' '}
-              <kbd className="kbd">E</kbd> nghe câu ví dụ · <kbd className="kbd">Space</kbd> lật thẻ ·{' '}
+              <kbd className="kbd">E</kbd> nghe câu ví dụ · <kbd className="kbd">Space</kbd> (phím cách) lật thẻ ·{' '}
               <kbd className="kbd">1</kbd> / <kbd className="kbd">←</kbd> Chưa thuộc · <kbd className="kbd">2</kbd> / <kbd className="kbd">→</kbd> Thuộc ·{' '}
-              <kbd className="kbd">V</kbd> xem 1 mặt · <kbd className="kbd">Ctrl/⌘+Z</kbd> hoàn tác.
+              <kbd className="kbd">V</kbd> xem 1 mặt · <kbd className="kbd">Ctrl+Z</kbd> / <kbd className="kbd">⌘+Z</kbd> hoàn tác.
             </p>
             <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
               <b>Phím toàn cục:</b> <kbd className="kbd">⌘K</kbd> / <kbd className="kbd">Ctrl+K</kbd> hoặc <kbd className="kbd">/</kbd> Tìm nhanh ·{' '}

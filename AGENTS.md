@@ -1,7 +1,7 @@
 # AGENTS.md — QuizFast Project Guide & Architectural Rules (Slim Canonical)
 
 > **Single Source of Truth cho AI Agents & Lập trình viên trên repository này.**
-> **Giới hạn dung lượng:** Giữ file này **< 20 KB** (dưới ngưỡng cắt 24 KB của Antigravity Desktop). Mọi lịch sử lỗi chi tiết, post-mortem và bối cảnh dài BẮT BUỘC ghi vào [LESSONS.md](file:///Users/nguyenthoai/opencode/test/LESSONS.md) thay vì phình to file này.
+> **Giới hạn dung lượng:** Giữ file này **< 20 KB** (dưới ngưỡng cắt 24 KB của Antigravity Desktop). Mọi lịch sử lỗi chi tiết, post-mortem và bối cảnh dài BẮT BUỘC ghi vào [LESSONS.md](./LESSONS.md) thay vì phình to file này.
 
 ---
 
@@ -17,9 +17,9 @@
 **CẤM** sửa code hoặc fix bug ở bất kỳ module quan trọng nào khi chưa kiểm tra bài học cũ của đúng khu vực đó; **CẤM** đọc toàn bộ `LESSONS.md` (rất lớn, tốn context).
 
 **Quy trình 3 bước bắt buộc:**
-1. **Trước khi sửa khu vực A:** Đọc bảng **Mục lục Tra cứu Nhanh theo Khu vực (Topic Index)** ở đầu [LESSONS.md](file:///Users/nguyenthoai/opencode/test/LESSONS.md) và chạy đúng lệnh `grep` lọc theo khu vực A (`Audio/TTS`, `Backend/Auth`, `Frontend/Mobile`, `Storage/Sync`, `Extension`, `Ops/CI`) để chỉ đọc các lỗi thuộc khu vực A.
+1. **Trước khi sửa khu vực A:** Đọc bảng **Mục lục Tra cứu Nhanh theo Khu vực (Topic Index)** ở đầu [LESSONS.md](./LESSONS.md) và chạy đúng lệnh `grep` lọc theo khu vực A (`Audio/TTS`, `Backend/Auth`, `Frontend/Mobile`, `Storage/Sync`, `Extension`, `Ops/CI`) để chỉ đọc các lỗi thuộc khu vực A.
 2. **Trong lúc sửa:** Tuyệt đối không lặp lại nguyên nhân đã ghi nhận; giữ nguyên các hợp đồng test bảo vệ (`test_*.py`, `frontend/tests/*.test.js`).
-3. **Sau khi fix root-cause:** Ghi ngay **1 dòng ngắn gọn** vào [LESSONS.md](file:///Users/nguyenthoai/opencode/test/LESSONS.md) đúng chuẩn:
+3. **Sau khi fix root-cause:** Ghi ngay **1 dòng ngắn gọn** vào [LESSONS.md](./LESSONS.md) đúng chuẩn:
    `- [YYYY-MM-DD] [Khu vực/Module] Nguyên nhân gốc -> Cách sửa & quy tắc phòng ngừa`
 
 ---
