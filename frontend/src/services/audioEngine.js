@@ -1060,6 +1060,7 @@ export class AudioEngine {
     // 1. Check in-memory buffer / blob / IndexedDB (0ms offline replay)
     let blobUrl = this.blobCache.get(humanKey) || null;
     if (playbackSpeed !== 1.0 && blobUrl && typeof Audio !== 'undefined') {
+      if (currentToken !== this.playbackToken) return;
       return this.fallbackHTML5Play(blobUrl, playbackSpeed);
     }
     if (audioCtx && audioCtx.state === 'running' && this.audioBufferCache.has(humanKey)) {

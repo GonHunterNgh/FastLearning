@@ -378,6 +378,11 @@ async def text_to_speech(req: TTSRequest, request: Request):
                     db_ipa = SessionLocal()
                     try:
                         return _resolve_server_ipa(db_ipa, req.lemma_id, cleaned_input, k_voice)
+                    except Exception as exc:
+                        logging.getLogger("tts").warning(
+                            "Kokoro IPA lookup failed for lemma_id=%s: %s", req.lemma_id, type(exc).__name__
+                        )
+                        return None
                     finally:
                         db_ipa.close()
                 k_ipa = await asyncio.to_thread(_lookup_kokoro_ipa)

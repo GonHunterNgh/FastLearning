@@ -594,3 +594,23 @@ test('AudioEngine._parsePlaybackSpeed & client playbackRate apply to Kokoro and 
     engine.fallbackHTML5Play = origFallback;
   }
 });
+
+test('AudioEngine._playInternal infers human-audio accent from resolved voice settings', async () => {
+  const engine = new AudioEngine();
+  const humanCalls = [];
+  const origPlayHuman = engine.playHumanWordOrTTS;
+  engine.playHumanWordOrTTS = async (word, opts) => {
+    humanCalls.push({ word, opts });
+  };
+  try {
+    await engine._playInternal('schedule', { preferHumanWord: true, voice: 'uk-female' });
+    await engine._playInternal('schedule', { preferHumanWord: true, voice: 'us-female' });
+    assert.equal(humanCalls.length, 2);
+    assert.equal(humanCalls[0].opts.accent, 'uk');
+    assert.equal(humanCalls[0].opts.voice, 'uk-female');
+    assert.equal(humanCalls[1].opts.accent, 'us');
+    assert.equal(humanCalls[1].opts.voice, 'us-female');
+  } finally {
+    engine.playHumanWordOrTTS = origPlayHuman;
+  }
+});

@@ -121,3 +121,45 @@ def test_tts_kokoro_passes_resolved_ipa_for_lemma(monkeypatch, tmp_path):
     mock_synth.assert_awaited_once_with(
         "read", voice="af_heart", emotion="articulate", resolved_ipa="riːd"
     )
+
+
+def test_resolve_server_ipa_selects_us_or_uk_for_kokoro_voices():
+    from types import SimpleNamespace
+    from routes.tts_routes import _resolve_server_ipa
+
+    fake_row = SimpleNamespace(word="schedule", ipa="/ˈʃedjuːl/", ipa_us="/ˈskedʒuːl/")
+
+    class _FakeDB:
+        def query(self, _model):
+            return self
+
+        def filter(self, *_args, **_kwargs):
+            return self
+
+        def first(self):
+            return fake_row
+
+    db = _FakeDB()
+    assert _resolve_server_ipa(db, "schedule_n", "schedule", "af_heart") == "ˈskedʒuːl"
+    assert _resolve_server_ipa(db, "schedule_n", "schedule", "us-female") == "ˈskedʒuːl"
+    assert _resolve_server_ipa(db, "schedule_n", "schedule", "bf_emma") == "ˈʃedjuːl"
+    assert _resolve_server_ipa(db, "schedule_n", "other", "af_heart") is None
+
+
+def test_tts_kokoro_db_ipa_error_falls_back_to_text_200(monkeypatch, tmp_path):
+    monkeypatch.setattr("config.KOKORO_TTS_URL", "http://127.0.0.1:8880")
+    monkeypatch.setattr("config.AUDIO_CACHE_DIR", tmp_path)
+    fake_mp3 = b"ID3" + b"\x00" * 512
+
+    with (
+        patch("routes.tts_routes._resolve_server_ipa", side_effect=RuntimeError("db down")),
+        patch("routes.tts_routes.synthesize_via_server_kokoro", new=AsyncMock(return_value=fake_mp3)) as mock_synth,
+    ):
+        resp = client.post(
+            "/api/tts",
+            json={"text": "read", "voice": "us-female", "emotion": "articulate", "lemma_id": "read_v"},
+        )
+    assert resp.status_code == 200
+    mock_synth.assert_awaited_once_with(
+        "read", voice="af_heart", emotion="articulate", resolved_ipa=None
+    )

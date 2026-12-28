@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import logging
 import os
 import subprocess
 import time
@@ -21,6 +22,8 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel, Field
+
+logger = logging.getLogger("quizfast.kokoro_tts_server")
 
 os.environ.setdefault("OMP_NUM_THREADS", "2")
 os.environ.setdefault("ONNXRUNTIME_INTRA_OP_NUM_THREADS", "2")
@@ -93,12 +96,17 @@ def _synthesize_sync(
     clean_ipa = (ipa or "").strip().strip("/[]").strip()
     if clean_ipa:
         try:
-            samples, sample_rate = kokoro.create(
+            cand_samples, cand_sr = kokoro.create(
                 clean_ipa, voice=voice, speed=speed, lang=lang, is_phonemes=True
             )
-        except Exception:
+            if cand_samples is not None and len(cand_samples) > 0:
+                samples, sample_rate = cand_samples, cand_sr
+            else:
+                logger.warning("Kokoro IPA synthesis returned empty samples for voice=%s; falling back to text", voice)
+        except Exception as exc:
+            logger.warning("Kokoro IPA synthesis failed (%s) for voice=%s; falling back to text", type(exc).__name__, voice)
             samples = None
-    if samples is None:
+    if samples is None or len(samples) == 0:
         samples, sample_rate = kokoro.create(text, voice=voice, speed=speed, lang=lang)
     mp3_bytes = _pcm_to_mp3(samples, sample_rate)
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
