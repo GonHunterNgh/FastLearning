@@ -61,6 +61,10 @@ describe('shared/linguistics.js', () => {
     assert.equal(hasVietnameseDiacritics('xé'), true);
     assert.equal(hasVietnameseDiacritics('café'), false);
     assert.equal(hasVietnameseDiacritics('résumé'), false);
+    assert.equal(hasVietnameseDiacritics('déjà vu'), false);
+    assert.equal(hasVietnameseDiacritics('café au lait'), false);
+    assert.equal(hasVietnameseDiacritics('résumé writing'), false);
+    assert.equal(hasVietnameseDiacritics('quán café'), true);
     assert.equal(hasVietnameseDiacritics('dictionary'), false);
   });
 

@@ -14,6 +14,7 @@ import {
   suggestDictionaryWords,
   fetchRandomDictionaryWords,
   playDictionaryAudio,
+  isDuplicateDictionaryCard,
 } from '../services/dictionaryApi';
 import {
   isUsUkVariant,
@@ -750,18 +751,7 @@ export default function DictionaryView({
       return false;
     }
     const cleanWord = String(entry.word || '').trim();
-    const normWord = cleanWord.toLowerCase();
-    const normEntryPos = String(entry.pos || '').trim().toLowerCase();
-    const legacyTerm = normEntryPos ? `${normWord} (${normEntryPos})` : normWord;
-    const exists = (targetSet.cards || []).some((c) => {
-      const normCard = (c.term || '').trim().toLowerCase();
-      const normCardPos = String(c.pos || '').trim().toLowerCase();
-      if (normCard === legacyTerm) return true;
-      if (normCard !== normWord) return false;
-      // Same clean headword: only duplicate when POS matches (or either side has no POS)
-      return !normEntryPos || !normCardPos || normCardPos === normEntryPos;
-    });
-    if (exists) {
+    if (isDuplicateDictionaryCard(targetSet.cards, entry)) {
       toast(`“${cleanWord}” đã có sẵn trong bộ “${targetSet.title}”.`, { type: 'info' });
       return false;
     }
@@ -803,26 +793,12 @@ export default function DictionaryView({
       toast('Bạn chưa có bộ từ cá nhân nào để lưu. Hãy tạo một bộ từ trước nhé.', { type: 'info' });
       return 0;
     }
-    const existingKeys = new Set();
-    for (const c of targetSet.cards || []) {
-      const nt = (c.term || '').trim().toLowerCase();
-      const np = String(c.pos || '').trim().toLowerCase();
-      if (nt) existingKeys.add(`${nt}||${np}`);
-    }
+    const workingCards = [...(targetSet.cards || [])];
     const newCards = [];
     for (const entry of entries) {
       const cleanWord = String(entry.word || '').trim();
-      const normWord = cleanWord.toLowerCase();
-      const normPos = String(entry.pos || '').trim().toLowerCase();
-      const legacyTerm = normPos ? `${normWord} (${normPos})` : normWord;
-      const isDup =
-        existingKeys.has(`${normWord}||${normPos}`) ||
-        existingKeys.has(`${legacyTerm}||${normPos}`) ||
-        existingKeys.has(`${legacyTerm}||`) ||
-        (!normPos && [...existingKeys].some((k) => k.startsWith(`${normWord}||`)));
-      if (isDup) continue;
-      existingKeys.add(`${normWord}||${normPos}`);
-      newCards.push({
+      if (isDuplicateDictionaryCard(workingCards, entry)) continue;
+      const card = {
         id: `dict-${Date.now()}-${newCards.length}-${Math.random().toString(36).slice(2, 6)}`,
         term: cleanWord,
         definition: entry.meaning_vi || entry.short_meaning_vi || entry.meaning_en || '',
@@ -834,7 +810,9 @@ export default function DictionaryView({
         pos: entry.pos || '',
         example: entry.example_en || '',
         example_vi: entry.example_vi || '',
-      });
+      };
+      workingCards.push(card);
+      newCards.push(card);
     }
     if (!newCards.length) {
       toast(`Tất cả cụm từ trong “${topicLabel}” đã có trong bộ “${targetSet.title}”.`, { type: 'info' });

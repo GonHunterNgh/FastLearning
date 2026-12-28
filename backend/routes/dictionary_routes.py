@@ -37,16 +37,14 @@ from services.context_lookup_service import (
     infer_pos_from_context,
     lookup_word_with_context,
 )
-from services.context_lookup_service import (
-    lemma_candidates as _shared_lemma_candidates,
-)
+from services.context_lookup_service import lemma_candidates as _shared_lemma_candidates
 from services.human_audio_service import (
     UpstreamAudioError,
     fetch_or_get_human_audio,
     normalize_word,
 )
 from services.phonetics_service import get_word_ipa
-from sqlalchemy import func
+from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger("quizfast.dictionary")
@@ -57,6 +55,7 @@ router = APIRouter(prefix="/api/dict", tags=["Dictionary"])
 # Lightweight UK/US spelling normalization & Vietnamese detection
 # (Irregular + inflectional lemmatization reused from context_lookup_service)
 # ---------------------------------------------------------------------------
+# Keep in sync with shared/linguistics.js::hasVietnameseDiacritics
 _EN_ACCENTED_LOANWORDS = {
     "cafe", "cafes", "resume", "resumes", "cliche", "cliches", "fiance", "fiancee",
     "protege", "saute", "naive", "deja", "voila", "pate", "entree", "attache",
@@ -66,6 +65,20 @@ _EN_ACCENTED_LOANWORDS = {
 _VI_DIACRITIC_RE = re.compile(
     r"(?:[\u0302\u0306\u0309\u031B\u0323\u0110\u0111]|[aeiouyAEIOUY][\u0300\u0301\u0303])"
 )
+_POS_ALIAS_MAP = {
+    "noun": "n",
+    "verb": "v",
+    "adjective": "adj",
+    "adverb": "adv",
+    "preposition": "prep",
+    "conjunction": "conj",
+    "pronoun": "pron",
+}
+
+
+def _norm_pos(pos: str | None) -> str:
+    p = str(pos or "").strip().lower().rstrip(".")
+    return _POS_ALIAS_MAP.get(p, p)
 
 
 def _has_vietnamese_diacritics(text: str) -> bool:
@@ -75,8 +88,11 @@ def _has_vietnamese_diacritics(text: str) -> bool:
     nfd = unicodedata.normalize("NFD", raw)
     if not _VI_DIACRITIC_RE.search(nfd):
         return False
-    stripped = re.sub(r"[\u0300-\u036f]", "", nfd).lower()
-    if stripped in _EN_ACCENTED_LOANWORDS:
+    tokens = [t for t in re.split(r"[\s,.;:!?()\[\]\"'/-]+", nfd) if t]
+    accented = [t for t in tokens if _VI_DIACRITIC_RE.search(t)]
+    if not accented:
+        return False
+    if all(re.sub(r"[\u0300-\u036f]", "", t).lower() in _EN_ACCENTED_LOANWORDS for t in accented):
         return False
     return True
 
@@ -419,7 +435,12 @@ def _escape_like(value: str) -> str:
 
 
 def _lookup_vietnamese_wordbank_sync(db: Session, norm: str, raw_term: str) -> dict[str, Any] | None:
+    norm_low = norm.lower()
     pattern = f"%{_escape_like(norm)}%"
+    exact_priority = case(
+        (func.lower(WordBankLemma.short_meaning_vi) == norm_low, 0),
+        else_=1,
+    )
     rows: list[WordBankLemma] = (
         db.query(WordBankLemma)
         .filter(
@@ -427,13 +448,16 @@ def _lookup_vietnamese_wordbank_sync(db: Session, norm: str, raw_term: str) -> d
             (WordBankLemma.short_meaning_vi.ilike(pattern, escape="\\"))
             | (WordBankLemma.meaning_vi.ilike(pattern, escape="\\")),
         )
-        .order_by(WordBankLemma.frequency_rank.asc().nullslast(), WordBankLemma.word.asc())
-        .limit(20)
+        .order_by(
+            exact_priority.asc(),
+            WordBankLemma.frequency_rank.asc().nullslast(),
+            WordBankLemma.word.asc(),
+        )
+        .limit(50)
         .all()
     )
     if not rows:
         return None
-    norm_low = norm.lower()
 
     def _vi_rank(r: WordBankLemma) -> tuple[int, int, str]:
         short_vi = (getattr(r, "short_meaning_vi", None) or "").strip().lower()
@@ -487,11 +511,12 @@ async def dict_lookup(
         # run live context lookup and promote it ONLY if its POS matches inferred_pos.
         try:
             ctx_fb = await lookup_word_with_context(norm, context or "")
-        except Exception:
+        except Exception as exc:
+            logger.debug("Context POS fallback failed for %s: %s", norm, exc)
             ctx_fb = None
         if isinstance(ctx_fb, dict) and ctx_fb.get("ok") is True and (ctx_fb.get("meaningVi") or ctx_fb.get("definitionEn")):
             fb_entry = _build_fallback_entry(norm, ctx_fb)
-            if fb_entry["pos"] and fb_entry["pos"].lower() == str(hit.get("inferred_pos") or "").lower():
+            if fb_entry["pos"] and _norm_pos(fb_entry["pos"]) == _norm_pos(hit.get("inferred_pos")):
                 return {
                     "found": True,
                     "term": raw_term,
@@ -553,8 +578,10 @@ def dict_suggest(
     for it in items:
         tl = it["term_lower"]
         if is_vi:
-            if len(ql) >= 2 and ql in it.get("meaning_lower", "") and len(vi_hits) < limit:
+            if len(ql) >= 2 and ql in it.get("meaning_lower", ""):
                 vi_hits.append(it)
+                if len(vi_hits) >= limit:
+                    break
         elif tl.startswith(ql):
             prefix_hits.append(it)
             if len(prefix_hits) >= limit:

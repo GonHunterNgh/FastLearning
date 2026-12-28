@@ -537,6 +537,7 @@ async function lookupWord(rawText, contextSentence) {
     : (parsed.example || fallbackExample || cleanContext || '');
 
   const rawResolvedIpa = parsed.ipa || fallbackIpa || '';
+  // Prefer empty IPA over misleading base-word IPA when inflection synthesis fails (e.g. irregulars like "went").
   const resolvedIpa =
     foundWord && rawText.toLowerCase() !== String(foundWord).toLowerCase()
       ? (synthesizeInflectionIpa(foundWord, rawText, rawResolvedIpa) || '')

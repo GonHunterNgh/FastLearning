@@ -356,6 +356,8 @@ export function isHeteronym(word) {
 
 // ---------------------------------------------------------------------------
 // 5. Vietnamese diacritic detection (for bidirectional lookup UX)
+// Keep in sync with backend/routes/dictionary_routes.py::_has_vietnamese_diacritics
+// (and extension/src/linguistics.js via scripts/sync-shared-extension.sh).
 // ---------------------------------------------------------------------------
 // Common English loanwords carrying acute/grave accents that must NOT be treated as Vietnamese.
 const EN_ACCENTED_LOANWORDS = new Set([
@@ -371,8 +373,13 @@ export function hasVietnameseDiacritics(text) {
   if (!raw) return false;
   const nfd = raw.normalize('NFD');
   if (!VI_DIACRITIC_RE.test(nfd)) return false;
-  // Single accented English loanword (e.g. "café", "résumé", "cliché") stays English
-  const stripped = nfd.replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  if (EN_ACCENTED_LOANWORDS.has(stripped)) return false;
-  return true;
+  // Check token-by-token so phrases like "déjà vu" or "café au lait" stay English
+  // while mixed Vietnamese phrases like "quán café" remain Vietnamese.
+  const tokens = nfd.split(/[\s,.;:!?()[\]"'/-]+/).filter(Boolean);
+  const accentedTokens = tokens.filter((t) => VI_DIACRITIC_RE.test(t));
+  if (accentedTokens.length === 0) return false;
+  const allLoanwords = accentedTokens.every((t) =>
+    EN_ACCENTED_LOANWORDS.has(t.replace(/[\u0300-\u036f]/g, '').toLowerCase())
+  );
+  return !allLoanwords;
 }

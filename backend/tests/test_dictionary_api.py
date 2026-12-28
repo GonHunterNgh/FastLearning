@@ -265,6 +265,43 @@ def test_lookup_vietnamese_query_matches_wordbank_without_logging_miss(client, d
     assert r_wild.status_code == 200
     assert r_wild.json()["found"] is False
 
+    # Multi-word English accented loanwords must NOT be treated as Vietnamese
+    from routes.dictionary_routes import _has_vietnamese_diacritics
+    assert _has_vietnamese_diacritics("déjà vu") is False
+    assert _has_vietnamese_diacritics("café au lait") is False
+    assert _has_vietnamese_diacritics("résumé writing") is False
+    assert _has_vietnamese_diacritics("quán café") is True
+
+
+def test_lookup_vietnamese_exact_short_meaning_not_cutoff_by_high_freq_substrings(client, dict_db):
+    # Insert 25 high-frequency substring matches and 1 low-frequency exact match
+    for i in range(25):
+        dict_db.add(WordBankLemma(
+            lemma_id=f"subword{i}__n",
+            word=f"subword{i}",
+            pos="n",
+            frequency_rank=10 + i,
+            short_meaning_vi=f"một kiểu đẹp lòng thứ {i}",
+            meaning_vi=f"một kiểu đẹp lòng thứ {i}",
+            status="published",
+        ))
+    dict_db.add(WordBankLemma(
+        lemma_id="beautiful__adj",
+        word="beautiful",
+        pos="adj",
+        frequency_rank=8500,
+        short_meaning_vi="đẹp",
+        meaning_vi="đẹp, xinh đẹp",
+        status="published",
+    ))
+    dict_db.commit()
+
+    r = client.get("/api/dict/lookup", params={"term": "đẹp"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["found"] is True
+    assert body["matched_word"] == "beautiful"
+
 
 def test_lookup_context_pos_mismatch_keeps_wordbank_when_fallback_pos_still_wrong(client, dict_db):
     dict_db.add(WordBankLemma(

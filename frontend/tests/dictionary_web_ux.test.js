@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -64,11 +65,34 @@ test('DictionaryView.jsx: heteronym notice requires >1 distinct POS, register is
   // 4. Example audio defaults to US accent, secondary UK IPA button stays UK
   assert.match(src, /playDictionaryAudio\(entry\.example_en,\s*\{\s*accent:\s*'us'\s*\}\)/);
   assert.match(src, /playDictionaryAudio\(entry\.word,\s*\{\s*accent:\s*'uk',\s*lemmaId:\s*entry\.lemma_id/);
-  // 5. Saved cards store clean headword AND deduplicate by (headword, pos) so different POS of same word both save
+  // 5. Saved cards store clean headword AND share POS-aware dedup helper between single & batch save
   assert.doesNotMatch(src, /const termText = entry\.pos \? `\$\{entry\.word\} \(\$\{entry\.pos\}\)` : entry\.word;/);
-  assert.match(src, /normCardPos === normEntryPos/);
+  assert.match(src, /isDuplicateDictionaryCard\(/);
   // 6. selectedSetId resets when selected set is removed from sets (string-normalized comparison)
   assert.match(src, /sets\.some\(\(s\)\s*=>\s*String\(s\.id\)\s*===\s*String\(selectedSetId\)\)/);
+});
+
+test('isDuplicateDictionaryCard: blocks missing-POS legacy card and allows distinct POS of same word', async () => {
+  const { isDuplicateDictionaryCard } = await import(`../src/services/dictionaryApi.js?dedup=${Date.now()}`);
+  assert.equal(typeof isDuplicateDictionaryCard, 'function');
+  // Existing card without POS blocks saving same word with POS
+  assert.equal(isDuplicateDictionaryCard([{ term: 'book', pos: '' }], { word: 'book', pos: 'v' }), true);
+  // Existing card with POS 'n' allows saving same word with POS 'v'
+  assert.equal(isDuplicateDictionaryCard([{ term: 'book', pos: 'n' }], { word: 'book', pos: 'v' }), false);
+  // Existing card with POS 'v' blocks saving same word with POS 'v' or without POS
+  assert.equal(isDuplicateDictionaryCard([{ term: 'book', pos: 'v' }], { word: 'book', pos: 'v' }), true);
+  assert.equal(isDuplicateDictionaryCard([{ term: 'book', pos: 'v' }], { word: 'book', pos: '' }), true);
+  // Legacy format "record (v)" blocks saving record (v) but allows record (n)
+  assert.equal(isDuplicateDictionaryCard([{ term: 'record (v)', pos: '' }], { word: 'record', pos: 'v' }), true);
+  assert.equal(isDuplicateDictionaryCard([{ term: 'record (v)', pos: '' }], { word: 'record', pos: 'n' }), false);
+});
+
+test('quizfast-extension.zip manifest.json version matches extension/manifest.json', () => {
+  const srcManifest = JSON.parse(readFileSync(path.join(__dirname, '..', '..', 'extension', 'manifest.json'), 'utf8'));
+  const zipPath = path.join(__dirname, '..', 'public', 'extension', 'quizfast-extension.zip');
+  const zipManifestRaw = execFileSync('unzip', ['-p', zipPath, 'manifest.json'], { encoding: 'utf8' });
+  const zipManifest = JSON.parse(zipManifestRaw);
+  assert.equal(zipManifest.version, srcManifest.version);
 });
 
 test('dictionaryApi.js: no dead playSeq variable left unused', () => {

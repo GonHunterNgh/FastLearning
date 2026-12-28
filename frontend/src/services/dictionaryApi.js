@@ -78,3 +78,22 @@ export async function playPhonemeAudio(phonemeId) {
     await audioEngine.playStaticAudio(`/audio/ipa/${cleanId}.mp3`, `ipa_phoneme:${cleanId}`);
   } catch (_) {}
 }
+
+/**
+ * Shared POS-aware card deduplication for single & batch saves in DictionaryView.
+ * Treats missing-POS cards as matching any POS for the same headword, while allowing
+ * distinct POS entries (e.g. "record (n)" + "record (v)") and recognizing legacy "word (pos)" terms.
+ */
+export function isDuplicateDictionaryCard(cards, entry) {
+  const normWord = String(entry?.word || '').trim().toLowerCase();
+  if (!normWord) return false;
+  const normEntryPos = String(entry?.pos || '').trim().toLowerCase();
+  const legacyTerm = normEntryPos ? `${normWord} (${normEntryPos})` : normWord;
+  return (cards || []).some((c) => {
+    const normCard = String(c?.term || '').trim().toLowerCase();
+    const normCardPos = String(c?.pos || '').trim().toLowerCase();
+    if (normCard === legacyTerm) return true;
+    if (normCard !== normWord) return false;
+    return !normEntryPos || !normCardPos || normCardPos === normEntryPos;
+  });
+}
