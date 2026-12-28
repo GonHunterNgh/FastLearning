@@ -327,9 +327,18 @@ export class AudioPlayerEngine {
       if (token) headers.Authorization = `Bearer ${token}`;
     } catch (_) {}
 
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const fetchTimeoutId = controller
+      ? setTimeout(() => {
+          try { controller.abort(); } catch (_) {}
+        }, 6000)
+      : null;
+    fetchTimeoutId?.unref?.();
+
     const promise = fetch('/api/tts', {
       method: 'POST',
       headers,
+      signal: controller?.signal,
       body: JSON.stringify({
         text: clean,
         voice: 'vi-female',
@@ -359,6 +368,7 @@ export class AudioPlayerEngine {
       })
       .catch(() => null)
       .finally(() => {
+        if (fetchTimeoutId) clearTimeout(fetchTimeoutId);
         this._viInFlight.delete(clean);
       });
 
