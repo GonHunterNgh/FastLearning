@@ -12,7 +12,7 @@ export async function lookupDictionaryWord(term, context = '') {
   const cached = lookupCache.get(key);
   if (cached) return cached;
 
-  const params = new URLSearchParams({ term: clean });
+  const params = new URLSearchParams({ term: clean, include_senses: '1' });
   if (context && context.trim()) params.set('context', context.trim().slice(0, 400));
 
   const res = await fetch(`/api/dict/lookup?${params.toString()}`, {

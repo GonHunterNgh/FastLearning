@@ -38,6 +38,7 @@ from services.context_lookup_service import (
     lookup_word_with_context,
 )
 from services.context_lookup_service import lemma_candidates as _shared_lemma_candidates
+from services.dictionary_service import get_all_senses
 from services.human_audio_service import (
     UpstreamAudioError,
     fetch_or_get_human_audio,
@@ -504,11 +505,70 @@ def _lookup_vietnamese_wordbank_sync(db: Session, norm: str, raw_term: str) -> d
     }
 
 
+_SENSE_STOPWORDS = frozenset({
+    "a", "an", "the", "of", "to", "in", "on", "at", "for", "by", "with", "from",
+    "or", "and", "as", "is", "are", "be", "that", "which", "who", "its", "one",
+    "something", "someone", "person", "thing", "especially", "used", "into",
+})
+
+
+def _sense_content_tokens(text: str) -> set[str]:
+    return {
+        w for w in re.findall(r"[a-z]{3,}", (text or "").lower())
+        if w not in _SENSE_STOPWORDS
+    }
+
+
+def _is_similar_sense(a: str, b: str) -> bool:
+    na = re.sub(r"[^a-z0-9]+", " ", (a or "").lower()).strip()
+    nb = re.sub(r"[^a-z0-9]+", " ", (b or "").lower()).strip()
+    if not na or not nb:
+        return False
+    if na == nb or na in nb or nb in na:
+        return True
+    ta = _sense_content_tokens(na)
+    tb = _sense_content_tokens(nb)
+    if not ta or not tb:
+        return False
+    overlap = len(ta & tb)
+    smaller = min(len(ta), len(tb))
+    return (overlap / smaller) >= 0.5
+
+
+def _attach_distinct_english_senses(entries: list[dict[str, Any]], raw_senses: list[dict[str, str]], max_per_entry: int = 4) -> None:
+    if not entries or not raw_senses:
+        return
+    for entry in entries:
+        pos = (entry.get("pos") or "").strip().lower()
+        primary_en = (entry.get("meaning_en") or "").strip()
+        senses_out: list[dict[str, str]] = []
+        if primary_en:
+            senses_out.append({"definition": primary_en, "example": ""})
+        for s in raw_senses:
+            if len(senses_out) >= max_per_entry:
+                break
+            s_pos = (s.get("pos") or "").strip().lower()
+            if pos and s_pos and s_pos != pos:
+                continue
+            defn = (s.get("definition") or "").strip()
+            if not defn or len(defn) < 6:
+                continue
+            if any(_is_similar_sense(defn, existing["definition"]) for existing in senses_out):
+                continue
+            senses_out.append({
+                "definition": defn,
+                "example": (s.get("example") or "").strip(),
+            })
+        if len(senses_out) > 1:
+            entry["english_senses"] = senses_out
+
+
 @router.get("/lookup")
 async def dict_lookup(
     request: Request,
     term: str = Query(..., min_length=1, max_length=120, description="Word or short phrase to look up"),
     context: str | None = Query(None, max_length=500, description="Optional surrounding sentence for POS/sense ranking"),
+    include_senses: bool = Query(False, description="Include distinct secondary English senses from Wiktionary"),
     db: Session = Depends(get_db),
 ):
     await asyncio.to_thread(_check_dict_lookup_rate_limit, request)
@@ -528,6 +588,15 @@ async def dict_lookup(
     if hit is not None:
         pos_mismatch = hit.pop("_pos_mismatch", False)
         if not pos_mismatch:
+            if include_senses and hit.get("entries"):
+                try:
+                    raw_senses = await asyncio.wait_for(
+                        get_all_senses(hit.get("matched_word") or norm, timeout=1.8),
+                        timeout=2.0,
+                    )
+                    _attach_distinct_english_senses(hit["entries"], raw_senses)
+                except Exception:
+                    pass
             return hit
         # WordBank lacks the POS implied by context (e.g. "to book" when WordBank only has "book (n)"):
         # run live context lookup and promote it ONLY if its POS matches inferred_pos.
@@ -550,6 +619,15 @@ async def dict_lookup(
                     "degraded": True,
                     "reason": "context_pos_fallback",
                 }
+        if include_senses and hit.get("entries"):
+            try:
+                raw_senses = await asyncio.wait_for(
+                    get_all_senses(hit.get("matched_word") or norm, timeout=1.8),
+                    timeout=2.0,
+                )
+                _attach_distinct_english_senses(hit["entries"], raw_senses)
+            except Exception:
+                pass
         return hit
 
     # WordBank miss -> log to dict_misses & run deterministic zero-AI fallback

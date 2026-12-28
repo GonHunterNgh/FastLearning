@@ -1082,6 +1082,12 @@ button svg,
   border-bottom: 1px solid var(--border-color);
   padding: 4px 8px;
   gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.modal-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .modal-header .btn-icon {

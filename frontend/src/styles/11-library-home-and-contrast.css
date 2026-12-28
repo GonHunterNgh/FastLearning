@@ -862,6 +862,10 @@
   min-width: 0;
 }
 
+.catalog-search-input:focus-visible {
+  outline: none;
+}
+
 .catalog-search-input::placeholder {
   color: var(--text-placeholder);
   opacity: 1;

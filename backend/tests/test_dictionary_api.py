@@ -663,3 +663,21 @@ def test_shared_linguistics_synced_with_extension():
     h1 = hashlib.sha256(src.read_bytes()).hexdigest()
     h2 = hashlib.sha256(dst.read_bytes()).hexdigest()
     assert h1 == h2, "shared/linguistics.js and extension/src/linguistics.js drifted; run scripts/sync-shared-extension.sh"
+
+
+def test_lookup_include_senses_splits_distinct_english_meanings(client):
+    mock_senses = [
+        {"pos": "n", "definition": "a written account of events or best achievement", "example": ""},
+        {"pos": "n", "definition": "a thin plastic disc on which music is stored", "example": "She bought a vinyl record."},
+        {"pos": "v", "definition": "to set down in writing or capture audio", "example": "Record the lecture."},
+    ]
+    with patch("routes.dictionary_routes.get_all_senses", new=AsyncMock(return_value=mock_senses)):
+        r = client.get("/api/dict/lookup", params={"term": "record", "include_senses": "1"})
+    assert r.status_code == 200
+    body = r.json()
+    noun_entry = next(e for e in body["entries"] if e["lemma_id"] == "record__n")
+    senses = noun_entry.get("english_senses") or []
+    assert len(senses) == 2
+    assert senses[0]["definition"] == "a written account or best achievement"
+    assert "plastic disc" in senses[1]["definition"]
+    assert senses[1]["example"] == "She bought a vinyl record."

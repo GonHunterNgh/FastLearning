@@ -31,6 +31,19 @@ _CACHE_CAPACITY = 1000
 # từ không có trong từ điển). Lỗi mạng/timeout KHÔNG được cache để lần sau
 # còn cơ hội tra lại.
 _sense_cache: "OrderedDict[str, list[dict[str, str]]]" = OrderedDict()
+_all_senses_cache: "OrderedDict[str, list[dict[str, str]]]" = OrderedDict()
+
+_WIKTIONARY_POS_TO_SHORT = {
+    "noun": "n",
+    "verb": "v",
+    "adjective": "adj",
+    "adverb": "adv",
+    "preposition": "prep",
+    "conjunction": "conj",
+    "pronoun": "pron",
+    "determiner": "det",
+    "interjection": "interj",
+}
 
 # Chuẩn hóa pos của thẻ (thường là viết tắt kiểu Quizlet/import) về
 # partOfSpeech của Wiktionary.
@@ -179,6 +192,64 @@ async def get_sense_examples_many(terms: list[str]) -> dict[str, list[dict[str, 
     return out
 
 
+def parse_all_senses(payload) -> list[dict[str, str]]:
+    """Rút tất cả các sense (kể cả không có ví dụ) từ payload Free Dictionary API."""
+    senses: list[dict[str, str]] = []
+    if not isinstance(payload, list):
+        return senses
+    for entry in payload:
+        if not isinstance(entry, dict):
+            continue
+        for meaning in entry.get("meanings") or []:
+            if not isinstance(meaning, dict):
+                continue
+            raw_pos = str(meaning.get("partOfSpeech") or "").strip().lower()
+            short_pos = _WIKTIONARY_POS_TO_SHORT.get(raw_pos, raw_pos)
+            for definition in meaning.get("definitions") or []:
+                if not isinstance(definition, dict):
+                    continue
+                defn = " ".join(str(definition.get("definition") or "").split()).strip()
+                if not defn:
+                    continue
+                example = " ".join(str(definition.get("example") or "").split()).strip()
+                senses.append({
+                    "pos": short_pos,
+                    "definition": defn,
+                    "example": example,
+                })
+    return senses
+
+
+async def get_all_senses(term: str, timeout: float = 2.0) -> list[dict[str, str]]:
+    """Tra tất cả sense tiếng Anh của 1 từ (có cache RAM, không bao giờ raise)."""
+    key = str(term or "").strip().lower()
+    if not key:
+        return []
+    if key in _all_senses_cache:
+        _all_senses_cache.move_to_end(key)
+        return _all_senses_cache[key]
+
+    senses: list[dict[str, str]] | None = None
+    url = f"{DICTIONARY_API_BASE}/{urllib.parse.quote(key, safe='')}"
+    try:
+        resp = await get_shared_http_client().get(url, timeout=timeout)
+        if resp.status_code == 200:
+            senses = parse_all_senses(resp.json())
+        elif resp.status_code == 404:
+            senses = []
+    except Exception as e:
+        print(f"dictionary_service get_all_senses warning for '{key}': {e}")
+        return []
+
+    if senses is None:
+        return []
+    _all_senses_cache[key] = senses
+    while len(_all_senses_cache) > _CACHE_CAPACITY:
+        _all_senses_cache.popitem(last=False)
+    return senses
+
+
 def clear_cache() -> None:
     """Xóa cache trong RAM (chủ yếu phục vụ test)."""
     _sense_cache.clear()
+    _all_senses_cache.clear()
