@@ -83,10 +83,23 @@ def _pcm_to_mp3(samples, sample_rate: int = 24000) -> bytes:
     return proc.stdout
 
 
-def _synthesize_sync(text: str, voice: str, speed: float, lang: str) -> tuple[bytes, float]:
+def _synthesize_sync(
+    text: str, voice: str, speed: float, lang: str, ipa: str | None = None
+) -> tuple[bytes, float]:
     t0 = time.perf_counter()
     kokoro = _load_kokoro()
-    samples, sample_rate = kokoro.create(text, voice=voice, speed=speed, lang=lang)
+    samples = None
+    sample_rate = 24000
+    clean_ipa = (ipa or "").strip().strip("/[]").strip()
+    if clean_ipa:
+        try:
+            samples, sample_rate = kokoro.create(
+                clean_ipa, voice=voice, speed=speed, lang=lang, is_phonemes=True
+            )
+        except Exception:
+            samples = None
+    if samples is None:
+        samples, sample_rate = kokoro.create(text, voice=voice, speed=speed, lang=lang)
     mp3_bytes = _pcm_to_mp3(samples, sample_rate)
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
     return mp3_bytes, elapsed_ms
@@ -94,7 +107,7 @@ def _synthesize_sync(text: str, voice: str, speed: float, lang: str) -> tuple[by
 
 class SynthRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=400)
-    voice: str = Field("af_bella")
+    voice: str = Field("af_heart")
     speed: float = Field(0.92, ge=0.5, le=2.0)
     lang: str = Field("en-us")
     ipa: str | None = Field(None, max_length=200)
@@ -121,7 +134,7 @@ async def health():
 
 @app.post("/synthesize")
 async def synthesize(req: SynthRequest):
-    voice = req.voice if req.voice in ALLOWED_VOICES else "af_bella"
+    voice = req.voice if req.voice in ALLOWED_VOICES else "af_heart"
     lang = "en-gb" if voice.startswith("b") else "en-us"
     text = req.text.strip()
     if not text:
@@ -129,7 +142,7 @@ async def synthesize(req: SynthRequest):
     async with _synth_lock:
         try:
             mp3_bytes, elapsed_ms = await asyncio.to_thread(
-                _synthesize_sync, text, voice, req.speed, lang
+                _synthesize_sync, text, voice, req.speed, lang, req.ipa
             )
         except Exception as exc:
             raise HTTPException(status_code=500, detail=f"Kokoro synthesis failed: {exc}") from exc

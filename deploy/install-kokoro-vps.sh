@@ -115,7 +115,7 @@ EOF
 # 7. Wire KOKORO_TTS_URL into quizfast env file if not already set
 if [ -f "$QUIZFAST_ENV_FILE" ]; then
   if ! grep -q "^KOKORO_TTS_URL=" "$QUIZFAST_ENV_FILE"; then
-    printf "\n# Server-side Kokoro-82M TTS\nKOKORO_TTS_URL=http://127.0.0.1:8880\nKOKORO_DEFAULT_VOICE=af_bella\n" >> "$QUIZFAST_ENV_FILE"
+    printf "\n# Server-side Kokoro-82M TTS\nKOKORO_TTS_URL=http://127.0.0.1:8880\nKOKORO_DEFAULT_VOICE=af_heart\n" >> "$QUIZFAST_ENV_FILE"
   fi
 fi
 

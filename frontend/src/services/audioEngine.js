@@ -40,7 +40,7 @@ export class AudioEngine {
       ? (settings.speechVoice || 'en-US-JennyNeural')
       : (settings.voiceId || DEFAULT_VOICE_ID);
     this.activeEmotion = settings.voiceEmotion || DEFAULT_VOICE_EMOTION;
-    this.activeRate = settings.speechRate || '0%';
+    this.activeRate = '0%';
 
     this.cards = [];
     this.currentIndex = 0;
@@ -76,6 +76,25 @@ export class AudioEngine {
     }
   }
 
+  _parsePlaybackSpeed(rate) {
+    if (typeof rate === 'number' && Number.isFinite(rate)) {
+      return Math.min(2.0, Math.max(0.5, rate));
+    }
+    const raw = String(rate || '').trim();
+    if (!raw || raw === '0%' || raw === '1' || raw === '1.0') return 1.0;
+    if (raw.endsWith('%')) {
+      const pct = parseFloat(raw.slice(0, -1));
+      if (Number.isFinite(pct)) {
+        return Math.min(2.0, Math.max(0.5, Math.round((1 + pct / 100) * 100) / 100));
+      }
+    }
+    const num = parseFloat(raw);
+    if (Number.isFinite(num) && num > 0) {
+      return Math.min(2.0, Math.max(0.5, num));
+    }
+    return 1.0;
+  }
+
   _resolveVoiceParams(settings = {}, customOptions = {}) {
     const hasByok = Boolean(settings.speechKey);
     const voice = hasByok
@@ -84,7 +103,7 @@ export class AudioEngine {
     const emotion = hasByok
       ? ''
       : (customOptions.emotion || settings.voiceEmotion || DEFAULT_VOICE_EMOTION);
-    const rate = customOptions.rate || settings.speechRate || this.activeRate || '0%';
+    const rate = customOptions.rate || '0%';
     return { voice, emotion, rate, hasByok };
   }
 
@@ -1002,14 +1021,15 @@ export class AudioEngine {
     }
   }
 
-  async playHumanWordOrTTS(word, { accent = 'any', pos = '', ipa = '', lemmaId = null, rate = null } = {}) {
+  async playHumanWordOrTTS(word, { accent = 'any', pos = '', ipa = '', lemmaId = null, rate = null, voice = null } = {}) {
     const clean = cleanTextForTTS(String(word || '')).trim();
     if (!clean) return;
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
-    const effectiveRate = rate || settings.speechRate || this.activeRate || '0%';
-    const fallbackVoice = settings.speechKey
+    const effectiveRate = rate || '0%';
+    const playbackSpeed = this._parsePlaybackSpeed(effectiveRate);
+    const fallbackVoice = voice || (settings.speechKey
       ? (accent === 'us' ? 'en-US-JennyNeural' : 'en-GB-SoniaNeural')
-      : (accent === 'uk' ? 'uk-female' : 'us-female');
+      : (accent === 'uk' ? 'uk-female' : 'us-female'));
     const isSingleWord = /^[a-zA-Z][a-zA-Z'-]{0,48}$/.test(clean);
     if (!isSingleWord || typeof fetch !== 'function') {
       return this.play(clean, { voice: fallbackVoice, rate: effectiveRate, ipa, lemmaId, skipHumanAudio: true });
@@ -1039,8 +1059,11 @@ export class AudioEngine {
 
     // 1. Check in-memory buffer / blob / IndexedDB (0ms offline replay)
     let blobUrl = this.blobCache.get(humanKey) || null;
+    if (playbackSpeed !== 1.0 && blobUrl && typeof Audio !== 'undefined') {
+      return this.fallbackHTML5Play(blobUrl, playbackSpeed);
+    }
     if (audioCtx && audioCtx.state === 'running' && this.audioBufferCache.has(humanKey)) {
-      return this._playFromBuffer(humanKey, audioCtx, blobUrl);
+      return this._playFromBuffer(humanKey, audioCtx, blobUrl, playbackSpeed);
     }
     if (!blobUrl) {
       const cachedBlob = await getLocalAudio(humanKey).catch(() => null);
@@ -1083,11 +1106,14 @@ export class AudioEngine {
     }
 
     if (currentToken !== this.playbackToken) return;
+    if (playbackSpeed !== 1.0 && blobUrl && typeof Audio !== 'undefined') {
+      return this.fallbackHTML5Play(blobUrl, playbackSpeed);
+    }
     if (audioCtx && audioCtx.state === 'running' && this.audioBufferCache.has(humanKey)) {
-      return this._playFromBuffer(humanKey, audioCtx, blobUrl);
+      return this._playFromBuffer(humanKey, audioCtx, blobUrl, playbackSpeed);
     }
     if (blobUrl) {
-      return this.fallbackHTML5Play(blobUrl, 1.0);
+      return this.fallbackHTML5Play(blobUrl, playbackSpeed);
     }
 
     // 3. Seamless fallback to Server Studio TTS
@@ -1200,18 +1226,28 @@ export class AudioEngine {
     const text = cleanTextForTTS(rawText, { preserveNewlines: true });
     if (!text || !text.trim()) return;
 
+    const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
+    const { voice, emotion, rate, hasByok } = this._resolveVoiceParams(settings, customOptions);
+    // Azure BYOK applies rate server-side via SSML; Kokoro/Server Studio adjusts speed client-side.
+    const clientSpeed = hasByok ? 1.0 : this._parsePlaybackSpeed(rate);
+
     if (customOptions.preferHumanWord && !customOptions.skipHumanAudio) {
       const trimmed = text.trim();
       if (/^[a-zA-Z][a-zA-Z'-]{0,48}$/.test(trimmed)) {
-        const inferredAccent = typeof customOptions.voice === 'string' && (customOptions.voice.startsWith('en-US-') || customOptions.voice === 'us-female')
-          ? 'us'
-          : (typeof customOptions.voice === 'string' && (customOptions.voice.startsWith('en-GB-') || customOptions.voice === 'uk-female') ? 'uk' : 'any');
+        const lowerVoice = String(voice || '').toLowerCase();
+        const inferredAccent =
+          lowerVoice.startsWith('en-us-') || lowerVoice.startsWith('us-female') || lowerVoice.startsWith('af_')
+            ? 'us'
+            : (lowerVoice.startsWith('en-gb-') || lowerVoice.startsWith('uk-female') || lowerVoice.startsWith('bf_')
+              ? 'uk'
+              : 'any');
         return this.playHumanWordOrTTS(trimmed, {
           accent: customOptions.accent || inferredAccent,
           pos: customOptions.pos || '',
           ipa: customOptions.ipa || '',
           lemmaId: customOptions.lemmaId || null,
           rate: customOptions.rate || null,
+          voice,
         });
       }
     }
@@ -1229,8 +1265,6 @@ export class AudioEngine {
       }
     }
 
-    const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
-    const { voice, emotion, rate } = this._resolveVoiceParams(settings, customOptions);
     const customLemmaId = typeof customOptions.lemmaId === 'string' ? customOptions.lemmaId.trim() : '';
     const cacheKey = this.getCacheKey(text, voice, rate, customLemmaId, emotion);
 
@@ -1244,16 +1278,18 @@ export class AudioEngine {
     this.activeAbortController = playController;
 
     const existingBlobUrl = this.blobCache.get(cacheKey) || null;
-    const preferHtml5 = Boolean(customOptions.preferHtml5Audio || this._allowBackgroundPlayback);
+    const preferHtml5 = Boolean(
+      customOptions.preferHtml5Audio || this._allowBackgroundPlayback || clientSpeed !== 1.0
+    );
 
     if (preferHtml5 && existingBlobUrl && typeof Audio !== 'undefined') {
       if (currentToken !== this.playbackToken || playController?.signal?.aborted) return;
-      return this.fallbackHTML5Play(existingBlobUrl, 1.0);
+      return this.fallbackHTML5Play(existingBlobUrl, clientSpeed);
     }
 
     if (audioCtx && audioCtx.state === 'running' && this.audioBufferCache.has(cacheKey)) {
       if (currentToken !== this.playbackToken || playController?.signal?.aborted) return;
-      return this._playFromBuffer(cacheKey, audioCtx, existingBlobUrl);
+      return this._playFromBuffer(cacheKey, audioCtx, existingBlobUrl, clientSpeed);
     }
 
     let audioUrl = existingBlobUrl;
@@ -1300,11 +1336,11 @@ export class AudioEngine {
     if (currentToken !== this.playbackToken || playController?.signal?.aborted) return;
 
     if (preferHtml5 && resolvedUrl && typeof Audio !== 'undefined') {
-      return this.fallbackHTML5Play(resolvedUrl, 1.0);
+      return this.fallbackHTML5Play(resolvedUrl, clientSpeed);
     }
 
     if (audioCtx && audioCtx.state === 'running' && hasBuffer) {
-      return this._playFromBuffer(cacheKey, audioCtx, resolvedUrl);
+      return this._playFromBuffer(cacheKey, audioCtx, resolvedUrl, clientSpeed);
     }
 
     if (!resolvedUrl && hasBuffer) {
@@ -1320,14 +1356,17 @@ export class AudioEngine {
     }
 
     if (!resolvedUrl || currentToken !== this.playbackToken || playController?.signal?.aborted) return;
-    return this.fallbackHTML5Play(resolvedUrl, 1.0);
+    return this.fallbackHTML5Play(resolvedUrl, clientSpeed);
   }
 
-  _playFromBuffer(cacheKey, audioCtx, audioUrl = null) {
+  _playFromBuffer(cacheKey, audioCtx, audioUrl = null, playbackSpeed = 1.0) {
     return new Promise((resolve, reject) => {
       try {
         const source = audioCtx.createBufferSource();
         source.buffer = this.audioBufferCache.get(cacheKey);
+        if (playbackSpeed && playbackSpeed !== 1.0 && source.playbackRate) {
+          source.playbackRate.value = playbackSpeed;
+        }
         source.connect(audioCtx.destination);
         this.currentSourceNode = source;
         this.currentPlaybackResolve = resolve;
@@ -1343,7 +1382,7 @@ export class AudioEngine {
         if (this.currentPlaybackResolve === resolve) this.currentPlaybackResolve = null;
         const fallbackUrl = audioUrl || this.blobCache.get(cacheKey);
         if (fallbackUrl) {
-          this.fallbackHTML5Play(fallbackUrl, 1.0).then(resolve).catch((err2) => {
+          this.fallbackHTML5Play(fallbackUrl, playbackSpeed).then(resolve).catch((err2) => {
             if (this.isNotAllowedError(err2)) {
               this.needsResumeOnUserGesture = true;
               this.initAutoUnlock();

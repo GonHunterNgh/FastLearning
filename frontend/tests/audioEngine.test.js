@@ -565,3 +565,32 @@ test('playHumanWordOrTTS plays free human MP3 on 200 and falls back to Studio TT
     engine.fallbackHTML5Play = origFallbackPlay;
   }
 });
+
+test('AudioEngine._parsePlaybackSpeed & client playbackRate apply to Kokoro and Human audio', async () => {
+  const engine = new AudioEngine();
+  assert.equal(engine._parsePlaybackSpeed('-20%'), 0.8);
+  assert.equal(engine._parsePlaybackSpeed('-10%'), 0.9);
+  assert.equal(engine._parsePlaybackSpeed('0%'), 1.0);
+  assert.equal(engine._parsePlaybackSpeed('+20%'), 1.2);
+  assert.equal(engine._parsePlaybackSpeed('1.5'), 1.5);
+  assert.equal(engine._parsePlaybackSpeed('+500%'), 2.0);
+  assert.equal(engine._parsePlaybackSpeed('-90%'), 0.5);
+
+  const playedSpeeds = [];
+  const origAudio = globalThis.Audio;
+  const origFallback = engine.fallbackHTML5Play;
+  globalThis.Audio = class MockAudio {};
+  engine.fallbackHTML5Play = async (_url, speed) => {
+    playedSpeeds.push(speed);
+  };
+
+  try {
+    const key = engine.getCacheKey('hello', 'us-female', '+20%', '', 'articulate');
+    engine.blobCache.set(key, 'blob:mock-kokoro');
+    await engine._playInternal('hello', { voice: 'us-female', rate: '+20%', emotion: 'articulate' });
+    assert.deepEqual(playedSpeeds, [1.2]);
+  } finally {
+    globalThis.Audio = origAudio;
+    engine.fallbackHTML5Play = origFallback;
+  }
+});

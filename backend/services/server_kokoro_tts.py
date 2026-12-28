@@ -24,17 +24,17 @@ from services.tts_service import (
 
 logger = logging.getLogger(__name__)
 
-SERVER_KOKORO_VOICES: tuple[str, ...] = ("af_bella", "af_heart", "bf_emma")
+SERVER_KOKORO_VOICES: tuple[str, ...] = ("af_heart", "af_bella", "bf_emma")
 
 PUBLIC_VOICE_ALIASES: dict[str, str] = {
-    "us-female": "af_bella",
-    "us-female-alt": "af_heart",
+    "us-female": "af_heart",
+    "us-female-alt": "af_bella",
     "uk-female": "bf_emma",
 }
 
 SERVER_KOKORO_VOICE_META: list[dict[str, str]] = [
-    {"id": "af_bella", "label": "🇺🇸 Bella (Nữ Mỹ — Mặc định)", "lang": "en-us", "gender": "female"},
-    {"id": "af_heart", "label": "🇺🇸 Heart (Nữ Mỹ — Hạng A)", "lang": "en-us", "gender": "female"},
+    {"id": "af_heart", "label": "🇺🇸 Heart (Nữ Mỹ — Hạng A, Mặc định)", "lang": "en-us", "gender": "female"},
+    {"id": "af_bella", "label": "🇺🇸 Bella (Nữ Mỹ)", "lang": "en-us", "gender": "female"},
     {"id": "bf_emma", "label": "🇬🇧 Emma (Nữ Anh)", "lang": "en-gb", "gender": "female"},
 ]
 
@@ -65,10 +65,10 @@ def normalize_kokoro_voice(voice: str | None) -> str:
         return PUBLIC_VOICE_ALIASES[v]
     if v in SERVER_KOKORO_VOICES:
         return v
-    default_v = getattr(config, "KOKORO_DEFAULT_VOICE", "af_bella")
+    default_v = getattr(config, "KOKORO_DEFAULT_VOICE", "af_heart")
     if default_v in PUBLIC_VOICE_ALIASES:
         return PUBLIC_VOICE_ALIASES[default_v]
-    return default_v if default_v in SERVER_KOKORO_VOICES else "af_bella"
+    return default_v if default_v in SERVER_KOKORO_VOICES else "af_heart"
 
 
 def azure_fallback_voice_for(voice: str | None) -> str:
@@ -112,7 +112,7 @@ def kokoro_cache_key(
 
 async def synthesize_via_server_kokoro(
     cleaned_text: str,
-    voice: str = "af_bella",
+    voice: str = "af_heart",
     emotion: str = DEFAULT_KOKORO_EMOTION,
     resolved_ipa: str | None = None,
 ) -> bytes | None:

@@ -333,7 +333,7 @@ export default function SpellingMode({
       const token = ++playbackTokenRef.current;
       setIsPlayingAudio(true);
       try {
-        await playAudio(wordToSpeak);
+        await playAudio(wordToSpeak, { preferHumanWord: true });
       } catch (err) {
         const msg = (typeof navigator !== 'undefined' && !navigator.onLine)
           ? 'Mất kết nối mạng. Vui lòng kiểm tra lại.'

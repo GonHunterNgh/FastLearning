@@ -126,7 +126,8 @@ def _resolve_server_ipa(db: Session, lemma_id: str | None, cleaned_text: str, vo
         return None
     if (row.word or "").strip().lower() != cleaned_text.strip().lower():
         return None
-    is_us = (voice or "").lower().startswith("en-us")
+    v_low = (voice or "").strip().lower()
+    is_us = v_low.startswith(("en-us", "us-female", "af_"))
     raw_ipa = (row.ipa_us or row.ipa) if is_us else (row.ipa or row.ipa_us)
     return sanitize_server_ipa(raw_ipa)
 
@@ -371,14 +372,25 @@ async def text_to_speech(req: TTSRequest, request: Request):
         if not req.speech_key and is_server_kokoro_enabled() and is_kokoro_voice(req.voice):
             k_voice = normalize_kokoro_voice(req.voice)
             k_emo = normalize_kokoro_emotion(req.emotion)
-            k_key = kokoro_cache_key(cleaned_input, k_voice, k_emo)
+            k_ipa: str | None = None
+            if req.lemma_id and " " not in cleaned_input:
+                def _lookup_kokoro_ipa() -> str | None:
+                    db_ipa = SessionLocal()
+                    try:
+                        return _resolve_server_ipa(db_ipa, req.lemma_id, cleaned_input, k_voice)
+                    finally:
+                        db_ipa.close()
+                k_ipa = await asyncio.to_thread(_lookup_kokoro_ipa)
+            k_key = kokoro_cache_key(cleaned_input, k_voice, k_emo, resolved_ipa=k_ipa)
             cache_dir = Path(config.AUDIO_CACHE_DIR)
             k_file = disk_path(cache_dir, k_key)
             if k_file.exists():
                 await asyncio.to_thread(check_cached_playback_rate_limit, request)
                 return make_cached_audio_response(k_file, request)
 
-            mp3_bytes = await synthesize_via_server_kokoro(cleaned_input, voice=k_voice, emotion=k_emo)
+            mp3_bytes = await synthesize_via_server_kokoro(
+                cleaned_input, voice=k_voice, emotion=k_emo, resolved_ipa=k_ipa
+            )
             if mp3_bytes:
                 await asyncio.to_thread(admit_and_write_audio, cache_dir, k_key, mp3_bytes)
                 return Response(
