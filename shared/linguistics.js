@@ -58,7 +58,29 @@ export const IRREGULAR_MAP = {
   farther: 'far', furthest: 'far', further: 'far',
 };
 
-export const AMBIGUOUS_WORDS = new Set(['wound', 'more', 'most', 'less', 'least', 'lay']);
+export const AMBIGUOUS_WORDS = new Set(['wound', 'more', 'most', 'less', 'least', 'lay', 'bases']);
+
+const UK_OUR_EXCEPTIONS = new Set([
+  'four', 'pour', 'tour', 'sour', 'hour', 'your', 'flour', 'scour',
+  'devour', 'velour', 'contour', 'detour', 'glamour',
+]);
+
+function ukToUsLemmaVariant(w) {
+  if (!/^[a-z]{5,}$/.test(w)) return null;
+  if (w.endsWith('our') && UK_OUR_EXCEPTIONS.has(w)) return null;
+  const v = w
+    .replace(/^(defen|offen|preten|licen)ce(s|d)?$/, '$1se$2')
+    .replace(/^practis(e|es|ed|ing)$/, 'practic$1')
+    .replace(/isation(s?)$/, 'ization$1')
+    .replace(/([a-z]{3,})ise(d|s|r|rs|ment)?$/, '$1ize$2')
+    .replace(/yse(d|s|r|rs)?$/, 'yze$1')
+    .replace(/([a-z]{2,})our(s|ful|ite|ing|ed|able|ly)?$/, '$1or$2')
+    .replace(/^(cent|theat|met|lit|fib|somb|spect|calib|lust)re(s?)$/, '$1er$2')
+    .replace(/^(dialog|catalog|analog|monolog|prolog|epilog)ue(s?)$/, '$1$2')
+    .replace(/^programme(s?)$/, 'program$1')
+    .replace(/^(travell|cancell|modell|labell|signall|marvell|jewell|counsell)(ed|ing|er|ers)$/, (m, stem, suf) => stem.slice(0, -1) + suf);
+  return v !== w ? v : null;
+}
 
 export function lemmaCandidates(word) {
   let w = String(word || '').trim().toLowerCase().replace(/’/g, "'");
@@ -80,11 +102,8 @@ export function lemmaCandidates(word) {
   push(w);
   if (IRREGULAR_MAP[w] && AMBIGUOUS_WORDS.has(w)) push(IRREGULAR_MAP[w]);
 
-  // UK -> US spelling fallback candidate for pure alphabetic words
-  if (/^[a-z]{4,}$/.test(w)) {
-    const usNorm = normalizeUkUsSpelling(w);
-    if (usNorm && usNorm !== w) push(usNorm);
-  }
+  const usVariant = ukToUsLemmaVariant(w);
+  if (usVariant) push(usVariant);
 
   const undouble = (s) => (
     s.length >= 2 && s[s.length - 1] === s[s.length - 2] && !'aeiou'.includes(s[s.length - 1])
@@ -92,10 +111,6 @@ export function lemmaCandidates(word) {
       : null
   );
 
-  if (w.endsWith('ves') && w.length > 4) {
-    push(w.slice(0, -3) + 'fe'); // knives -> knife, wives -> wife, lives -> life
-    push(w.slice(0, -3) + 'f');  // wolves -> wolf, shelves -> shelf, leaves -> leaf
-  }
   if (w.endsWith('ies') && w.length > 4) push(w.slice(0, -3) + 'y');
   if (w.endsWith('ing') && w.length > 4) {
     const stem = w.slice(0, -3);
@@ -115,6 +130,11 @@ export function lemmaCandidates(word) {
     push(w.slice(0, -1));
   }
   if (w.endsWith('s') && !w.endsWith('ss') && w.length > 2) push(w.slice(0, -1));
+  // -ves -> -fe / -f placed AFTER -s so -ve+s verbs (serves, saves, gives, lives) resolve to base verb first
+  if (w.endsWith('ves') && w.length > 4) {
+    push(w.slice(0, -3) + 'fe'); // knives -> knife, wives -> wife
+    push(w.slice(0, -3) + 'f');  // wolves -> wolf, shelves -> shelf, leaves -> leaf
+  }
 
   if (w.endsWith('er') && w.length > 3) {
     const stem = w.slice(0, -2);
@@ -337,11 +357,22 @@ export function isHeteronym(word) {
 // ---------------------------------------------------------------------------
 // 5. Vietnamese diacritic detection (for bidirectional lookup UX)
 // ---------------------------------------------------------------------------
-// Uniquely Vietnamese marks (circumflex, breve, hook, horn, dot-below, Đ/đ)
-// plus grave/acute/tilde on a/i/o/u/y (or grave/tilde on e) so English loanwords
-// like "café" or "résumé" (e + acute) are NOT misclassified as Vietnamese.
-const VI_DIACRITIC_RE = /(?:[\u0302\u0306\u0309\u031B\u0323\u0110\u0111]|[aiouyAIOUY][\u0300\u0301\u0303]|[eE][\u0300\u0303])/;
+// Common English loanwords carrying acute/grave accents that must NOT be treated as Vietnamese.
+const EN_ACCENTED_LOANWORDS = new Set([
+  'cafe', 'cafes', 'resume', 'resumes', 'cliche', 'cliches', 'fiance', 'fiancee',
+  'protege', 'saute', 'naive', 'deja', 'voila', 'pate', 'entree', 'attache',
+  'expose', 'souffle', 'soiree', 'matinee', 'risque', 'touche', 'passe',
+  'consomme', 'communique', 'flambe', 'puree', 'melee', 'creme', 'facade',
+]);
+const VI_DIACRITIC_RE = /(?:[\u0302\u0306\u0309\u031B\u0323\u0110\u0111]|[aeiouyAEIOUY][\u0300\u0301\u0303])/;
 
 export function hasVietnameseDiacritics(text) {
-  return VI_DIACRITIC_RE.test(String(text || '').normalize('NFD'));
+  const raw = String(text || '').trim();
+  if (!raw) return false;
+  const nfd = raw.normalize('NFD');
+  if (!VI_DIACRITIC_RE.test(nfd)) return false;
+  // Single accented English loanword (e.g. "café", "résumé", "cliché") stays English
+  const stripped = nfd.replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (EN_ACCENTED_LOANWORDS.has(stripped)) return false;
+  return true;
 }

@@ -21,6 +21,17 @@ describe('shared/linguistics.js', () => {
     assert.ok(lemmaCandidates('stopped').includes('stop'));
     assert.ok(lemmaCandidates('studies').includes('study'));
     assert.equal(lemmaCandidates('children')[0], 'child');
+    // Must not generate invalid UK->US variants like four -> for
+    assert.equal(lemmaCandidates('four').includes('for'), false);
+    // -ve+s verbs must prioritize base verb before -ves -> -fe/-f
+    const serves = lemmaCandidates('serves');
+    assert.ok(serves.indexOf('serve') < serves.indexOf('serf'));
+    const saves = lemmaCandidates('saves');
+    assert.ok(saves.indexOf('save') < saves.indexOf('safe'));
+    // Ambiguous 'bases' must keep regular 'base' ahead of 'basis'
+    const bases = lemmaCandidates('bases');
+    assert.equal(bases[0], 'bases');
+    assert.ok(bases.indexOf('base') > 0);
   });
 
   it('normalizes and detects UK/US spelling variants', () => {
@@ -46,6 +57,8 @@ describe('shared/linguistics.js', () => {
     assert.equal(hasVietnameseDiacritics('từ điển'), true);
     assert.equal(hasVietnameseDiacritics('xin chào'), true);
     assert.equal(hasVietnameseDiacritics('sách'), true);
+    assert.equal(hasVietnameseDiacritics('bé'), true);
+    assert.equal(hasVietnameseDiacritics('xé'), true);
     assert.equal(hasVietnameseDiacritics('café'), false);
     assert.equal(hasVietnameseDiacritics('résumé'), false);
     assert.equal(hasVietnameseDiacritics('dictionary'), false);

@@ -49,23 +49,26 @@ test('dictionaryApi: does NOT cache degraded lookup results across calls, caches
   }
 });
 
-test('DictionaryView.jsx: heteronym notice requires >1 entry, register is localized, US example audio, clean card save, no scary AI copy', () => {
+test('DictionaryView.jsx: heteronym notice requires >1 distinct POS, register is localized, US example audio, POS-aware clean card save, no scary AI copy', () => {
   const src = readFileSync(dictViewPath, 'utf8');
-  // 1. Heteronym hint must only show when multiple senses actually exist
-  assert.match(src, /isHeteronym\(primary\.word\)\s*&&\s*result\.entries\.length\s*>\s*1/);
+  // 1. Heteronym hint must only show when >1 distinct POS exists
+  assert.match(src, /isHeteronym\(primary\.word\)\s*&&\s*new Set\(result\.entries\.map\(\(e\)\s*=>\s*e\.pos\)\.filter\(Boolean\)\)\.size\s*>\s*1/);
   // 2. No dev/scary AI copy shown to regular learners
   assert.doesNotMatch(src, /AI \(chưa duyệt\)/);
   assert.doesNotMatch(src, /Nội dung AI chưa kiểm duyệt/);
   assert.doesNotMatch(src, /đã làm giàu ví dụ/);
-  // 3. Register pill mapped to Vietnamese labels
+  // 3. Register pill mapped to Vietnamese labels (including offensive/vulgar)
   assert.match(src, /REGISTER_LABELS/);
   assert.match(src, /Trang trọng/);
-  // 4. Example audio defaults to US accent (matching US-first policy)
+  assert.match(src, /Thô tục/);
+  // 4. Example audio defaults to US accent, secondary UK IPA button stays UK
   assert.match(src, /playDictionaryAudio\(entry\.example_en,\s*\{\s*accent:\s*'us'\s*\}\)/);
-  // 5. Saved cards store clean headword (without appending " (pos)" to term) and deduplicate legacy format too
+  assert.match(src, /playDictionaryAudio\(entry\.word,\s*\{\s*accent:\s*'uk',\s*lemmaId:\s*entry\.lemma_id/);
+  // 5. Saved cards store clean headword AND deduplicate by (headword, pos) so different POS of same word both save
   assert.doesNotMatch(src, /const termText = entry\.pos \? `\$\{entry\.word\} \(\$\{entry\.pos\}\)` : entry\.word;/);
-  // 6. selectedSetId resets when selected set is removed from sets
-  assert.match(src, /sets\.some\(\(s\)\s*=>\s*s\.id\s*===\s*selectedSetId\)/);
+  assert.match(src, /normCardPos === normEntryPos/);
+  // 6. selectedSetId resets when selected set is removed from sets (string-normalized comparison)
+  assert.match(src, /sets\.some\(\(s\)\s*=>\s*String\(s\.id\)\s*===\s*String\(selectedSetId\)\)/);
 });
 
 test('dictionaryApi.js: no dead playSeq variable left unused', () => {

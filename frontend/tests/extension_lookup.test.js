@@ -856,3 +856,48 @@ test('SAVE preserves displayed inflected term so term and synthesized IPA stay c
     else data.qfToken = prevToken;
   }
 });
+
+test('Vietnamese vi->en cache hashes full text so >200-char strings sharing prefix do not collide', async () => {
+  reset();
+  let gtxCalls = 0;
+  route = async (url) => {
+    if (url.includes('translate.googleapis.com') && url.includes('sl=vi&tl=en')) {
+      gtxCalls += 1;
+      const q = new URL(url).searchParams.get('q');
+      return response(200, [[[q.endsWith('A') ? 'ending A' : 'ending B', q]]]);
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  };
+  const prefix = 'Học tiếng Anh mỗi ngày rất hữu ích cho công việc. '.repeat(5);
+  const r1 = await send(prefix + 'Kết thúc A');
+  const r2 = await send(prefix + 'Kết thúc B');
+  assert.equal(r1.ok, true);
+  assert.equal(r2.ok, true);
+  assert.equal(r1.translation, 'ending A');
+  assert.equal(r2.translation, 'ending B');
+  assert.equal(gtxCalls, 2);
+});
+
+test('live fallback lookup synthesizes inflected IPA for stopped -> stop instead of returning bare lemma IPA', async () => {
+  reset();
+  route = async (url) => {
+    if (url.includes('/api/dict/lookup')) return response(500, {});
+    if (url.endsWith('dictionaryapi.dev/api/v2/entries/en/stopped')) return response(404, {});
+    if (url.endsWith('dictionaryapi.dev/api/v2/entries/en/stop')) {
+      return response(200, [{
+        word: 'stop',
+        phonetic: '/stɒp/',
+        meanings: [{ partOfSpeech: 'verb', definitions: [{ definition: 'To cease moving.' }] }],
+      }]);
+    }
+    if (url.includes('translate.googleapis.com')) {
+      return response(200, [[['đã dừng lại', 'stopped']]]);
+    }
+    return response(404, {});
+  };
+  const res = await send('stopped');
+  assert.equal(res.ok, true);
+  assert.equal(res.term, 'stopped');
+  assert.equal(res.lemma, 'stop');
+  assert.equal(res.ipa, '/stɒpt/');
+});

@@ -139,7 +139,7 @@ _IRREGULAR_MAP = {
     "less": "little", "least": "little", "more": "much", "most": "much",
     "farther": "far", "furthest": "far", "further": "far",
 }
-_AMBIGUOUS_WORDS = {"wound", "more", "most", "less", "least", "lay"}
+_AMBIGUOUS_WORDS = {"wound", "more", "most", "less", "least", "lay", "bases"}
 _IRREGULAR_PAST_VERBS = {
     "went", "came", "took", "saw", "got", "made", "did", "said", "had",
     "gave", "found", "told", "became", "left", "felt", "brought", "thought",
@@ -274,20 +274,29 @@ def _is_in_cmu(word: str) -> bool:
     return is_in_cmu(word)
 
 
-def _uk_to_us_candidate(word: str) -> str | None:
-    if len(word) < 4 or not word.isalpha():
+_UK_OUR_EXCEPTIONS = {
+    "four", "pour", "tour", "sour", "hour", "your", "flour", "scour",
+    "devour", "velour", "contour", "detour", "glamour",
+}
+
+
+def uk_to_us_candidate(word: str) -> str | None:
+    if len(word) < 5 or not word.isalpha():
+        return None
+    if word.endswith("our") and word in _UK_OUR_EXCEPTIONS:
         return None
     v = word
     for pat, rep in (
-        (r"isation(s?)$", r"ization\1"),
-        (r"ise(d|s|r|rs|ment)?$", r"ize\1"),
-        (r"yse(d|s|r|rs)?$", r"yze\1"),
-        (r"our(s|ful|ite|ing|ed|able|ly)?$", r"or\1"),
-        (r"([bcdfghjklmnpqrstvwxz])re$", r"\1er"),
-        (r"ogue$", "og"),
-        (r"mme$", "m"),
         (r"^(defen|offen|preten|licen)ce(s|d)?$", r"\1se\2"),
-        (r"ll(ed|ing|er|or|ist)$", r"l\1"),
+        (r"^practis(e|es|ed|ing)$", r"practic\1"),
+        (r"isation(s?)$", r"ization\1"),
+        (r"([a-z]{3,})ise(d|s|r|rs|ment)?$", r"\1ize\2"),
+        (r"yse(d|s|r|rs)?$", r"yze\1"),
+        (r"([a-z]{2,})our(s|ful|ite|ing|ed|able|ly)?$", r"\1or\2"),
+        (r"^(cent|theat|met|lit|fib|somb|spect|calib|lust)re(s?)$", r"\1er\2"),
+        (r"^(dialog|catalog|analog|monolog|prolog|epilog)ue(s?)$", r"\1\2"),
+        (r"^programme(s?)$", r"program\1"),
+        (r"^(travell|cancell|modell|labell|signall|marvell|jewell|counsell)(ed|ing|er|ers)$", lambda m: m.group(1)[:-1] + m.group(2)),
     ):
         v = re.sub(pat, rep, v)
     return v if v != word else None
@@ -323,11 +332,9 @@ def lemma_candidates(word: str) -> list[str]:
         return None
 
     stems: list[str] = []
-    us_var = _uk_to_us_candidate(w)
+    us_var = uk_to_us_candidate(w)
     if us_var:
         stems.append(us_var)
-    if w.endswith("ves") and len(w) > 4:
-        stems.extend([w[:-3] + "fe", w[:-3] + "f"])
     if w.endswith("ies") and len(w) > 4:
         stems.append(w[:-3] + "y")
     if w.endswith("ing") and len(w) > 4:
@@ -342,6 +349,9 @@ def lemma_candidates(word: str) -> list[str]:
         stems.extend([w[:-2], w[:-1]])
     if w.endswith("s") and not w.endswith("ss") and len(w) > 2:
         stems.append(w[:-1])
+    # -ves -> -fe/-f placed AFTER -s so -ve+s verbs (serves, saves, gives, lives) resolve to base verb first
+    if w.endswith("ves") and len(w) > 4:
+        stems.extend([w[:-3] + "fe", w[:-3] + "f"])
     if w.endswith("er") and len(w) > 3:
         stem = w[:-2]
         if w.endswith("ier"):

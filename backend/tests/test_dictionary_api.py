@@ -235,6 +235,16 @@ def test_suggest_matches_vietnamese_meanings(client):
     items = r.json()["items"]
     assert any(it["term"] == "record" for it in items)
 
+    # Secondary POS (record__v) Vietnamese meaning must also be searchable
+    r_v = client.get("/api/dict/suggest", params={"q": "ghi âm"})
+    assert r_v.status_code == 200
+    assert any(it["term"] == "record" for it in r_v.json()["items"])
+
+    # Pure ASCII query must NOT leak Vietnamese-only substring matches
+    r_en = client.get("/api/dict/suggest", params={"q": "ba"})
+    assert r_en.status_code == 200
+    assert all("ba" in it["term"].lower() for it in r_en.json()["items"])
+
 
 def test_lookup_vietnamese_query_matches_wordbank_without_logging_miss(client, dict_db):
     r = client.get("/api/dict/lookup", params={"term": "kỷ lục"})
@@ -243,6 +253,50 @@ def test_lookup_vietnamese_query_matches_wordbank_without_logging_miss(client, d
     assert body["found"] is True
     assert body["matched_word"] == "record"
     assert dict_db.query(DictMiss).filter(DictMiss.term_norm == "kỷ lục").first() is None
+
+    # Vietnamese words with acute on 'e' (bé, xé) must NOT pollute dict_misses
+    r_be = client.get("/api/dict/lookup", params={"term": "bé"})
+    assert r_be.status_code == 200
+    assert r_be.json()["found"] is False
+    assert dict_db.query(DictMiss).filter(DictMiss.term_norm == "bé").first() is None
+
+    # LIKE wildcards (%, _) in Vietnamese query must be escaped
+    r_wild = client.get("/api/dict/lookup", params={"term": "%á%"})
+    assert r_wild.status_code == 200
+    assert r_wild.json()["found"] is False
+
+
+def test_lookup_context_pos_mismatch_keeps_wordbank_when_fallback_pos_still_wrong(client, dict_db):
+    dict_db.add(WordBankLemma(
+        lemma_id="book__n",
+        word="book",
+        pos="n",
+        ipa="/bʊk/",
+        ipa_us="/bʊk/",
+        cefr="A1",
+        frequency_rank=200,
+        meaning_en="a set of printed pages",
+        meaning_vi="quyển sách",
+        short_meaning_vi="quyển sách",
+        status="published",
+    ))
+    dict_db.commit()
+    wrong_pos_fb = {
+        "ok": True,
+        "term": "book",
+        "lemma": "book",
+        "posTag": "n",
+        "posLabel": "Danh từ",
+        "ipa": "/bʊk/",
+        "meaningVi": "sách",
+        "definitionEn": "a book",
+    }
+    with patch("routes.dictionary_routes.lookup_word_with_context", new=AsyncMock(return_value=wrong_pos_fb)):
+        r = client.get("/api/dict/lookup", params={"term": "book", "context": "I want to book a room."})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["degraded"] is False
+    assert body["primary_lemma_id"] == "book__n"
 
 
 def test_lookup_strips_trailing_pos_parens(client):

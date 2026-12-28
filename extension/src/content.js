@@ -421,7 +421,9 @@
     try {
       let containerNode = range.startContainer;
       let nodeText = containerNode && containerNode.textContent ? containerNode.textContent : '';
-      let approxIdx = typeof range.startOffset === 'number' ? range.startOffset : -1;
+      let approxIdx = (containerNode && containerNode.nodeType === 3 && typeof range.startOffset === 'number')
+        ? range.startOffset
+        : -1;
       if (!nodeText || nodeText.trim().length < 30) {
         let parent = containerNode && containerNode.parentElement;
         while (parent && !/^(P|DIV|LI|ARTICLE|SECTION|BLOCKQUOTE|H[1-6])$/i.test(parent.tagName) && parent !== document.body) {
@@ -442,33 +444,50 @@
         }
       }
       if (nodeText && nodeText.includes(text)) {
-        // Find word-boundary occurrence closest to approxIdx (avoids matching "run" inside "drunk" or earlier sentence)
-        const esc = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const wordRe = new RegExp(`(?<![A-Za-z0-9])${esc}(?![A-Za-z0-9])`, 'g');
+        // 1. Prefer exact selection offset (handles inline markup like <span>run</span><sup>1</sup> -> "run1")
         let idx = -1;
-        let bestDist = Infinity;
-        let m;
-        while ((m = wordRe.exec(nodeText)) !== null) {
-          if (approxIdx < 0) { idx = m.index; break; }
-          const dist = Math.abs(m.index - approxIdx);
-          if (dist < bestDist) { bestDist = dist; idx = m.index; }
+        if (approxIdx >= 0 && nodeText.slice(approxIdx, approxIdx + text.length) === text) {
+          idx = approxIdx;
+        } else {
+          // 2. Fallback: find word-boundary occurrence closest to approxIdx (avoids matching "run" inside "drunk")
+          const isWordChar = (ch) => Boolean(ch && /[A-Za-z0-9_]/.test(ch));
+          let pos = 0;
+          let bestDist = Infinity;
+          while ((pos = nodeText.indexOf(text, pos)) !== -1) {
+            const leftOk = !isWordChar(nodeText[pos - 1]);
+            const rightOk = !isWordChar(nodeText[pos + text.length]);
+            if (leftOk && rightOk) {
+              if (approxIdx < 0) { idx = pos; break; }
+              const dist = Math.abs(pos - approxIdx);
+              if (dist < bestDist) { bestDist = dist; idx = pos; }
+            }
+            pos += 1;
+          }
+          if (idx === -1) idx = nodeText.indexOf(text);
         }
-        if (idx === -1) idx = nodeText.indexOf(text);
         const isSentenceEnd = (pos) => {
           const ch = nodeText[pos];
           if (ch === '\n' || ch === '!' || ch === '?') return true;
           if (ch !== '.') return false;
-          // Do not split on decimals (3.14) or common abbreviations (Mr., Dr., U.S., e.g.)
+          // Do not split on decimals (3.14) or non-sentence-ending abbreviations (Mr., Dr., U.S., e.g.)
           if (pos > 0 && pos + 1 < nodeText.length && /\d/.test(nodeText[pos - 1]) && /\d/.test(nodeText[pos + 1])) return false;
           const before = nodeText.slice(Math.max(0, pos - 6), pos + 1);
-          if (/(?:^|\s)(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|etc|e\.g|i\.e|U\.S|U\.K)\.$/i.test(before)) return false;
+          if (/(?:^|\s)(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|e\.g|i\.e|U\.S|U\.K)\.$/i.test(before)) return false;
           return true;
         };
         let s = idx;
         while (s > 0 && !isSentenceEnd(s - 1)) s--;
         let e = idx + text.length;
         while (e < nodeText.length && !isSentenceEnd(e)) e++;
-        context = nodeText.slice(s, Math.min(e + 1, nodeText.length)).trim().slice(0, 300) || text;
+        const rawEnd = Math.min(e + 1, nodeText.length);
+        let sentence = nodeText.slice(s, rawEnd).trim();
+        if (sentence.length > 300) {
+          // Keep a 300-char window that always includes the highlighted term
+          const relIdx = Math.max(0, idx - s);
+          const winStart = Math.max(0, Math.min(relIdx - 100, sentence.length - 300));
+          sentence = sentence.slice(winStart, winStart + 300).trim();
+        }
+        context = sentence || text;
       }
     } catch (_) {}
 
@@ -950,8 +969,9 @@
     });
   }
 
-  function formatDestTitle(title) {
-    return (!title || title === 'import') ? 'Từ đã lưu trên web' : title;
+  function formatDestTitle(title, isDefault = false) {
+    if (isDefault || !title) return 'Từ đã lưu trên web';
+    return title;
   }
 
   // Bước 1: Quick Peek (Chỉ hiện Từ + 🔊 + IPA + Nghĩa Việt + Nút Thêm)
@@ -1010,7 +1030,7 @@
       const button = shadow.querySelector('[data-act="save"]');
       const customMeaning = (shadow.getElementById('qf-raw-meaning')?.value || '').trim();
       const isRawBlank = Boolean((data?.canSaveRaw || !(data?.meaningVi || data?.definitionEn)) && !customMeaning);
-      const displayTitle = formatDestTitle(destination.setTitle);
+      const displayTitle = formatDestTitle(destination.setTitle, !destination.setId);
       if (button) button.textContent = `${isRawBlank ? 'Lưu tạm vào' : 'Lưu vào'} ${displayTitle}`;
       if (el) el.textContent = destination.setId ? displayTitle : 'Từ đã lưu trên web (mặc định)';
     };
@@ -1077,7 +1097,7 @@
         el.disabled = false;
         if (res?.ok) {
           lastSavedId = res.setId;
-          const savedTitle = formatDestTitle(res.setTitle);
+          const savedTitle = formatDestTitle(res.setTitle, !destination.setId);
           status(res.duplicate ? `Từ này đã có trong ${savedTitle}.` : `Đã lưu vào ${savedTitle}.`);
           stats(res.stats);
           const review = shadow.querySelector('[data-act="study"]');

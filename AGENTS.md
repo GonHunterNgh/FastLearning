@@ -25,9 +25,9 @@
 ---
 
 ## 2.5. Quy Chuẩn Thực Thi Bắt Buộc (Superpowers + Ponytail + agy-fast + RTK)
-- **Superpowers (1% Auto-Use & TDD Iron Law):** Trước khi thiết kế, debug, viết/sửa code hoặc báo hoàn thành, bắt buộc đọc `SKILL.md` tương ứng (`brainstorming`, `systematic-debugging`, `test-driven-development`, `verification-before-completion`). Mọi bugfix/tính năng phải đi đúng chu trình **RED (viết test fail & chạy thấy đỏ) → GREEN (sửa tối thiểu để xanh) → REFACTOR → VERIFY (chạy lệnh kiểm thử thật trước khi khẳng định xong)**.
+- **Superpowers (1% Auto-Use & TDD Iron Law):** Khi plugin có sẵn, trước khi thiết kế, debug, viết/sửa code hoặc báo hoàn thành, bắt buộc đọc `SKILL.md` tương ứng (`brainstorming`, `systematic-debugging`, `test-driven-development`, `verification-before-completion`). Mọi bugfix/tính năng phải đi đúng chu trình **RED (viết test fail & chạy thấy đỏ) → GREEN (sửa tối thiểu để xanh) → REFACTOR → VERIFY (chạy lệnh kiểm thử thật trước khi khẳng định xong)** (nếu môi trường không có plugin, áp dụng thủ công đúng chu trình RED→GREEN→VERIFY này).
 - **Ponytail 7 bậc (luôn bật `full`):** Kiểm tra lần lượt (1) YAGNI → (2) Có sẵn trong codebase → (3) Stdlib → (4) Native → (5) Dep sẵn có → (6) 1 dòng → (7) Code tối thiểu. Ưu tiên **xóa code chết & gom dùng chung** (không lặp bảng/hàm ở nhiều file) và không đẻ abstraction thừa.
-- **Tối ưu tốc độ & token (`agy-fast` + `RTK`):** Dùng `quick_outline` (và `batch_search`/`apply_edits`/`run_checks` khi được mount) trước khi đọc file lớn/nhiều file; tận dụng hook `RTK` tự nén output shell và gộp các lệnh độc lập vào 1 lượt (chỉ dùng `rtk bypass <cmd>` khi output bị cắt mất thông tin lỗi).
+- **Tối ưu tốc độ & token (`agy-fast` + `RTK`):** Dùng `quick_outline` (và `batch_search`/`apply_edits`/`run_checks` khi MCP mount đủ) trước khi đọc file lớn/nhiều file; tận dụng hook `RTK` tự nén output shell và gộp các lệnh độc lập vào 1 lượt (chỉ dùng `rtk bypass <cmd>` khi output bị cắt mất thông tin lỗi).
 
 ---
 
@@ -78,8 +78,8 @@
      @coderabbitai review
      @gon-review-bot review
      ```
-  3. **Watchdog chờ 2 bot review:** Sau khi tag bot, đặt timer watchdog `schedule(DurationSeconds=90, TimerCondition='any')` và kiểm tra trạng thái bằng `gh pr view <PR_NUMBER> --json reviews,comments`.
-     - Nếu 1 trong 2 bot (`coderabbitai[bot]` hoặc `gon-review-bot[bot]`) chưa trả kết quả → **gia hạn watchdog thêm 90s** (tối đa 3–4 nhịp, không kết luận sớm).
+  3. **Watchdog chờ 2 bot review (tổng 10 phút):** Sau khi tag bot, đặt timer watchdog `schedule(DurationSeconds=150, TimerCondition='any')` (2,5 phút/nhịp) và kiểm tra trạng thái bằng `gh pr view <PR_NUMBER> --json reviews,comments` cùng `gh api repos/<owner>/<repo>/pulls/<PR_NUMBER>/comments`.
+     - Nếu 1 trong 2 bot (`coderabbitai[bot]` hoặc `gon-review-bot[bot]`) chưa trả kết quả → **gia hạn watchdog thêm 150s** (tối đa **4 nhịp = 10 phút**, không kết luận sớm).
      - Khi cả 2 bot đã review xong → đọc toàn bộ finding, sửa triệt để mọi lỗi hợp lệ, chạy scoped test, push commit sửa và báo cáo rõ cho User.
   4. **Dọn nhánh:** Sau khi PR đã merge vào `develop`, xóa nhánh cục bộ đã merge (`git branch -d <branch>`) để giữ danh sách nhánh gọn sạch.
   5. **Watchdog Subagents:** Khi dispatch subagents song song, đặt timer heartbeat **90s** (`schedule(DurationSeconds=90, TimerCondition='any')`), gọi `manage_subagents(Action='list')` kiểm tra `stateDetail` — chỉ `kill` khi thật sự treo/loop, tuyệt đối không kill khi đang chạy test/build.

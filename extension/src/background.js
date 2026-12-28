@@ -354,12 +354,6 @@ function mapQuizFastDictEntry(rawText, contextSentence, data) {
     rawText.toLowerCase() !== String(lemma).toLowerCase()
       ? synthesizeInflectionIpa(lemma, rawText, primary.ipa)
       : null;
-  const otherSenses = data.entries.slice(1, 4).map((e) => ({
-    pos: e.pos || 'other',
-    posLabel: QF_POS_VI_LABELS[e.pos] || '',
-    meaningVi: e.short_meaning_vi || e.meaning_vi || e.meaning_en || '',
-    ipa: e.ipa || e.ipa_us || '',
-  })).filter((s) => s.meaningVi);
   return {
     ok: true,
     mode: 'word',
@@ -368,7 +362,6 @@ function mapQuizFastDictEntry(rawText, contextSentence, data) {
     lemma,
     lemmaId: primary.lemma_id || null,
     ipa: inflectedIpa || primary.ipa || primary.ipa_us || '',
-    baseIpa: primary.ipa || primary.ipa_us || '',
     ipaUs: primary.ipa_us || primary.ipa || '',
     pos: posTag,
     posTag,
@@ -380,7 +373,6 @@ function mapQuizFastDictEntry(rawText, contextSentence, data) {
     definitionEn,
     example: primary.example_en || contextSentence || '',
     exampleVi: primary.example_vi || '',
-    otherSenses,
     collocations: Array.isArray(primary.collocations) ? primary.collocations : [],
     synonyms: Array.isArray(primary.synonyms) ? primary.synonyms : [],
     antonyms: Array.isArray(primary.antonyms) ? primary.antonyms : [],
@@ -544,12 +536,18 @@ async function lookupWord(rawText, contextSentence) {
     ? cleanContext
     : (parsed.example || fallbackExample || cleanContext || '');
 
+  const rawResolvedIpa = parsed.ipa || fallbackIpa || '';
+  const resolvedIpa =
+    foundWord && rawText.toLowerCase() !== String(foundWord).toLowerCase()
+      ? (synthesizeInflectionIpa(foundWord, rawText, rawResolvedIpa) || '')
+      : rawResolvedIpa;
+
   const result = {
     ok: true,
     mode: 'word',
     term: rawText,
     lemma: foundWord,
-    ipa: parsed.ipa || fallbackIpa || '',
+    ipa: resolvedIpa,
     posTag: (parsed.posTag && parsed.posTag !== 'other') ? parsed.posTag : (fallbackPosTag || 'other'),
     posLabel: parsed.posLabel || fallbackPosLabel || '',
     meaningVi,
@@ -570,7 +568,7 @@ async function lookupWord(rawText, contextSentence) {
 }
 
 async function lookupVietnameseToEnglish(text) {
-  const cacheKey = 'vi:' + text.toLowerCase().slice(0, 200);
+  const cacheKey = 'vi:' + shortContextHash(text);
   const cached = await cacheGet(cacheKey);
   if (cached) return { ...cleanCachedAudioResult(cached), fromCache: true };
   try {
@@ -1533,7 +1531,7 @@ if (chrome.contextMenus && chrome.contextMenus.onClicked) {
     }
     if (hasVietnameseDiacritics(text)) {
       const viRes = await lookupVietnameseToEnglish(text).catch(() => null);
-      notify(viRes?.ok ? `"${text.slice(0, 40)}" → ${viRes.translation}` : 'Chưa dịch được đoạn này.');
+      notify(viRes?.ok ? `"${text.slice(0, 40)}" → ${String(viRes.translation || '').slice(0, 120)}` : 'Chưa dịch được đoạn này.');
       return;
     }
     const wordCount = text.split(/\s+/).length;
@@ -1546,11 +1544,11 @@ if (chrome.contextMenus && chrome.contextMenus.onClicked) {
       return;
     }
     if (res.mode !== 'word') {
-      notify('"' + (res.term || text.slice(0, 40)) + '" — ' + (res.translation || res.meaningVi || res.definitionEn || 'chưa có nghĩa.'));
+      notify('"' + (res.term || text.slice(0, 40)) + '" — ' + String(res.translation || res.meaningVi || res.definitionEn || 'chưa có nghĩa.').slice(0, 140));
       return;
     }
-    const sv = await saveCard(res);
-    const targetName = (!sv.setTitle || sv.setTitle === 'import') ? 'Từ đã lưu trên web' : sv.setTitle;
+    const sv = await saveCard(res).catch(() => ({ ok: false, error: 'Lưu chưa được.' }));
+    const targetName = !sv.setTitle ? 'Từ đã lưu trên web' : sv.setTitle;
     if (sv.ok) {
       notify(sv.duplicate
         ? 'Đã có "' + res.term + '" trong bộ ' + targetName + ' rồi.'

@@ -57,9 +57,23 @@ const REGISTER_LABELS = {
   spoken: 'Văn nói',
   technical: 'Chuyên ngành',
   humorous: 'Hài hước',
-  dated: 'Cổ điển',
-  'old-fashioned': 'Cổ điển',
+  dated: 'Cổ / ít dùng',
+  'old-fashioned': 'Cổ / ít dùng',
+  vulgar: 'Thô tục',
+  offensive: 'Xúc phạm',
+  derogatory: 'Miệt thị',
 };
+
+function formatRegisterLabel(raw) {
+  return String(raw || '')
+    .split(',')
+    .map((part) => {
+      const key = part.trim().toLowerCase();
+      return REGISTER_LABELS[key] || part.trim();
+    })
+    .filter(Boolean)
+    .join(', ');
+}
 
 const POS_LABELS = {
   n: 'Danh từ',
@@ -295,11 +309,8 @@ function DictionaryCard({
   const setSelectId = useId();
 
   useEffect(() => {
-    if (!sets.length) {
-      if (selectedSetId) setSelectedSetId('');
-      return;
-    }
-    if (!selectedSetId || !sets.some((s) => s.id === selectedSetId)) {
+    if (!sets.length) return;
+    if (!selectedSetId || !sets.some((s) => String(s.id) === String(selectedSetId))) {
       setSelectedSetId(sets[0].id);
     }
   }, [sets, selectedSetId]);
@@ -379,7 +390,7 @@ function DictionaryCard({
           {primary.cefr && <span className="dict-cefr-pill">{primary.cefr}</span>}
           {primary.register && primary.register !== 'neutral' && (
             <span className="dict-register-pill">
-              {REGISTER_LABELS[String(primary.register).toLowerCase()] || primary.register}
+              {formatRegisterLabel(primary.register)}
             </span>
           )}
           <span className={`dict-source-badge ${badge.cls}`} title={badge.title}>
@@ -402,7 +413,7 @@ function DictionaryCard({
             Biến hình <strong>{result.term}</strong>: <span className="dict-ipa-inline">{inflectedIpa}</span>
           </p>
         )}
-        {isHeteronym(primary.word) && result.entries.length > 1 && (
+        {isHeteronym(primary.word) && new Set(result.entries.map((e) => e.pos).filter(Boolean)).size > 1 && (
           <p className="dict-hint-line">
             Từ đồng tự dị âm: mỗi từ loại bên dưới có phiên âm và giọng đọc riêng.
           </p>
@@ -468,7 +479,7 @@ function DictionaryCard({
                   <button
                     type="button"
                     className="dict-sense-speak-mini"
-                    onClick={() => playDictionaryAudio(entry.word, { accent: 'us', lemmaId: entry.lemma_id, pos: entry.pos, ipa: entry.ipa })}
+                    onClick={() => playDictionaryAudio(entry.word, { accent: 'uk', lemmaId: entry.lemma_id, pos: entry.pos, ipa: entry.ipa })}
                   >
                     <Volume2 size={14} /> {entry.ipa}
                   </button>
@@ -739,10 +750,16 @@ export default function DictionaryView({
       return false;
     }
     const cleanWord = String(entry.word || '').trim();
-    const legacyTerm = entry.pos ? `${cleanWord} (${entry.pos})` : cleanWord;
+    const normWord = cleanWord.toLowerCase();
+    const normEntryPos = String(entry.pos || '').trim().toLowerCase();
+    const legacyTerm = normEntryPos ? `${normWord} (${normEntryPos})` : normWord;
     const exists = (targetSet.cards || []).some((c) => {
       const normCard = (c.term || '').trim().toLowerCase();
-      return normCard === cleanWord.toLowerCase() || normCard === legacyTerm.toLowerCase();
+      const normCardPos = String(c.pos || '').trim().toLowerCase();
+      if (normCard === legacyTerm) return true;
+      if (normCard !== normWord) return false;
+      // Same clean headword: only duplicate when POS matches (or either side has no POS)
+      return !normEntryPos || !normCardPos || normCardPos === normEntryPos;
     });
     if (exists) {
       toast(`“${cleanWord}” đã có sẵn trong bộ “${targetSet.title}”.`, { type: 'info' });
@@ -786,13 +803,25 @@ export default function DictionaryView({
       toast('Bạn chưa có bộ từ cá nhân nào để lưu. Hãy tạo một bộ từ trước nhé.', { type: 'info' });
       return 0;
     }
-    const existing = new Set((targetSet.cards || []).map((c) => (c.term || '').trim().toLowerCase()));
+    const existingKeys = new Set();
+    for (const c of targetSet.cards || []) {
+      const nt = (c.term || '').trim().toLowerCase();
+      const np = String(c.pos || '').trim().toLowerCase();
+      if (nt) existingKeys.add(`${nt}||${np}`);
+    }
     const newCards = [];
     for (const entry of entries) {
       const cleanWord = String(entry.word || '').trim();
-      const legacyTerm = entry.pos ? `${cleanWord} (${entry.pos})` : cleanWord;
-      if (existing.has(cleanWord.toLowerCase()) || existing.has(legacyTerm.toLowerCase())) continue;
-      existing.add(cleanWord.toLowerCase());
+      const normWord = cleanWord.toLowerCase();
+      const normPos = String(entry.pos || '').trim().toLowerCase();
+      const legacyTerm = normPos ? `${normWord} (${normPos})` : normWord;
+      const isDup =
+        existingKeys.has(`${normWord}||${normPos}`) ||
+        existingKeys.has(`${legacyTerm}||${normPos}`) ||
+        existingKeys.has(`${legacyTerm}||`) ||
+        (!normPos && [...existingKeys].some((k) => k.startsWith(`${normWord}||`)));
+      if (isDup) continue;
+      existingKeys.add(`${normWord}||${normPos}`);
       newCards.push({
         id: `dict-${Date.now()}-${newCards.length}-${Math.random().toString(36).slice(2, 6)}`,
         term: cleanWord,

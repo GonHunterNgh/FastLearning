@@ -35,8 +35,10 @@ from services.cambridge_phonetics import (
 )
 from services.context_lookup_service import (
     infer_pos_from_context,
-    lemma_candidates as _shared_lemma_candidates,
     lookup_word_with_context,
+)
+from services.context_lookup_service import (
+    lemma_candidates as _shared_lemma_candidates,
 )
 from services.human_audio_service import (
     UpstreamAudioError,
@@ -55,13 +57,28 @@ router = APIRouter(prefix="/api/dict", tags=["Dictionary"])
 # Lightweight UK/US spelling normalization & Vietnamese detection
 # (Irregular + inflectional lemmatization reused from context_lookup_service)
 # ---------------------------------------------------------------------------
+_EN_ACCENTED_LOANWORDS = {
+    "cafe", "cafes", "resume", "resumes", "cliche", "cliches", "fiance", "fiancee",
+    "protege", "saute", "naive", "deja", "voila", "pate", "entree", "attache",
+    "expose", "souffle", "soiree", "matinee", "risque", "touche", "passe",
+    "consomme", "communique", "flambe", "puree", "melee", "creme", "facade",
+}
 _VI_DIACRITIC_RE = re.compile(
-    r"(?:[\u0302\u0306\u0309\u031B\u0323\u0110\u0111]|[aiouyAIOUY][\u0300\u0301\u0303]|[eE][\u0300\u0303])"
+    r"(?:[\u0302\u0306\u0309\u031B\u0323\u0110\u0111]|[aeiouyAEIOUY][\u0300\u0301\u0303])"
 )
 
 
 def _has_vietnamese_diacritics(text: str) -> bool:
-    return bool(_VI_DIACRITIC_RE.search(unicodedata.normalize("NFD", str(text or ""))))
+    raw = str(text or "").strip()
+    if not raw:
+        return False
+    nfd = unicodedata.normalize("NFD", raw)
+    if not _VI_DIACRITIC_RE.search(nfd):
+        return False
+    stripped = re.sub(r"[\u0300-\u036f]", "", nfd).lower()
+    if stripped in _EN_ACCENTED_LOANWORDS:
+        return False
+    return True
 
 
 _UK_TO_US_PATTERNS: list[tuple[re.Pattern, str]] = [
@@ -268,18 +285,22 @@ class _SuggestIndexCache:
             .order_by(WordBankLemma.frequency_rank.asc().nullslast(), WordBankLemma.word.asc())
             .all()
         )
-        # Deduplicate by lowercased word (keep highest-frequency / first sense for crisp suggest list)
-        seen: set[str] = set()
+        # Deduplicate by lowercased word (keep highest-frequency / first sense for crisp suggest list,
+        # while merging Vietnamese meanings across ALL POS senses into meaning_lower)
+        by_word: dict[str, dict[str, Any]] = {}
         built: list[dict[str, Any]] = []
         for r in rows:
             w = (r[1] or "").strip()
             wl = w.lower()
-            if not wl or wl in seen:
+            if not wl:
                 continue
-            seen.add(wl)
             meaning_display = ((r[7] or "").strip() or (r[3] or "").strip())
             meaning_search = f"{(r[7] or '').strip()} {(r[3] or '').strip()}".strip().lower()
-            built.append({
+            if wl in by_word:
+                if meaning_search and meaning_search not in by_word[wl]["meaning_lower"]:
+                    by_word[wl]["meaning_lower"] = f"{by_word[wl]['meaning_lower']} {meaning_search}".strip()
+                continue
+            item = {
                 "lemma_id": r[0],
                 "term": w,
                 "term_lower": wl,
@@ -289,7 +310,9 @@ class _SuggestIndexCache:
                 "cefr": r[4] or "",
                 "rank": r[5] if r[5] is not None else 999999,
                 "source_kind": r[6] or "base",
-            })
+            }
+            by_word[wl] = item
+            built.append(item)
 
         with self._lock:
             self._items = built
@@ -391,21 +414,36 @@ def _build_fallback_entry(norm: str, fallback: dict[str, Any]) -> dict[str, Any]
     }
 
 
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def _lookup_vietnamese_wordbank_sync(db: Session, norm: str, raw_term: str) -> dict[str, Any] | None:
-    pattern = f"%{norm}%"
+    pattern = f"%{_escape_like(norm)}%"
     rows: list[WordBankLemma] = (
         db.query(WordBankLemma)
         .filter(
             WordBankLemma.status == "published",
-            (WordBankLemma.short_meaning_vi.ilike(pattern)) | (WordBankLemma.meaning_vi.ilike(pattern)),
+            (WordBankLemma.short_meaning_vi.ilike(pattern, escape="\\"))
+            | (WordBankLemma.meaning_vi.ilike(pattern, escape="\\")),
         )
         .order_by(WordBankLemma.frequency_rank.asc().nullslast(), WordBankLemma.word.asc())
-        .limit(5)
+        .limit(20)
         .all()
     )
     if not rows:
         return None
-    serialized = [_serialize_lemma(r) for r in rows]
+    norm_low = norm.lower()
+
+    def _vi_rank(r: WordBankLemma) -> tuple[int, int, str]:
+        short_vi = (getattr(r, "short_meaning_vi", None) or "").strip().lower()
+        parts = [p.strip() for p in re.split(r"[,;/]", short_vi) if p.strip()]
+        exact_short = 0 if (short_vi == norm_low or norm_low in parts) else (1 if norm_low in short_vi else 2)
+        rank = r.frequency_rank if r.frequency_rank is not None else 999999
+        return (exact_short, rank, (r.word or "").lower())
+
+    rows.sort(key=_vi_rank)
+    serialized = [_serialize_lemma(r) for r in rows[:5]]
     primary = serialized[0]
     return {
         "found": True,
@@ -446,21 +484,25 @@ async def dict_lookup(
         if not pos_mismatch:
             return hit
         # WordBank lacks the POS implied by context (e.g. "to book" when WordBank only has "book (n)"):
-        # run live context lookup and prepend it while keeping WordBank entries as secondary fallback.
-        ctx_fb = await lookup_word_with_context(norm, context or "")
+        # run live context lookup and promote it ONLY if its POS matches inferred_pos.
+        try:
+            ctx_fb = await lookup_word_with_context(norm, context or "")
+        except Exception:
+            ctx_fb = None
         if isinstance(ctx_fb, dict) and ctx_fb.get("ok") is True and (ctx_fb.get("meaningVi") or ctx_fb.get("definitionEn")):
             fb_entry = _build_fallback_entry(norm, ctx_fb)
-            return {
-                "found": True,
-                "term": raw_term,
-                "matched_word": fb_entry["word"],
-                "primary_lemma_id": None,
-                "inferred_pos": hit.get("inferred_pos") or fb_entry["pos"] or None,
-                "entries": [fb_entry, *hit["entries"]],
-                "source_kind": "fallback",
-                "degraded": True,
-                "reason": "context_pos_fallback",
-            }
+            if fb_entry["pos"] and fb_entry["pos"].lower() == str(hit.get("inferred_pos") or "").lower():
+                return {
+                    "found": True,
+                    "term": raw_term,
+                    "matched_word": fb_entry["word"],
+                    "primary_lemma_id": None,
+                    "inferred_pos": hit.get("inferred_pos") or fb_entry["pos"] or None,
+                    "entries": [fb_entry, *hit["entries"]],
+                    "source_kind": "fallback",
+                    "degraded": True,
+                    "reason": "context_pos_fallback",
+                }
         return hit
 
     # WordBank miss -> log to dict_misses & run deterministic zero-AI fallback
@@ -510,16 +552,17 @@ def dict_suggest(
 
     for it in items:
         tl = it["term_lower"]
-        if not is_vi and tl.startswith(ql):
+        if is_vi:
+            if len(ql) >= 2 and ql in it.get("meaning_lower", "") and len(vi_hits) < limit:
+                vi_hits.append(it)
+        elif tl.startswith(ql):
             prefix_hits.append(it)
             if len(prefix_hits) >= limit:
                 break
-        elif not is_vi and len(ql) >= 2 and ql in tl and len(substr_hits) < limit:
+        elif len(ql) >= 2 and ql in tl and len(substr_hits) < limit:
             substr_hits.append(it)
-        elif len(ql) >= 2 and ql in it.get("meaning_lower", "") and len(vi_hits) < limit:
-            vi_hits.append(it)
 
-    merged = (vi_hits if is_vi else (prefix_hits + substr_hits + vi_hits))[:limit]
+    merged = (vi_hits if is_vi else (prefix_hits + substr_hits))[:limit]
     return {
         "items": [
             {

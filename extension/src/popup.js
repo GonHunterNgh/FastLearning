@@ -25,12 +25,13 @@ function updateStats(stats) {
   if (stats) $('stats').textContent = `Hôm nay thêm ${stats.todayAdded} từ · Đang lưu ${stats.retained} từ`;
 }
 
-function formatTargetTitle(title) {
-  return (!title || title === 'import') ? 'Từ đã lưu trên web' : title;
+function formatTargetTitle(title, isDefault = false) {
+  if (isDefault || !title) return 'Từ đã lưu trên web';
+  return title;
 }
 
 function updateTarget() {
-  const displayTitle = formatTargetTitle(target.setTitle);
+  const displayTitle = formatTargetTitle(target.setTitle, !target.setId);
   $('destination-label').textContent = target.setId ? displayTitle : 'Từ đã lưu trên web (mặc định)';
   const isRawBlank = Boolean(
     currentLookupResult &&
@@ -67,7 +68,7 @@ function renderSets() {
   for (const s of matches.filter(s => !grouped.has(s.id))) select.appendChild(option(s.id, `${s.title} (${s.cards} từ)`));
   select.value = target.setId || '';
   const folderSelect = $('new-set-folder'); folderSelect.innerHTML = '';
-  folderSelect.appendChild(option('', 'Từ đã lưu trên web (mặc định)'));
+  folderSelect.appendChild(option('', 'Thư mục mặc định'));
   for (const f of folders) folderSelect.appendChild(option(f.id, f.name));
 }
 
@@ -234,7 +235,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     $('btn-res-save').disabled=false;
     if (res?.ok) {
       lastSavedId=res.setId;updateStats(res.stats);
-      const savedTitle = formatTargetTitle(res.setTitle);
+      const savedTitle = formatTargetTitle(res.setTitle, !target.setId);
       $('quick-save-msg').className='msg ok';
       $('quick-save-msg').textContent=res.duplicate ? `Từ này đã có trong ${savedTitle}.` : `Đã lưu vào ${savedTitle}.`;
       $('btn-review').hidden=!lastSavedId;
@@ -252,7 +253,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const s=lastSets.find(s=>s.id===$('set-select').value);
     target={setId:s?.id || '',setTitle:s?.title || 'import'};
     const res=await request({type:'SET_TARGET',...target});
-    if(res?.ok) {updateTarget();$('set-msg').textContent=`Từ tiếp theo sẽ lưu vào ${formatTargetTitle(target.setTitle)}.`;}
+    if(res?.ok) {updateTarget();$('set-msg').textContent=`Từ tiếp theo sẽ lưu vào ${formatTargetTitle(target.setTitle, !target.setId)}.`;}
   });
   $('btn-refresh-sets').addEventListener('click',loadSets);
   $('btn-new-set').addEventListener('click',()=>{$('new-set-form').hidden=!$('new-set-form').hidden;});
