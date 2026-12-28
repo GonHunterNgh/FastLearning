@@ -10,9 +10,10 @@ import {
   Headphones,
   Brain,
   Sun,
+  Volume2,
 } from 'lucide-react';
 import audioPlayerEngine from '../services/audioPlayerEngine';
-import { parseCardContent } from '../services/termParser';
+import { parseCardContent, resolvePos } from '../services/termParser';
 import { useModalGuards } from '../hooks/useModalGuards';
 
 const RECALL_PAUSE_OPTIONS = [
@@ -94,6 +95,7 @@ export default function HandsFreeAudioModal({
 
   const currentCard = playerState.currentCard;
   const parsed = currentCard ? parseCardContent(currentCard.term) : null;
+  const displayPos = parsed?.pos || resolvePos(currentCard?.pos);
   const progressPercent = playerState.totalCards > 0
     ? Math.round(((playerState.currentIndex + 1) / playerState.totalCards) * 100)
     : 0;
@@ -277,7 +279,7 @@ export default function HandsFreeAudioModal({
                 }}
               >
                 <span>{parsed?.cleanWord || playerState.headword}</span>
-                {parsed?.pos && (
+                {displayPos && (
                   <span
                     style={{
                       fontSize: 13,
@@ -289,7 +291,7 @@ export default function HandsFreeAudioModal({
                       borderRadius: 8,
                     }}
                   >
-                    ({parsed.pos.tag})
+                    ({displayPos.tag})
                   </span>
                 )}
               </div>
@@ -419,7 +421,7 @@ export default function HandsFreeAudioModal({
           </button>
         </div>
 
-        {/* Commute Audio Controls: Active Recall Mode + Wake Lock */}
+        {/* Commute Audio Controls: Vietnamese Meaning + Active Recall Mode + Wake Lock */}
         <div
           style={{
             display: 'flex',
@@ -431,6 +433,42 @@ export default function HandsFreeAudioModal({
             border: '1px solid var(--border-color)',
           }}
         >
+          {/* Speak Vietnamese Meaning Toggle row */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 8,
+              borderBottom: '1px solid var(--border-color)',
+              paddingBottom: 10,
+            }}
+          >
+            <button
+              type="button"
+              className={`btn btn-sm ${playerState.speakMeaningEnabled ? 'btn-primary' : 'btn-ghost'}`}
+              onClick={() => audioPlayerEngine.toggleSpeakMeaning()}
+              aria-pressed={playerState.speakMeaningEnabled}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                minHeight: 40,
+                fontSize: 12,
+                fontWeight: 600,
+                whiteSpace: 'normal',
+                textAlign: 'left',
+              }}
+              title="Đọc nghĩa tiếng Việt bằng Kokoro-Vietnamese ngay sau từ tiếng Anh (chỉ chạy trong Nghe rảnh tay)"
+            >
+              <Volume2 size={14} style={{ flexShrink: 0 }} />
+              <span>
+                Đọc nghĩa tiếng Việt: {playerState.speakMeaningEnabled ? 'Bật' : 'Tắt'}
+              </span>
+            </button>
+          </div>
+
           {/* Active Recall Mode row */}
           <div
             style={{

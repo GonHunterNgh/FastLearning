@@ -39,6 +39,7 @@ from services.render_queue import (
 from services.server_kokoro_tts import (
     DEFAULT_KOKORO_EMOTION,
     azure_fallback_voice_for,
+    is_kokoro_vi_voice,
     is_kokoro_voice,
     is_server_kokoro_enabled,
     kokoro_cache_key,
@@ -106,6 +107,7 @@ class TTSRequest(BaseModel):
     rate: str | None = Field("0%", description="Speech rate adjust, e.g. -10% or 0%")
     pitch: str | None = Field("0%", description="Pitch adjustment")
     emotion: str | None = Field(DEFAULT_KOKORO_EMOTION, description="Speech style preset: articulate | natural | energetic")
+    purpose: str | None = Field(None, max_length=64, description="Optional playback context (e.g. hands_free_meaning for Vietnamese TTS)")
     lemma_id: str | None = Field(None, max_length=120, description="Optional WordBank lemma_id for server-resolved heteronym IPA")
     speech_key: str | None = Field(None, description="Optional override speech key")
     speech_region: str | None = Field(None, description="Optional override speech region")
@@ -367,16 +369,25 @@ async def text_to_speech(req: TTSRequest, request: Request):
             status_code=400,
             detail="Văn bản phát âm không hợp lệ hoặc chỉ chứa ký hiệu loại từ.",
         )
+    if not req.speech_key and is_kokoro_vi_voice(req.voice):
+        if (req.purpose or "").strip().lower() != "hands_free_meaning":
+            raise HTTPException(
+                status_code=400,
+                detail="Giọng tiếng Việt chỉ được tạo trong chế độ Nghe rảnh tay.",
+            )
+        if len(cleaned_input) > 280:
+            cleaned_input = cleaned_input[:280].rsplit(" ", 1)[0] or cleaned_input[:280]
     try:
         # VPS-hosted neural TTS fast path (0đ Azure, Zero-CPU via Nginx X-Accel-Redirect)
         if not req.speech_key and is_server_kokoro_enabled() and is_kokoro_voice(req.voice):
             k_voice = normalize_kokoro_voice(req.voice)
-            k_emo = normalize_kokoro_emotion(req.emotion)
+            k_emo = "natural" if is_kokoro_vi_voice(req.voice) else normalize_kokoro_emotion(req.emotion)
             k_ipa: str | None = None
-            if req.lemma_id and " " not in cleaned_input:
+            if req.lemma_id and " " not in cleaned_input and not is_kokoro_vi_voice(req.voice):
                 def _lookup_kokoro_ipa() -> str | None:
-                    db_ipa = SessionLocal()
+                    db_ipa = None
                     try:
+                        db_ipa = SessionLocal()
                         return _resolve_server_ipa(db_ipa, req.lemma_id, cleaned_input, k_voice)
                     except Exception as exc:
                         logging.getLogger("tts").warning(
@@ -384,7 +395,8 @@ async def text_to_speech(req: TTSRequest, request: Request):
                         )
                         return None
                     finally:
-                        db_ipa.close()
+                        if db_ipa is not None:
+                            db_ipa.close()
                 k_ipa = await asyncio.to_thread(_lookup_kokoro_ipa)
             k_key = kokoro_cache_key(cleaned_input, k_voice, k_emo, resolved_ipa=k_ipa)
             cache_dir = Path(config.AUDIO_CACHE_DIR)

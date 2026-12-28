@@ -2,9 +2,16 @@
 # ==============================================================================
 # QuizFast VPS Kokoro-82M TTS + Sequential Pre-gen Worker Installer
 # Hỗ trợ Oracle Cloud ARM64 (aarch64) & x86_64 — 0đ Azure, 0 RAM/CPU user
-# Usage: sudo bash /opt/quizfast/app/deploy/install-kokoro-vps.sh
+# Usage: sudo bash /opt/quizfast/app/deploy/install-kokoro-vps.sh [--with-vietnamese]
 # ==============================================================================
 set -euo pipefail
+
+INSTALL_KOKORO_VI="${INSTALL_KOKORO_VI:-0}"
+for arg in "$@"; do
+  if [ "$arg" = "--with-vietnamese" ]; then
+    INSTALL_KOKORO_VI="1"
+  fi
+done
 
 APP_DIR="${APP_DIR:-/opt/quizfast/app}"
 BACKEND_DIR="$APP_DIR/backend"
@@ -59,6 +66,27 @@ if [ ! -s "$VOICES_FILE" ]; then
   curl -fL "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin" -o "$VOICES_FILE.tmp"
   mv "$VOICES_FILE.tmp" "$VOICES_FILE"
 fi
+
+# 3B. Optional Kokoro-Vietnamese ONNX for Hands-Free Vietnamese meaning playback (lazy-loaded & idle-unloaded)
+VI_MODEL_DIR="$MODEL_DIR/kokoro-vi"
+VI_MODEL_FILE="$VI_MODEL_DIR/kokoro_vi.onnx"
+VI_VOICES_FILE="$VI_MODEL_DIR/voices.bin"
+if [ "$INSTALL_KOKORO_VI" = "1" ]; then
+  echo "🇻🇳 Installing Kokoro-Vietnamese ONNX (contextboxai/Kokoro-Vietnamese)..."
+  mkdir -p "$VI_MODEL_DIR"
+  "$VENV_DIR/bin/pip" install --quiet --upgrade vig2p "git+https://github.com/iamdinhthuan/Kokoro-Vietnamese.git"
+  "$VENV_DIR/bin/python" -c "import kokoro_vietnamese" || {
+    echo "❌ Failed to import kokoro_vietnamese after install." >&2
+    exit 1
+  }
+  if [ ! -s "$VI_MODEL_FILE" ]; then
+    curl -fL "https://huggingface.co/contextboxai/Kokoro-Vietnamese/resolve/main/kokoro_vi.onnx" -o "$VI_MODEL_FILE.tmp"
+    mv "$VI_MODEL_FILE.tmp" "$VI_MODEL_FILE"
+  fi
+  if [ ! -s "$VI_VOICES_FILE" ]; then
+    curl -fL "https://huggingface.co/contextboxai/Kokoro-Vietnamese/resolve/main/voices.bin" -o "$VI_VOICES_FILE.tmp" && mv "$VI_VOICES_FILE.tmp" "$VI_VOICES_FILE" || rm -f "$VI_VOICES_FILE.tmp"
+  fi
+fi
 chown -R "$SERVICE_USER:$SERVICE_USER" "$MODEL_DIR"
 
 # 4. Run quick local benchmark before enabling systemd
@@ -79,6 +107,9 @@ WorkingDirectory=$BACKEND_DIR
 Environment="OMP_NUM_THREADS=2"
 Environment="KOKORO_MODEL_PATH=$MODEL_FILE"
 Environment="KOKORO_VOICES_PATH=$VOICES_FILE"
+Environment="KOKORO_VI_MODEL_DIR=$VI_MODEL_DIR"
+Environment="KOKORO_VI_MODEL_PATH=$VI_MODEL_FILE"
+Environment="KOKORO_VI_IDLE_UNLOAD_SECONDS=600"
 Environment="KOKORO_MP3_BITRATE=64k"
 ExecStart=$VENV_DIR/bin/uvicorn tools.kokoro_tts_server:app --host 127.0.0.1 --port 8880 --workers 1
 Restart=always
