@@ -59,17 +59,17 @@ def is_server_kokoro_enabled() -> bool:
 
 
 def is_kokoro_vi_voice(voice: str | None) -> bool:
-    v = str(voice or "").strip()
+    v = str(voice or "").strip().lower()
     return v in SERVER_KOKORO_VI_VOICES or v in ("vi-female", "vi_female")
 
 
 def is_kokoro_voice(voice: str | None) -> bool:
-    v = str(voice or "").strip()
+    v = str(voice or "").strip().lower()
     return v in SERVER_KOKORO_VOICES or v in SERVER_KOKORO_VI_VOICES or v in PUBLIC_VOICE_ALIASES
 
 
 def normalize_kokoro_voice(voice: str | None) -> str:
-    v = str(voice or "").strip()
+    v = str(voice or "").strip().lower()
     if v in PUBLIC_VOICE_ALIASES:
         return PUBLIC_VOICE_ALIASES[v]
     if v in SERVER_KOKORO_VOICES or v in SERVER_KOKORO_VI_VOICES:

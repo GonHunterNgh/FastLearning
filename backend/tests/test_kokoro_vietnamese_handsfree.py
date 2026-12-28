@@ -29,9 +29,10 @@ def test_kokoro_vi_voice_helpers():
 
 def test_vi_tts_rejected_outside_hands_free():
     with closing(TestClient(app)) as client:
-        res = client.post("/api/tts", json={"text": "hành trình, chuyến đi", "voice": "vi-female"})
-    assert res.status_code == 400
-    assert "Nghe rảnh tay" in res.json()["detail"]
+        for v in ("vi-female", "VI-FEMALE", "DIEM_TRINH"):
+            res = client.post("/api/tts", json={"text": "hành trình, chuyến đi", "voice": v})
+            assert res.status_code == 400
+            assert "Nghe rảnh tay" in res.json()["detail"]
 
 
 def test_vi_tts_hands_free_synthesizes_and_caches(monkeypatch, tmp_path: Path):

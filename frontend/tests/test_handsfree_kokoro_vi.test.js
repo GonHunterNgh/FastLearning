@@ -64,3 +64,36 @@ test('AudioPlayerEngine requests Kokoro-VI with hands_free_meaning purpose and c
     globalThis.fetch = origFetch;
   }
 });
+
+test('AudioPlayerEngine timeout pauses VI audio so it never overlaps next card', async () => {
+  let paused = false;
+  let resetTime = null;
+  const origAudio = globalThis.Audio;
+  const origSetTimeout = globalThis.setTimeout;
+  globalThis.Audio = class FakeAudio {
+    constructor() {
+      this.src = '';
+      this.currentTime = 5;
+    }
+    play() { return Promise.resolve(); }
+    pause() { paused = true; }
+  };
+  globalThis.setTimeout = (fn) => {
+    fn();
+    return 1;
+  };
+
+  const engine = new AudioPlayerEngine();
+  engine.isPlaying = true;
+  try {
+    const ok = await engine._playVietnameseAudioUrl('blob:mock-long', engine._runGen);
+    assert.equal(ok, true);
+    assert.equal(paused, true);
+    resetTime = engine._viAudio.currentTime;
+    assert.equal(resetTime, 0);
+  } finally {
+    engine.destroy();
+    globalThis.Audio = origAudio;
+    globalThis.setTimeout = origSetTimeout;
+  }
+});

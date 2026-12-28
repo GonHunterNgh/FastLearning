@@ -100,6 +100,7 @@ def _load_kokoro_vi():
         return _kokoro_vi_instance
 
     # Prefer official iamdinhthuan/Kokoro-Vietnamese package if installed
+    pkg_error: Exception | None = None
     try:
         from kokoro_vietnamese import KokoroVietnamese  # type: ignore
 
@@ -108,8 +109,8 @@ def _load_kokoro_vi():
             kwargs["model_path"] = str(VI_MODEL_PATH)
         _kokoro_vi_instance = ("kokoro_vietnamese", KokoroVietnamese(**kwargs))
         return _kokoro_vi_instance
-    except ImportError:
-        pass
+    except Exception as exc:
+        pkg_error = exc
 
     # Fallback: direct kokoro-onnx with exported kokoro_vi.onnx + voices.bin
     if VI_MODEL_PATH.exists() and VI_VOICES_PATH.exists():
@@ -119,7 +120,7 @@ def _load_kokoro_vi():
         return _kokoro_vi_instance
 
     raise RuntimeError(
-        f"Kokoro-Vietnamese model not installed ({VI_MODEL_PATH}). "
+        f"Kokoro-Vietnamese model/package unavailable ({VI_MODEL_PATH}; pkg_error={pkg_error}). "
         "Run install-kokoro-vps.sh --with-vietnamese."
     )
 
@@ -185,6 +186,20 @@ async def _warmup():
         print(f"[kokoro-tts] Startup warmup deferred/failed: {exc}")
 
 
+def _is_vi_runtime_available() -> bool:
+    if _kokoro_vi_instance is not None:
+        return True
+    if not VI_MODEL_PATH.exists():
+        return False
+    if VI_VOICES_PATH.exists():
+        return True
+    try:
+        import importlib.util
+        return importlib.util.find_spec("kokoro_vietnamese") is not None
+    except Exception:
+        return False
+
+
 @app.get("/health")
 async def health():
     ready = _kokoro_instance is not None
@@ -193,7 +208,7 @@ async def health():
         "ready": ready,
         "model": MODEL_PATH.name,
         "voices": sorted(ALLOWED_VOICES),
-        "vietnamese_available": VI_MODEL_PATH.exists(),
+        "vietnamese_available": _is_vi_runtime_available(),
         "vietnamese_loaded": _kokoro_vi_instance is not None,
         "vietnamese_voices": sorted(ALLOWED_VI_VOICES),
     }

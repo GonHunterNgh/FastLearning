@@ -70,12 +70,21 @@ fi
 # 3B. Optional Kokoro-Vietnamese ONNX for Hands-Free Vietnamese meaning playback (lazy-loaded & idle-unloaded)
 VI_MODEL_DIR="$MODEL_DIR/kokoro-vi"
 VI_MODEL_FILE="$VI_MODEL_DIR/kokoro_vi.onnx"
+VI_VOICES_FILE="$VI_MODEL_DIR/voices.bin"
 if [ "$INSTALL_KOKORO_VI" = "1" ]; then
   echo "🇻🇳 Installing Kokoro-Vietnamese ONNX (contextboxai/Kokoro-Vietnamese)..."
   mkdir -p "$VI_MODEL_DIR"
-  "$VENV_DIR/bin/pip" install --quiet --upgrade vig2p "git+https://github.com/iamdinhthuan/Kokoro-Vietnamese.git" || true
+  "$VENV_DIR/bin/pip" install --quiet --upgrade vig2p "git+https://github.com/iamdinhthuan/Kokoro-Vietnamese.git"
+  "$VENV_DIR/bin/python" -c "import kokoro_vietnamese" || {
+    echo "❌ Failed to import kokoro_vietnamese after install." >&2
+    exit 1
+  }
   if [ ! -s "$VI_MODEL_FILE" ]; then
-    curl -fL "https://huggingface.co/contextboxai/Kokoro-Vietnamese/resolve/main/kokoro_vi.onnx" -o "$VI_MODEL_FILE.tmp" && mv "$VI_MODEL_FILE.tmp" "$VI_MODEL_FILE" || echo "⚠️  Could not auto-download kokoro_vi.onnx; place it manually at $VI_MODEL_FILE"
+    curl -fL "https://huggingface.co/contextboxai/Kokoro-Vietnamese/resolve/main/kokoro_vi.onnx" -o "$VI_MODEL_FILE.tmp"
+    mv "$VI_MODEL_FILE.tmp" "$VI_MODEL_FILE"
+  fi
+  if [ ! -s "$VI_VOICES_FILE" ]; then
+    curl -fL "https://huggingface.co/contextboxai/Kokoro-Vietnamese/resolve/main/voices.bin" -o "$VI_VOICES_FILE.tmp" && mv "$VI_VOICES_FILE.tmp" "$VI_VOICES_FILE" || rm -f "$VI_VOICES_FILE.tmp"
   fi
 fi
 chown -R "$SERVICE_USER:$SERVICE_USER" "$MODEL_DIR"

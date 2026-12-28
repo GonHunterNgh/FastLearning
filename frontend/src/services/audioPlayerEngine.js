@@ -141,6 +141,7 @@ export class AudioPlayerEngine {
 
   destroy() {
     this.stop();
+    this._stopVietnameseSpeech();
     if (typeof document !== 'undefined' && this.handleVisibilityChange) {
       document.removeEventListener('visibilitychange', this.handleVisibilityChange);
       this.handleVisibilityChange = null;
@@ -339,10 +340,14 @@ export class AudioPlayerEngine {
         if (!blob || blob.size < 256) return null;
         const blobUrl = URL.createObjectURL(blob);
         if (this._viBlobCache.size >= VI_BLOB_CACHE_MAX) {
-          const oldestKey = this._viBlobCache.keys().next().value;
-          const oldestUrl = this._viBlobCache.get(oldestKey);
-          this._viBlobCache.delete(oldestKey);
-          try { URL.revokeObjectURL(oldestUrl); } catch (_) {}
+          const activeSrc = this._viAudio?.src || '';
+          for (const [k, u] of this._viBlobCache.entries()) {
+            if (u !== activeSrc) {
+              this._viBlobCache.delete(k);
+              try { URL.revokeObjectURL(u); } catch (_) {}
+              break;
+            }
+          }
         }
         this._viBlobCache.set(clean, blobUrl);
         return blobUrl;
@@ -357,7 +362,7 @@ export class AudioPlayerEngine {
   }
 
   _prefetchVietnameseMeaning(card) {
-    if (!this.speakMeaningEnabled && !this.activeRecallMode) return;
+    if (!this.speakMeaningEnabled) return;
     const meaning = getCardVietnameseMeaning(card);
     if (meaning) {
       this._fetchVietnameseAudioUrl(meaning).catch(() => {});
@@ -394,7 +399,15 @@ export class AudioPlayerEngine {
         audio.src = url;
         audio.onended = () => done(true);
         audio.onerror = () => done(false);
-        this._speechTimeoutId = setTimeout(() => done(true), 18000);
+        this._speechTimeoutId = setTimeout(() => {
+          try {
+            audio.onended = null;
+            audio.onerror = null;
+            audio.pause();
+            audio.currentTime = 0;
+          } catch (_) {}
+          done(true);
+        }, 18000);
         this._speechTimeoutId?.unref?.();
 
         const playPromise = audio.play();
@@ -811,7 +824,7 @@ export class AudioPlayerEngine {
       audioEngine.onCardChange(index, this.cards.slice(index + 1));
     }
     // Prefetch Vietnamese meaning MP3 for current & next card while English headword plays (0ms wait)
-    if (this.speakMeaningEnabled || this.activeRecallMode) {
+    if (this.speakMeaningEnabled) {
       this._prefetchVietnameseMeaning(card);
       if (this.cards[index + 1]) {
         this._prefetchVietnameseMeaning(this.cards[index + 1]);
@@ -837,8 +850,8 @@ export class AudioPlayerEngine {
       const completedRecall = await this.wait(this.recallPauseMs);
       if (!completedRecall || !this.isPlaying || gen !== this._runGen) return;
 
-      // 2B. ĐỌC NGHĨA TIẾNG VIỆT (Kokoro-Vietnamese ONNX MP3, fallback Web Speech)
-      if (meaning) {
+      // 2B. ĐỌC NGHĨA TIẾNG VIỆT (Kokoro-Vietnamese ONNX MP3, fallback Web Speech) — tôn trọng công tắc speakMeaningEnabled
+      if (this.speakMeaningEnabled && meaning) {
         this.phase = 'meaning';
         this.notify();
         await this._speakVietnameseMeaning(meaning, gen);
