@@ -290,8 +290,8 @@ def test_lookup_vietnamese_exact_short_meaning_not_cutoff_by_high_freq_substring
         word="beautiful",
         pos="adj",
         frequency_rank=8500,
-        short_meaning_vi="đẹp, xinh đẹp",
-        meaning_vi="đẹp, xinh đẹp",
+        short_meaning_vi="xinh / đẹp / tốt",
+        meaning_vi="xinh / đẹp / tốt",
         status="published",
     ))
     dict_db.commit()
@@ -338,10 +338,12 @@ def test_lookup_pos_alias_normalization_in_wordbank(client, dict_db):
         status="published",
     ))
     dict_db.commit()
-    with patch("routes.dictionary_routes.lookup_word_with_context", new=AsyncMock(side_effect=AssertionError("should not call live fallback when WordBank already has verb"))):
+    mock_fb = AsyncMock(return_value={"ok": False})
+    with patch("routes.dictionary_routes.lookup_word_with_context", new=mock_fb):
         r = client.get("/api/dict/lookup", params={"term": "sprint", "context": "I want to sprint fast."})
     assert r.status_code == 200
     assert r.json()["primary_lemma_id"] == "sprint__verb"
+    mock_fb.assert_not_awaited()
 
 
 def test_lookup_context_pos_mismatch_keeps_wordbank_when_fallback_pos_still_wrong(client, dict_db):

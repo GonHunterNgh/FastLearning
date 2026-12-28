@@ -90,15 +90,18 @@ test('isDuplicateDictionaryCard: blocks missing-POS legacy card and allows disti
   assert.equal(isDuplicateDictionaryCard([{ term: 'record', pos: 'verb' }], { word: 'record', pos: 'v' }), true);
   assert.equal(isDuplicateDictionaryCard([{ term: 'record', pos: 'v.' }], { word: 'record', pos: 'v' }), true);
   assert.equal(isDuplicateDictionaryCard([{ term: 'record (verb)', pos: '' }], { word: 'record', pos: 'v' }), true);
+  // Non-POS parenthetical disambiguators like "bank (river)" are NOT treated as POS tags
+  assert.equal(isDuplicateDictionaryCard([{ term: 'bank (river)', pos: '' }], { word: 'bank', pos: 'n' }), false);
 });
 
-test('quizfast-extension.zip contents (manifest + src/*) match extension/ source hashes', () => {
+test('quizfast-extension.zip contents (manifest + README + src/*) match extension/ source hashes', () => {
   const extDir = path.join(__dirname, '..', '..', 'extension');
   const zipPath = path.join(__dirname, '..', 'public', 'extension', 'quizfast-extension.zip');
   const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 
   const filesToCheck = [
     'manifest.json',
+    'README.md',
     ...readdirSync(path.join(extDir, 'src'))
       .filter((f) => /\.(js|html|css|json)$/.test(f))
       .map((f) => `src/${f}`),

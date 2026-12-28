@@ -350,10 +350,12 @@ function mapQuizFastDictEntry(rawText, contextSentence, data) {
   }
   const lemma = primary.word || rawText;
   const posTag = primary.pos || 'other';
-  const inflectedIpa =
-    rawText.toLowerCase() !== String(lemma).toLowerCase()
-      ? synthesizeInflectionIpa(lemma, rawText, primary.ipa)
-      : null;
+  const isInflected = rawText.toLowerCase() !== String(lemma).toLowerCase();
+  const baseIpa = primary.ipa || primary.ipa_us || '';
+  // Prefer empty IPA over misleading base-word IPA when inflection synthesis fails (e.g. "went" vs "go").
+  const resolvedIpa = isInflected
+    ? (synthesizeInflectionIpa(lemma, rawText, baseIpa) || '')
+    : baseIpa;
   return {
     ok: true,
     mode: 'word',
@@ -361,8 +363,8 @@ function mapQuizFastDictEntry(rawText, contextSentence, data) {
     word: lemma,
     lemma,
     lemmaId: primary.lemma_id || null,
-    ipa: inflectedIpa || primary.ipa || primary.ipa_us || '',
-    ipaUs: primary.ipa_us || primary.ipa || '',
+    ipa: resolvedIpa,
+    ipaUs: isInflected ? resolvedIpa : (primary.ipa_us || primary.ipa || ''),
     pos: posTag,
     posTag,
     posLabel: QF_POS_VI_LABELS[posTag] || '',

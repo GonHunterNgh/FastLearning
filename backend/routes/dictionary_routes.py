@@ -44,7 +44,7 @@ from services.human_audio_service import (
     normalize_word,
 )
 from services.phonetics_service import get_word_ipa
-from sqlalchemy import case, func
+from sqlalchemy import case, func, literal
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger("quizfast.dictionary")
@@ -443,21 +443,24 @@ def _lookup_vietnamese_wordbank_sync(db: Session, norm: str, raw_term: str) -> d
     esc = _escape_like(norm_low)
     pattern = f"%{esc}%"
     short_col = func.lower(WordBankLemma.short_meaning_vi)
-    part_exact = (
-        short_col.like(f"{esc},%", escape="\\")
-        | short_col.like(f"{esc};%", escape="\\")
-        | short_col.like(f"{esc}/%", escape="\\")
-        | short_col.like(f"%, {esc}", escape="\\")
-        | short_col.like(f"%; {esc}", escape="\\")
-        | short_col.like(f"%/ {esc}", escape="\\")
-        | short_col.like(f"%,{esc}", escape="\\")
-        | short_col.like(f"%, {esc},%", escape="\\")
-        | short_col.like(f"%; {esc};%", escape="\\")
-        | short_col.like(f"%,{esc},%", escape="\\")
+    # Normalize delimiters (;, /) and surrounding spaces in SQL so part-exact matching matches re.split(r"[,;/]", ...)
+    norm_short = func.replace(
+        func.replace(
+            func.replace(
+                func.replace(short_col, ";", ","),
+                "/",
+                ",",
+            ),
+            " ,",
+            ",",
+        ),
+        ", ",
+        ",",
     )
+    wrapped_short = literal(",").op("||")(func.trim(norm_short)).op("||")(literal(","))
     exact_priority = case(
-        (short_col == norm_low, 0),
-        (part_exact, 1),
+        (func.trim(short_col) == norm_low, 0),
+        (wrapped_short.like(f"%,{esc},%", escape="\\"), 1),
         else_=2,
     )
     rows: list[WordBankLemma] = (

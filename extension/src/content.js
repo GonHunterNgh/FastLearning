@@ -480,10 +480,12 @@
         let e = idx + text.length;
         while (e < nodeText.length && !isSentenceEnd(e)) e++;
         const rawEnd = Math.min(e + 1, nodeText.length);
-        let sentence = nodeText.slice(s, rawEnd).trim();
+        const rawSentence = nodeText.slice(s, rawEnd);
+        const leadingTrim = rawSentence.length - rawSentence.trimStart().length;
+        let sentence = rawSentence.trim();
         if (sentence.length > 300) {
-          // Keep a 300-char window that always includes the highlighted term
-          const relIdx = Math.max(0, idx - s);
+          // Keep a 300-char window that always includes the highlighted term (using post-trim coordinates)
+          const relIdx = Math.max(0, idx - s - leadingTrim);
           const winStart = Math.max(0, Math.min(relIdx - 100, sentence.length - 300));
           sentence = sentence.slice(winStart, winStart + 300).trim();
         }
@@ -1081,6 +1083,7 @@
         status('Đang lưu…');
         const customMeaning = (shadow.getElementById('qf-raw-meaning')?.value || '').trim();
         const allowRawPlaceholder = Boolean(data?.canSaveRaw || !(data?.meaningVi || data?.definitionEn));
+        const sentSetId = destination.setId;
         const res = await request({
           type: 'SAVE',
           payload: {
@@ -1090,14 +1093,14 @@
             customMeaning,
             allowRawPlaceholder,
             example: sel.context || data.example || '',
-            setId: destination.setId,
+            setId: sentSetId,
           },
         });
         if (!current()) return;
         el.disabled = false;
         if (res?.ok) {
           lastSavedId = res.setId;
-          const savedTitle = formatDestTitle(res.setTitle, !destination.setId);
+          const savedTitle = formatDestTitle(res.setTitle, !sentSetId);
           status(res.duplicate ? `Từ này đã có trong ${savedTitle}.` : `Đã lưu vào ${savedTitle}.`);
           stats(res.stats);
           const review = shadow.querySelector('[data-act="study"]');

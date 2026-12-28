@@ -230,12 +230,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     $('btn-res-save').disabled=true;$('quick-save-msg').textContent='Đang lưu…';
     const customMeaning = ($('res-raw-meaning').value || '').trim();
     const allowRawPlaceholder = Boolean(result.canSaveRaw || !(result.meaningVi || result.definitionEn));
-    const res = await request({type:'SAVE',payload:{...result,customMeaning,allowRawPlaceholder,setId:target.setId}});
+    const sentSetId = target.setId;
+    const res = await request({type:'SAVE',payload:{...result,customMeaning,allowRawPlaceholder,setId:sentSetId}});
     if (seq !== sessionSeq || currentLookupResult !== result) return;
     $('btn-res-save').disabled=false;
     if (res?.ok) {
       lastSavedId=res.setId;updateStats(res.stats);
-      const savedTitle = formatTargetTitle(res.setTitle, !target.setId);
+      const savedTitle = formatTargetTitle(res.setTitle, !sentSetId);
       $('quick-save-msg').className='msg ok';
       $('quick-save-msg').textContent=res.duplicate ? `Từ này đã có trong ${savedTitle}.` : `Đã lưu vào ${savedTitle}.`;
       $('btn-review').hidden=!lastSavedId;
