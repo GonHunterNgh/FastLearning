@@ -32,19 +32,32 @@ const DEFAULT_LEARNING_PROFILE = Object.freeze({
   onboardingGuideVersion: 0,
 });
 
+const ALLOWED_CURRENT_LEVELS = {
+  ielts: new Set(['ielts_starter', 'ielts_4_5', 'ielts_6_0']),
+  toeic: new Set(['toeic_starter', 'toeic_450', 'toeic_650']),
+  general: new Set(['general_a1', 'general_b1']),
+};
+const ALLOWED_TARGET_LEVELS = {
+  ielts: new Set(['ielts_6_0', 'ielts_7_0', 'ielts_8_0']),
+  toeic: new Set(['toeic_600', 'toeic_750', 'toeic_900']),
+  general: new Set(['general_b1', 'general_b2', 'general_c1']),
+};
+
 function normalizeLearningProfile(raw) {
   if (!raw || typeof raw !== 'object') return { ...DEFAULT_LEARNING_PROFILE };
   const goal = typeof raw.learningGoal === 'string' && ['ielts', 'toeic', 'general'].includes(raw.learningGoal)
     ? raw.learningGoal
     : null;
-  const currentLevel = typeof raw.currentLevel === 'string' && raw.currentLevel.trim()
+  const rawCurrent = typeof raw.currentLevel === 'string' && raw.currentLevel.trim()
     ? raw.currentLevel.trim().slice(0, 32)
     : null;
-  const targetLevel = typeof raw.targetLevel === 'string' && raw.targetLevel.trim()
+  const rawTarget = typeof raw.targetLevel === 'string' && raw.targetLevel.trim()
     ? raw.targetLevel.trim().slice(0, 32)
     : null;
+  const currentLevel = goal && rawCurrent && ALLOWED_CURRENT_LEVELS[goal]?.has(rawCurrent) ? rawCurrent : null;
+  const targetLevel = goal && rawTarget && ALLOWED_TARGET_LEVELS[goal]?.has(rawTarget) ? rawTarget : null;
   const ver = Number.isInteger(raw.onboardingGuideVersion) && raw.onboardingGuideVersion >= 0
-    ? raw.onboardingGuideVersion
+    ? Math.min(raw.onboardingGuideVersion, ONBOARDING_GUIDE_VERSION)
     : 0;
   return {
     learningGoal: goal,
@@ -191,7 +204,6 @@ export async function saveLearningProfile(partial, userId = currentOwner()) {
   const token = getAuthToken();
   const prev = getLearningProfile(owner);
   const next = normalizeLearningProfile({ ...prev, ...partial });
-  const dailyNewLimit = getDailyNewLimit(owner);
 
   const nextVersion = (saveVersions.get(owner) ?? 0) + 1;
   saveVersions.set(owner, nextVersion);
@@ -228,11 +240,13 @@ export async function saveLearningProfile(partial, userId = currentOwner()) {
       return getLearningProfile(owner);
     }
     if (owner === currentOwner() && nextVersion === saveVersions.get(owner)) {
-      setProfileDirty(owner, true);
+      // 4xx validation errors will never succeed on retry -> clear dirty so server truth can recover
+      setProfileDirty(owner, response.status >= 500);
     }
   } catch {
     if (owner === currentOwner() && nextVersion === saveVersions.get(owner)) {
-      setProfileDirty(owner, true);
+      // 4xx validation errors will never succeed on retry -> clear dirty so server truth can recover
+      setProfileDirty(owner, response.status >= 500);
     }
   }
   return next;

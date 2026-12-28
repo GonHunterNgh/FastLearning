@@ -171,6 +171,12 @@ def test_learning_profile_sync_preserves_daily_limit_and_validates_goal(accounts
         downgrade = client.put(URL, headers=headers, json={"onboardingGuideVersion": 0})
         assert downgrade.status_code == 200
         assert downgrade.json()["onboardingGuideVersion"] == 2
+        # Changing learningGoal alone resets stale levels from the previous goal
+        switched = client.put(URL, headers=headers, json={"learningGoal": "toeic"})
+        assert switched.status_code == 200
+        assert switched.json()["learningGoal"] == "toeic"
+        assert switched.json()["currentLevel"] is None
+        assert switched.json()["targetLevel"] is None
         # Clearing learningGoal clears levels while preserving dailyNewLimit and onboardingGuideVersion
         cleared = client.put(URL, headers=headers, json={"learningGoal": None})
         assert cleared.status_code == 200

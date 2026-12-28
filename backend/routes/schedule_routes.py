@@ -102,7 +102,13 @@ def save_study_preferences(
     if "dailyNewLimit" in fields:
         preference.daily_new_limit = req.dailyNewLimit
     if "learningGoal" in fields:
-        preference.learning_goal = normalized_goal or None
+        next_goal = normalized_goal or None
+        if preference.learning_goal != next_goal:
+            if "currentLevel" not in fields:
+                preference.current_level = None
+            if "targetLevel" not in fields:
+                preference.target_level = None
+        preference.learning_goal = next_goal
         if preference.learning_goal is None:
             preference.current_level = None
             preference.target_level = None

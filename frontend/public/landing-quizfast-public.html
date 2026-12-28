@@ -2525,7 +2525,7 @@
 
     var _lastAudioPlayTime = 0;
     var _AUDIO_COOLDOWN_MS = 600; // Chặn spam bấm đè liên tục
-    var _autoPlayedWords = {};
+    var _autoPlayedWords = Object.create(null);
     var _autoPlayCount = 0;
     var _AUTO_PLAY_MAX = 3; // Chỉ tự động phát âm tối đa 3 lần cho 3 từ đầu tiên, mỗi từ đúng 1 lần
 

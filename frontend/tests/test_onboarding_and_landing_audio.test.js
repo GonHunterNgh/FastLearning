@@ -176,6 +176,26 @@ test('saveLearningProfile guards against out-of-order PUT race and retries dirty
 
     await loadStudyPreferences('42');
     assert.equal(flushedPutBody?.learningGoal, 'toeic');
+
+    // 422 non-retryable error clears dirty flag and allows server profile to recover
+    localStore.set('quizfast_learning_profile_dirty_v2__42', '1');
+    globalThis.fetch = async (_url, opts) => {
+      if (opts?.method === 'PUT') return { ok: false, status: 422 };
+      return {
+        ok: true,
+        json: async () => ({
+          dailyNewLimit: 20,
+          learningGoal: 'ielts',
+          currentLevel: 'ielts_6_0',
+          targetLevel: 'ielts_7_0',
+          onboardingGuideVersion: 2,
+        }),
+      };
+    };
+    await loadStudyPreferences('42');
+    assert.equal(localStore.get('quizfast_learning_profile_dirty_v2__42'), undefined);
+    assert.equal(getLearningProfile('42').learningGoal, 'ielts');
+    assert.equal(getLearningProfile('42').currentLevel, 'ielts_6_0');
   } finally {
     globalThis.fetch = origFetch;
   }
@@ -212,7 +232,7 @@ test('onboarding guide treats all users as new until checkbox permanently dismis
 test('landing page caps auto-audio to 3 unique words (1x each, no loop), keeps manual speaker, and omits mute/live badges', () => {
   const html = fs.readFileSync(landingPath, 'utf8');
   assert.match(html, /var _AUTO_PLAY_MAX = 3;/);
-  assert.match(html, /var _autoPlayedWords = \{\};/);
+  assert.match(html, /var _autoPlayedWords = Object\.create\(null\);/);
   assert.match(html, /if \(_autoPlayCount >= _AUTO_PLAY_MAX \|\| _autoPlayedWords\[term\]\)/);
   assert.doesNotMatch(html, /id="stageMuteBtn"/);
   assert.doesNotMatch(html, /stage-badge-live">● Trực quan/);
