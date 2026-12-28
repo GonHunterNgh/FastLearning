@@ -21,7 +21,7 @@ export async function lookupDictionaryWord(term, context = '') {
   });
   if (!res.ok) throw new Error(`Dictionary lookup failed (${res.status})`);
   const data = await res.json();
-  if (data && data.found && !data.degraded) {
+  if (data && data.found && !data.degraded && !data.senses_degraded) {
     lookupCache.set(key, data);
   }
   return data;

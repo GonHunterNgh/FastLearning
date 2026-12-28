@@ -507,7 +507,7 @@ def _lookup_vietnamese_wordbank_sync(db: Session, norm: str, raw_term: str) -> d
 
 _SENSE_STOPWORDS = frozenset({
     "a", "an", "the", "of", "to", "in", "on", "at", "for", "by", "with", "from",
-    "or", "and", "as", "is", "are", "be", "that", "which", "who", "its", "one",
+    "or", "and", "as", "is", "are", "be", "not", "that", "which", "who", "its", "one",
     "something", "someone", "person", "thing", "especially", "used", "into",
 })
 
@@ -531,15 +531,26 @@ def _is_similar_sense(a: str, b: str) -> bool:
     if not ta or not tb:
         return False
     overlap = len(ta & tb)
-    smaller = min(len(ta), len(tb))
-    return (overlap / smaller) >= 0.5
+    if overlap < 2:
+        return False
+    union = len(ta | tb)
+    return (overlap / union) >= 0.6
 
 
-def _attach_distinct_english_senses(entries: list[dict[str, Any]], raw_senses: list[dict[str, str]], max_per_entry: int = 4) -> None:
+def _attach_distinct_english_senses(
+    entries: list[dict[str, Any]],
+    raw_senses: list[dict[str, str]],
+    target_word: str = "",
+    max_per_entry: int = 4,
+) -> None:
     if not entries or not raw_senses:
         return
+    target_lower = (target_word or "").strip().lower()
     for entry in entries:
-        pos = (entry.get("pos") or "").strip().lower()
+        entry_word = (entry.get("word") or "").strip().lower()
+        if target_lower and entry_word and entry_word != target_lower:
+            continue
+        pos = _norm_pos(entry.get("pos"))
         primary_en = (entry.get("meaning_en") or "").strip()
         senses_out: list[dict[str, str]] = []
         if primary_en:
@@ -547,7 +558,7 @@ def _attach_distinct_english_senses(entries: list[dict[str, Any]], raw_senses: l
         for s in raw_senses:
             if len(senses_out) >= max_per_entry:
                 break
-            s_pos = (s.get("pos") or "").strip().lower()
+            s_pos = _norm_pos(s.get("pos"))
             if pos and s_pos and s_pos != pos:
                 continue
             defn = (s.get("definition") or "").strip()
@@ -561,6 +572,24 @@ def _attach_distinct_english_senses(entries: list[dict[str, Any]], raw_senses: l
             })
         if len(senses_out) > 1:
             entry["english_senses"] = senses_out
+
+
+async def _enrich_hit_with_senses(hit: dict[str, Any], norm: str) -> None:
+    if not hit.get("entries"):
+        return
+    target_word = hit.get("matched_word") or norm
+    try:
+        raw_senses = await asyncio.wait_for(
+            get_all_senses(target_word, timeout=1.8),
+            timeout=2.0,
+        )
+    except Exception:
+        hit["senses_degraded"] = True
+        return
+    if raw_senses is None:
+        hit["senses_degraded"] = True
+        return
+    _attach_distinct_english_senses(hit["entries"], raw_senses, target_word=target_word)
 
 
 @router.get("/lookup")
@@ -588,15 +617,8 @@ async def dict_lookup(
     if hit is not None:
         pos_mismatch = hit.pop("_pos_mismatch", False)
         if not pos_mismatch:
-            if include_senses and hit.get("entries"):
-                try:
-                    raw_senses = await asyncio.wait_for(
-                        get_all_senses(hit.get("matched_word") or norm, timeout=1.8),
-                        timeout=2.0,
-                    )
-                    _attach_distinct_english_senses(hit["entries"], raw_senses)
-                except Exception:
-                    pass
+            if include_senses:
+                await _enrich_hit_with_senses(hit, norm)
             return hit
         # WordBank lacks the POS implied by context (e.g. "to book" when WordBank only has "book (n)"):
         # run live context lookup and promote it ONLY if its POS matches inferred_pos.
@@ -619,15 +641,8 @@ async def dict_lookup(
                     "degraded": True,
                     "reason": "context_pos_fallback",
                 }
-        if include_senses and hit.get("entries"):
-            try:
-                raw_senses = await asyncio.wait_for(
-                    get_all_senses(hit.get("matched_word") or norm, timeout=1.8),
-                    timeout=2.0,
-                )
-                _attach_distinct_english_senses(hit["entries"], raw_senses)
-            except Exception:
-                pass
+        if include_senses:
+            await _enrich_hit_with_senses(hit, norm)
         return hit
 
     # WordBank miss -> log to dict_misses & run deterministic zero-AI fallback

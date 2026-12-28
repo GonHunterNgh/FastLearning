@@ -666,6 +666,27 @@ def test_shared_linguistics_synced_with_extension():
 
 
 def test_lookup_include_senses_splits_distinct_english_meanings(client):
+    from routes.dictionary_routes import (
+        _attach_distinct_english_senses,
+        _is_similar_sense,
+    )
+
+    # Distinct short senses sharing a common word ("not soft" vs "not easy") must not collapse
+    assert not _is_similar_sense("not soft", "not easy")
+
+    # POS alias normalization ("verb" == "v") and target_word scoping
+    alias_entries = [
+        {"word": "record", "pos": "verb", "meaning_en": "to capture sound or information"},
+        {"word": "other", "pos": "v", "meaning_en": "unrelated word"},
+    ]
+    _attach_distinct_english_senses(
+        alias_entries,
+        [{"pos": "v", "definition": "to set down officially in writing", "example": "Record the minutes."}],
+        target_word="record",
+    )
+    assert len(alias_entries[0].get("english_senses") or []) == 2
+    assert "english_senses" not in alias_entries[1]
+
     mock_senses = [
         {"pos": "n", "definition": "a written account of events or best achievement", "example": ""},
         {"pos": "n", "definition": "a thin plastic disc on which music is stored", "example": "She bought a vinyl record."},
@@ -675,9 +696,17 @@ def test_lookup_include_senses_splits_distinct_english_meanings(client):
         r = client.get("/api/dict/lookup", params={"term": "record", "include_senses": "1"})
     assert r.status_code == 200
     body = r.json()
+    assert not body.get("senses_degraded")
     noun_entry = next(e for e in body["entries"] if e["lemma_id"] == "record__n")
     senses = noun_entry.get("english_senses") or []
     assert len(senses) == 2
     assert senses[0]["definition"] == "a written account or best achievement"
     assert "plastic disc" in senses[1]["definition"]
     assert senses[1]["example"] == "She bought a vinyl record."
+
+    # Upstream failure marks senses_degraded=True while still returning WordBank entries
+    with patch("routes.dictionary_routes.get_all_senses", new=AsyncMock(return_value=None)):
+        r_deg = client.get("/api/dict/lookup", params={"term": "record", "include_senses": "1"})
+    assert r_deg.status_code == 200
+    assert r_deg.json().get("senses_degraded") is True
+    assert len(r_deg.json()["entries"]) >= 1

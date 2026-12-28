@@ -220,8 +220,11 @@ def parse_all_senses(payload) -> list[dict[str, str]]:
     return senses
 
 
-async def get_all_senses(term: str, timeout: float = 2.0) -> list[dict[str, str]]:
-    """Tra tất cả sense tiếng Anh của 1 từ (có cache RAM, không bao giờ raise)."""
+async def get_all_senses(term: str, timeout: float = 2.0) -> list[dict[str, str]] | None:
+    """Tra tất cả sense tiếng Anh của 1 từ (có cache RAM).
+
+    Trả None khi lỗi mạng/5xx để caller phân biệt lỗi tạm thời với 404/rỗng.
+    """
     key = str(term or "").strip().lower()
     if not key:
         return []
@@ -239,10 +242,10 @@ async def get_all_senses(term: str, timeout: float = 2.0) -> list[dict[str, str]
             senses = []
     except Exception as e:
         print(f"dictionary_service get_all_senses warning for '{key}': {e}")
-        return []
+        return None
 
     if senses is None:
-        return []
+        return None
     _all_senses_cache[key] = senses
     while len(_all_senses_cache) > _CACHE_CAPACITY:
         _all_senses_cache.popitem(last=False)
