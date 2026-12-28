@@ -23,6 +23,7 @@ const LibraryHome = React.lazy(() => import('../LibraryHome'));
 const CatalogPreviewModal = React.lazy(() => import('./CatalogPreviewModal'));
 const AttributionPanel = React.lazy(() => import('./AttributionPanel'));
 const DictionaryView = React.lazy(() => import('../DictionaryView'));
+const FeedbackPage = React.lazy(() => import('../FeedbackPage'));
 
 const CATALOG_PAGE_SIZE = 24;
 
@@ -46,6 +47,7 @@ function resolveInitialSubView(userId) {
   if (q.tab === 'catalog') return 'catalog';
   if ((q.tab === 'my-sets' || q.tab === 'my_sets') && !isGuest) return 'my_sets';
   if (q.tab === 'attribution') return 'attribution';
+  if (q.tab === 'feedback') return 'feedback';
   if (q.tab === 'dictionary' || pathname === '/tu-dien' || pathname.startsWith('/tu-dien/')) {
     return 'dictionary';
   }
@@ -67,6 +69,7 @@ export default function CatalogWorkspace({
   onOpenAuth,
   dictionaryJumpRequest = null,
   folderJumpSeq = 0,
+  feedbackJumpSeq = 0,
   isSidebarCollapsed = false,
   ...libraryHomeProps
 }) {
@@ -135,6 +138,15 @@ export default function CatalogWorkspace({
       setSubView('my_sets');
     }
   }, [folderJumpSeq, isGuest]);
+
+  const lastFeedbackJumpSeqRef = useRef(feedbackJumpSeq);
+
+  useEffect(() => {
+    if (feedbackJumpSeq > 0 && feedbackJumpSeq !== lastFeedbackJumpSeqRef.current) {
+      lastFeedbackJumpSeqRef.current = feedbackJumpSeq;
+      setSubView('feedback');
+    }
+  }, [feedbackJumpSeq]);
 
   // Scroll to top only after the newly selected tab view commits.
   useEffect(() => {
@@ -426,19 +438,19 @@ export default function CatalogWorkspace({
               <span>Từ điển</span>
             </button>
 
-            {typeof libraryHomeProps.onOpenFeedback === 'function' && (
-              <button
-                type="button"
-                className="catalog-tab-btn catalog-tab-feedback"
-                onClick={() => libraryHomeProps.onOpenFeedback()}
-                title="Gửi góp ý, báo lỗi hoặc đề xuất tính năng mới"
-              >
-                <span>Góp ý</span>
-              </button>
-            )}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subView === 'feedback'}
+              className={`catalog-tab-btn catalog-tab-feedback ${subView === 'feedback' ? 'active' : ''}`}
+              onClick={() => switchTab('feedback')}
+              title="Xem lỗi & góp ý cộng đồng hoặc tạo báo lỗi mới"
+            >
+              <span>Lỗi &amp; Góp ý</span>
+            </button>
           </div>
 
-          {subView !== 'dictionary' && (
+          {subView !== 'dictionary' && subView !== 'feedback' && (
             <div className="catalog-top-actions">
             <button
               type="button"
@@ -475,6 +487,10 @@ export default function CatalogWorkspace({
       {subView === 'attribution' ? (
         <Suspense fallback={<WorkspaceFallback label="Đang tải thông tin nguồn..." />}>
           <AttributionPanel onBackToCatalog={() => switchTab('catalog')} />
+        </Suspense>
+      ) : subView === 'feedback' ? (
+        <Suspense fallback={<WorkspaceFallback label="Đang tải trang Lỗi & Góp ý..." />}>
+          <FeedbackPage currentUser={currentUser} />
         </Suspense>
       ) : subView === 'dictionary' ? (
         <Suspense fallback={<WorkspaceFallback label="Đang tải từ điển..." />}>

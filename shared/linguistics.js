@@ -37,25 +37,73 @@ export const IRREGULAR_MAP = {
   hung: 'hang', bit: 'bite', bitten: 'bite', rode: 'ride', ridden: 'ride',
   forgave: 'forgive', forgiven: 'forgive', lit: 'light', sought: 'seek',
   wept: 'weep', bent: 'bend', crept: 'creep', lying: 'lie', dying: 'die',
+  swung: 'swing', sank: 'sink', sunk: 'sink', dug: 'dig', fed: 'feed',
+  bled: 'bleed', fled: 'flee', sped: 'speed', swept: 'sweep', knelt: 'kneel',
+  dealt: 'deal', woke: 'wake', woken: 'wake', swore: 'swear', sworn: 'swear',
+  wove: 'weave', woven: 'weave', withdrew: 'withdraw', withdrawn: 'withdraw',
+  overcame: 'overcome', undertook: 'undertake', undertaken: 'undertake',
+  forbade: 'forbid', forbidden: 'forbid', slid: 'slide', spun: 'spin',
+  stung: 'sting', clung: 'cling', flung: 'fling', wrung: 'wring', bred: 'breed',
+  dreamt: 'dream', burnt: 'burn', learnt: 'learn', spelt: 'spell', spoilt: 'spoil',
   children: 'child', men: 'man', women: 'woman', feet: 'foot', teeth: 'tooth',
   geese: 'goose', mice: 'mouse', lice: 'louse', oxen: 'ox', people: 'person',
   analyses: 'analysis', criteria: 'criterion', phenomena: 'phenomenon',
+  cacti: 'cactus', fungi: 'fungus', alumni: 'alumnus', indices: 'index',
+  matrices: 'matrix', crises: 'crisis', theses: 'thesis', hypotheses: 'hypothesis',
+  diagnoses: 'diagnosis', bases: 'basis', appendices: 'appendix',
+  parentheses: 'parenthesis', oases: 'oasis', stimuli: 'stimulus',
+  radii: 'radius', curricula: 'curriculum', strata: 'stratum', memoranda: 'memorandum',
   better: 'good', best: 'good', worse: 'bad', worst: 'bad',
   less: 'little', least: 'little', more: 'much', most: 'much',
   farther: 'far', furthest: 'far', further: 'far',
 };
 
-export const AMBIGUOUS_WORDS = new Set(['wound', 'more', 'most', 'less', 'least', 'lay']);
+export const AMBIGUOUS_WORDS = new Set(['wound', 'more', 'most', 'less', 'least', 'lay', 'bases']);
+
+const UK_OUR_EXCEPTIONS = new Set([
+  'four', 'pour', 'tour', 'sour', 'hour', 'your', 'flour', 'scour',
+  'devour', 'velour', 'contour', 'detour', 'glamour',
+]);
+
+function ukToUsLemmaVariant(w) {
+  if (!/^[a-z]{5,}$/.test(w)) return null;
+  const baseOur = w.endsWith('ours') ? w.slice(0, -1) : w;
+  if (baseOur.endsWith('our') && UK_OUR_EXCEPTIONS.has(baseOur)) return null;
+  const v = w
+    .replace(/^(defen|offen|preten|licen)ce(s|d)?$/, '$1se$2')
+    .replace(/^practis(e|es|ed|ing)$/, 'practic$1')
+    .replace(/isation(s?)$/, 'ization$1')
+    .replace(/([a-z]{3,})ise(d|s|r|rs|ment)?$/, '$1ize$2')
+    .replace(/yse(d|s|r|rs)?$/, 'yze$1')
+    .replace(/([a-z]{2,})our(s|ful|ite|ing|ed|able|ly)?$/, '$1or$2')
+    .replace(/^(cent|theat|met|lit|fib|somb|spect|calib|lust)re(s?)$/, '$1er$2')
+    .replace(/^(dialog|catalog|analog|monolog|prolog|epilog)ue(s?)$/, '$1$2')
+    .replace(/^programme(s?)$/, 'program$1')
+    .replace(/^(travell|cancell|modell|labell|signall|marvell|jewell|counsell)(ed|ing|er|ers)$/, (m, stem, suf) => stem.slice(0, -1) + suf);
+  return v !== w ? v : null;
+}
 
 export function lemmaCandidates(word) {
-  const w = String(word || '').trim().toLowerCase();
+  let w = String(word || '').trim().toLowerCase().replace(/’/g, "'");
   if (!w) return [];
   const out = [];
   const push = (s) => { if (s && s.length >= 1 && !out.includes(s)) out.push(s); };
 
+  // Possessive forms: teacher's -> teacher, children's -> child/children, users' -> users/user
+  const possBase = w.endsWith("'s") && w.length > 2
+    ? w.slice(0, -2)
+    : (w.endsWith("s'") && w.length > 2 ? w.slice(0, -1) : null);
+  if (possBase) {
+    if (IRREGULAR_MAP[possBase] && !AMBIGUOUS_WORDS.has(possBase)) push(IRREGULAR_MAP[possBase]);
+    push(possBase);
+    w = possBase;
+  }
+
   if (IRREGULAR_MAP[w] && !AMBIGUOUS_WORDS.has(w)) push(IRREGULAR_MAP[w]);
   push(w);
-  if (IRREGULAR_MAP[w] && AMBIGUOUS_WORDS.has(w)) push(IRREGULAR_MAP[w]);
+
+  const usVariant = ukToUsLemmaVariant(w);
+  if (usVariant) push(usVariant);
 
   const undouble = (s) => (
     s.length >= 2 && s[s.length - 1] === s[s.length - 2] && !'aeiou'.includes(s[s.length - 1])
@@ -82,6 +130,11 @@ export function lemmaCandidates(word) {
     push(w.slice(0, -1));
   }
   if (w.endsWith('s') && !w.endsWith('ss') && w.length > 2) push(w.slice(0, -1));
+  // -ves -> -fe / -f placed AFTER -s so -ve+s verbs (serves, saves, gives, lives) resolve to base verb first
+  if (w.endsWith('ves') && w.length > 4) {
+    push(w.slice(0, -3) + 'fe'); // knives -> knife, wives -> wife
+    push(w.slice(0, -3) + 'f');  // wolves -> wolf, shelves -> shelf, leaves -> leaf
+  }
 
   if (w.endsWith('er') && w.length > 3) {
     const stem = w.slice(0, -2);
@@ -97,6 +150,16 @@ export function lemmaCandidates(word) {
     push(stem + 'e');
     if (w.endsWith('iest')) push(w.slice(0, -4) + 'y');
   }
+
+  // Apply UK->US normalization on extracted stems as well (e.g. colours->colour->color, organised->organise->organize)
+  const snapLen = out.length;
+  for (let i = 0; i < snapLen; i += 1) {
+    const stemUs = ukToUsLemmaVariant(out[i]);
+    if (stemUs) push(stemUs);
+  }
+
+  // Ambiguous irregulars (e.g. bases->basis, wound->wind) stay AFTER regular stems (bases->base)
+  if (IRREGULAR_MAP[w] && AMBIGUOUS_WORDS.has(w)) push(IRREGULAR_MAP[w]);
 
   return out;
 }
@@ -303,9 +366,30 @@ export function isHeteronym(word) {
 
 // ---------------------------------------------------------------------------
 // 5. Vietnamese diacritic detection (for bidirectional lookup UX)
+// Keep in sync with backend/routes/dictionary_routes.py::_has_vietnamese_diacritics
+// (and extension/src/linguistics.js via scripts/sync-shared-extension.sh).
 // ---------------------------------------------------------------------------
-const VI_DIACRITIC_RE = /[\u0302\u0306\u0309\u031B\u0323\u0110\u0111]/;
+// Common English loanwords carrying acute/grave accents that must NOT be treated as Vietnamese.
+const EN_ACCENTED_LOANWORDS = new Set([
+  'cafe', 'cafes', 'resume', 'resumes', 'cliche', 'cliches', 'fiance', 'fiancee',
+  'protege', 'saute', 'naive', 'deja', 'voila', 'pate', 'entree', 'attache',
+  'expose', 'souffle', 'soiree', 'matinee', 'risque', 'touche', 'passe',
+  'consomme', 'communique', 'flambe', 'puree', 'melee', 'creme', 'facade',
+]);
+const VI_DIACRITIC_RE = /(?:[\u0302\u0306\u0309\u031B\u0323\u0110\u0111]|[aeiouyAEIOUY][\u0300\u0301\u0303])/;
 
 export function hasVietnameseDiacritics(text) {
-  return VI_DIACRITIC_RE.test(String(text || '').normalize('NFD'));
+  const raw = String(text || '').trim();
+  if (!raw) return false;
+  const nfd = raw.normalize('NFD');
+  if (!VI_DIACRITIC_RE.test(nfd)) return false;
+  // Check token-by-token so phrases like "déjà vu" or "café au lait" stay English
+  // while mixed Vietnamese phrases like "quán café" remain Vietnamese.
+  const tokens = nfd.split(/[\s,.;:!?()[\]"'/-]+/).filter(Boolean);
+  const accentedTokens = tokens.filter((t) => VI_DIACRITIC_RE.test(t));
+  if (accentedTokens.length === 0) return false;
+  const allLoanwords = accentedTokens.every((t) =>
+    EN_ACCENTED_LOANWORDS.has(t.replace(/[\u0300-\u036f]/g, '').toLowerCase())
+  );
+  return !allLoanwords;
 }

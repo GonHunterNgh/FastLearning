@@ -118,14 +118,29 @@ _IRREGULAR_MAP = {
     "bit": "bite", "bitten": "bite", "rode": "ride", "ridden": "ride",
     "forgave": "forgive", "forgiven": "forgive", "lit": "light", "sought": "seek",
     "wept": "weep", "bent": "bend", "crept": "creep", "lying": "lie", "dying": "die",
+    "swung": "swing", "sank": "sink", "sunk": "sink", "dug": "dig", "fed": "feed",
+    "bled": "bleed", "fled": "flee", "sped": "speed", "swept": "sweep", "knelt": "kneel",
+    "dealt": "deal", "woke": "wake", "woken": "wake", "swore": "swear", "sworn": "swear",
+    "wove": "weave", "woven": "weave", "withdrew": "withdraw", "withdrawn": "withdraw",
+    "overcame": "overcome", "undertook": "undertake", "undertaken": "undertake",
+    "forbade": "forbid", "forbidden": "forbid", "slid": "slide", "spun": "spin",
+    "stung": "sting", "clung": "cling", "flung": "fling", "wrung": "wring",
+    "bred": "breed", "dreamt": "dream", "burnt": "burn", "learnt": "learn",
+    "spelt": "spell", "spoilt": "spoil",
     "children": "child", "men": "man", "women": "woman", "feet": "foot",
     "teeth": "tooth", "geese": "goose", "mice": "mouse", "lice": "louse",
     "oxen": "ox", "people": "person", "analyses": "analysis",
+    "criteria": "criterion", "phenomena": "phenomenon", "cacti": "cactus",
+    "fungi": "fungus", "alumni": "alumnus", "indices": "index", "matrices": "matrix",
+    "crises": "crisis", "theses": "thesis", "hypotheses": "hypothesis",
+    "diagnoses": "diagnosis", "bases": "basis", "appendices": "appendix",
+    "parentheses": "parenthesis", "oases": "oasis", "stimuli": "stimulus", "radii": "radius",
+    "curricula": "curriculum", "strata": "stratum", "memoranda": "memorandum",
     "better": "good", "best": "good", "worse": "bad", "worst": "bad",
     "less": "little", "least": "little", "more": "much", "most": "much",
     "farther": "far", "furthest": "far", "further": "far",
 }
-_AMBIGUOUS_WORDS = {"wound", "more", "most", "less", "least", "lay"}
+_AMBIGUOUS_WORDS = {"wound", "more", "most", "less", "least", "lay", "bases"}
 _IRREGULAR_PAST_VERBS = {
     "went", "came", "took", "saw", "got", "made", "did", "said", "had",
     "gave", "found", "told", "became", "left", "felt", "brought", "thought",
@@ -260,9 +275,38 @@ def _is_in_cmu(word: str) -> bool:
     return is_in_cmu(word)
 
 
+_UK_OUR_EXCEPTIONS = {
+    "four", "pour", "tour", "sour", "hour", "your", "flour", "scour",
+    "devour", "velour", "contour", "detour", "glamour",
+}
+
+
+def uk_to_us_candidate(word: str) -> str | None:
+    if len(word) < 5 or not word.isalpha():
+        return None
+    base_our = word[:-1] if word.endswith("ours") else word
+    if base_our.endswith("our") and base_our in _UK_OUR_EXCEPTIONS:
+        return None
+    v = word
+    for pat, rep in (
+        (r"^(defen|offen|preten|licen)ce(s|d)?$", r"\1se\2"),
+        (r"^practis(e|es|ed|ing)$", r"practic\1"),
+        (r"isation(s?)$", r"ization\1"),
+        (r"([a-z]{3,})ise(d|s|r|rs|ment)?$", r"\1ize\2"),
+        (r"yse(d|s|r|rs)?$", r"yze\1"),
+        (r"([a-z]{2,})our(s|ful|ite|ing|ed|able|ly)?$", r"\1or\2"),
+        (r"^(cent|theat|met|lit|fib|somb|spect|calib|lust)re(s?)$", r"\1er\2"),
+        (r"^(dialog|catalog|analog|monolog|prolog|epilog)ue(s?)$", r"\1\2"),
+        (r"^programme(s?)$", r"program\1"),
+        (r"^(travell|cancell|modell|labell|signall|marvell|jewell|counsell)(ed|ing|er|ers)$", lambda m: m.group(1)[:-1] + m.group(2)),
+    ):
+        v = re.sub(pat, rep, v)
+    return v if v != word else None
+
+
 def lemma_candidates(word: str) -> list[str]:
-    """Generate ordered dictionary headword candidates (matching lemmatize.js + CMU stem ranking)."""
-    w = clean_lookup_term(word).lower()
+    """Generate ordered dictionary headword candidates (matching linguistics.js + CMU stem ranking)."""
+    w = clean_lookup_term(word).lower().replace("’", "'")
     if not w:
         return []
     out: list[str] = []
@@ -271,13 +315,15 @@ def lemma_candidates(word: str) -> list[str]:
         if s and len(s) >= 1 and s not in out:
             out.append(s)
 
+    if w.endswith("'s") and len(w) > 2:
+        w = w[:-2]
+    elif w.endswith("s'") and len(w) > 2:
+        w = w[:-1]
+
     if w in _IRREGULAR_MAP and w not in _AMBIGUOUS_WORDS:
         push(_IRREGULAR_MAP[w])
 
     push(w)
-
-    if w in _IRREGULAR_MAP and w in _AMBIGUOUS_WORDS:
-        push(_IRREGULAR_MAP[w])
 
     def undouble(s: str) -> str | None:
         if len(s) >= 2 and s[-1] == s[-2] and s[-1] not in "aeiou":
@@ -285,6 +331,9 @@ def lemma_candidates(word: str) -> list[str]:
         return None
 
     stems: list[str] = []
+    us_var = uk_to_us_candidate(w)
+    if us_var:
+        stems.append(us_var)
     if w.endswith("ies") and len(w) > 4:
         stems.append(w[:-3] + "y")
     if w.endswith("ing") and len(w) > 4:
@@ -299,6 +348,9 @@ def lemma_candidates(word: str) -> list[str]:
         stems.extend([w[:-2], w[:-1]])
     if w.endswith("s") and not w.endswith("ss") and len(w) > 2:
         stems.append(w[:-1])
+    # -ves -> -fe/-f placed AFTER -s so -ve+s verbs (serves, saves, gives, lives) resolve to base verb first
+    if w.endswith("ves") and len(w) > 4:
+        stems.extend([w[:-3] + "fe", w[:-3] + "f"])
     if w.endswith("er") and len(w) > 3:
         stem = w[:-2]
         if w.endswith("ier"):
@@ -310,11 +362,23 @@ def lemma_candidates(word: str) -> list[str]:
             stems.append(w[:-4] + "y")
         stems.extend([x for x in (undouble(stem), stem + "e", stem) if x])
 
+    # Apply UK->US variant on extracted stems too (e.g. colours->colour->color, organised->organise->organize)
+    extra_us: list[str] = []
+    for s in stems:
+        us_s = uk_to_us_candidate(s)
+        if us_s and us_s not in stems and us_s not in extra_us:
+            extra_us.append(us_s)
+    stems.extend(extra_us)
+
     # Rank CMUDict-verified stems before invalid truncated stems (e.g. acquire before acquir)
     in_cmu = [s for s in stems if _is_in_cmu(s)]
     not_cmu = [s for s in stems if s not in in_cmu]
     for s in in_cmu + not_cmu:
         push(s)
+
+    # Ambiguous irregulars (e.g. bases->basis, wound->wind) stay AFTER regular stems (bases->base)
+    if w in _IRREGULAR_MAP and w in _AMBIGUOUS_WORDS:
+        push(_IRREGULAR_MAP[w])
 
     return out
 
@@ -1020,7 +1084,7 @@ async def lookup_word_with_context(raw_term: str, context: str = "") -> dict[str
         return {
             "ok": False,
             "errorCode": "LOOKUP_UNAVAILABLE",
-            "error": "Chưa kết nối được nguồn tra từ. Bạn có thể tự nhập nghĩa hoặc lưu thô để bổ sung sau.",
+            "error": "Tạm thời chưa tra được từ này. Bạn có thể tự nhập nghĩa hoặc lưu tạm để bổ sung sau.",
             "term": clean_term,
             "lemma": clean_term,
             "ipa": ipa,

@@ -443,3 +443,38 @@ test('TDD: stale onplaying callback từ audio A không được hủy timeout 2
     'Audio B pending phải fallback sang SYNTHESIZE_TTS khi hết 2.5s'
   );
 });
+
+test('TDD: content.js speaks highlighted term (not lemma) and does not eagerly fetch SETS_LIST on lookup', async () => {
+  const h = loadContent({
+    router: (msg) => {
+      if (msg.type === 'LOOKUP') {
+        return {
+          ok: true,
+          mode: 'word',
+          term: 'stopped',
+          lemma: 'stop',
+          ipa: '/stɒpt/',
+          meaningVi: 'đã dừng lại',
+          audioUrl: '',
+        };
+      }
+      if (msg.type === 'SYNTHESIZE_TTS') {
+        return { ok: true, audioDataUrl: 'data:audio/mpeg;base64,AQID' };
+      }
+      return { ok: true };
+    },
+  });
+  h.fireDoc('keydown', { key: 'Control' });
+  h.fireDoc('keyup', { key: 'Control' });
+  await flush();
+  assert.equal(
+    h.sent.filter((m) => m.type === 'SETS_LIST').length,
+    0,
+    'Mở popup tra từ không được tự động gọi SETS_LIST mỗi lần bấm Ctrl',
+  );
+  h.speakBtn.handlers.click[0]();
+  await flush();
+  const ttsMsg = h.sent.find((m) => m.type === 'SYNTHESIZE_TTS');
+  assert.ok(ttsMsg, 'phải gọi SYNTHESIZE_TTS khi bấm loa');
+  assert.equal(ttsMsg.text, 'stopped', 'phải phát âm đúng từ đang tra (stopped), không phải lemma (stop)');
+});

@@ -171,9 +171,10 @@ function loadContentSandbox({
     };
     return {
       id: '',
+      _removed: false,
       style: { cssText: '' },
       attachShadow: () => shadow,
-      remove() {},
+      remove() { this._removed = true; },
       _shadow: shadow,
     };
   };
@@ -209,7 +210,7 @@ function loadContentSandbox({
           return { textContent: JSON.stringify(nextData) };
         }
         if (id === 'quizfast-import-fab-host') {
-          return appended.find((e) => e.id === 'quizfast-import-fab-host') || null;
+          return appended.find((e) => e.id === 'quizfast-import-fab-host' && !e._removed) || null;
         }
         return null;
       },
@@ -234,6 +235,14 @@ function loadContentSandbox({
       },
       createElement: () => createShadowHost(),
       addEventListener() {},
+    },
+    history: {
+      pushState(_state, _title, url) {
+        if (typeof url === 'string') sandbox.location.pathname = url;
+      },
+      replaceState(_state, _title, url) {
+        if (typeof url === 'string') sandbox.location.pathname = url;
+      },
     },
     window: {
       location: { origin },
@@ -367,7 +376,7 @@ test('content.js: Flow B bridge sets dataset version and relays PING_EXTENSION &
     },
   });
 
-  assert.equal(ctx.sandbox.document.documentElement.dataset.quizfastExtensionVersion, '1.7.2');
+  assert.equal(ctx.sandbox.document.documentElement.dataset.quizfastExtensionVersion, '1.7.3');
   assert.equal(
     ctx.appended.some((el) => el.id === 'quizfast-import-fab-host'),
     false,
@@ -395,7 +404,7 @@ test('content.js: Flow B bridge sets dataset version and relays PING_EXTENSION &
     source: 'QUIZFAST_EXT',
     type: 'PONG_EXTENSION',
     requestId: 'req-1',
-    version: '1.7.2',
+    version: '1.7.3',
   });
 
   const scrapeRes = ctx.posted.find((p) => p.data.type === 'SCRAPE_QUIZLET_RESULT');
@@ -411,12 +420,12 @@ test('ImportModal.jsx: wires extensionBridge first with VPS fallback, 4-step gui
   assert.match(src, /detectQuizFastExtension\(/);
   assert.match(src, /scrapeQuizletViaExtension\(targetUrl,\s*60000,\s*runController\.signal\)/);
   assert.match(src, /enqueueQuizletImport\(/);
-  assert.match(src, /⚡ Tải Extension \(Nhập 1 chạm\)/);
+  assert.match(src, /Tải Extension \(Nhập 1 chạm\)/);
   assert.match(src, /href="\/extension\/"/);
   assert.match(src, /📋 Dán text Quizlet ngay/);
   // Beginner-proof 4-step guide + copy chrome://extensions + recheck
   assert.match(src, /Hướng dẫn cài Extension nhập Quizlet 1 chạm/);
-  assert.match(src, /href="\/extension\/quizfast-extension\.zip\?v=1\.7\.2"/);
+  assert.match(src, /href="\/extension\/quizfast-extension\.zip\?v=1\.7\.3"/);
   assert.match(src, /Copy chrome:\/\/extensions/);
   assert.match(src, /recheckExtension/);
   assert.match(src, /🔄 Kiểm tra lại/);
@@ -584,4 +593,23 @@ test('background.js: foregrounds tab when challenge is detected and completes on
   } finally {
     h.cleanup();
   }
+});
+
+test('content.js: Flow A FAB mounts on pushState into study set and unmounts on pushState away', () => {
+  const ctx = loadContentSandbox({
+    origin: 'https://quizlet.com',
+    hostname: 'quizlet.com',
+    pathname: '/latest',
+    title: 'Quizlet',
+  });
+  const activeFab = () => ctx.appended.find((el) => el.id === 'quizfast-import-fab-host' && !el._removed);
+  assert.equal(Boolean(activeFab()), false, 'FAB must not mount on Quizlet non-set landing page');
+
+  // Simulate SPA pushState navigation into a study set URL
+  ctx.sandbox.history.pushState({}, '', '/vn/847570547/bt18-flash-cards/');
+  assert.equal(Boolean(activeFab()), true, 'FAB must mount immediately on pushState into a Quizlet study set page');
+
+  // Simulate SPA pushState navigation away to a non-set page
+  ctx.sandbox.history.pushState({}, '', '/latest');
+  assert.equal(Boolean(activeFab()), false, 'FAB must unmount immediately on pushState away from study set page');
 });

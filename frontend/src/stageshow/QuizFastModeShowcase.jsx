@@ -1,5 +1,5 @@
 import React from 'react';
-import { Flame, Gamepad2, Headphones, ClipboardCheck, ArrowRight, Volume2, Check } from 'lucide-react';
+import { Flame, Gamepad2, Headphones, ClipboardCheck, Mic, ArrowRight, Volume2, Check } from 'lucide-react';
 import './quizfast-stageshow.css';
 
 export default function QuizFastModeShowcase({ onSelectMode }) {
@@ -20,14 +20,14 @@ export default function QuizFastModeShowcase({ onSelectMode }) {
         <div className="qf-bento-head">
           <div className="qf-bento-title-row">
             <Flame size={18} color="#ff725b" />
-            <span>Flashcard 3D & IPU</span>
+            <span>Thẻ Ghi Nhớ 3D &amp; IPU</span>
           </div>
           <span style={{ fontSize: 11, color: '#7d8eff', display: 'flex', alignItems: 'center', gap: 3 }}>
             Chính <ArrowRight size={12} />
           </span>
         </div>
         <p className="qf-bento-desc">
-          Lật thẻ 3D mượt mà, phát âm Azure Speech bản xứ và thuật toán giãn cách thông minh.
+          Lật thẻ 3D mượt mà, phát âm giọng Mỹ/Anh Kokoro-82M tự nhiên (hỗ trợ Offline) và thuật toán giãn cách thông minh.
         </p>
         <div className="qf-bento-preview-box">
           <div className="qf-preview-card-item">
@@ -99,23 +99,23 @@ export default function QuizFastModeShowcase({ onSelectMode }) {
         </div>
       </div>
 
-      {/* Tile 4: Luyện thi (Quiz Mode) */}
+      {/* Tile 4: Trắc nghiệm (Quiz Mode) */}
       <div
         className="qf-bento-tile"
         onClick={() => handleModeClick('quiz')}
-        title="Vào Luyện thi trắc nghiệm"
+        title="Vào chế độ Trắc nghiệm"
       >
         <div className="qf-bento-head">
           <div className="qf-bento-title-row">
             <ClipboardCheck size={18} color="#a855f7" />
-            <span>Luyện Thi Đa Dạng (Quiz)</span>
+            <span>Trắc Nghiệm Đa Dạng (Quiz)</span>
           </div>
           <span style={{ fontSize: 11, color: '#a855f7', display: 'flex', alignItems: 'center', gap: 3 }}>
             Thi <ArrowRight size={12} />
           </span>
         </div>
         <p className="qf-bento-desc">
-          3 dạng câu hỏi phong phú: Trắc nghiệm 4 đáp án, Đúng / Sai và Điền từ ngữ cảnh.
+          3 dạng cơ bản (4 đáp án, Đúng / Sai, Điền câu) và Cụm từ / Họ từ khi thẻ có dữ liệu từ điển.
         </p>
         <div className="qf-bento-preview-box">
           <div style={{ width: '90%', display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -129,6 +129,28 @@ export default function QuizFastModeShowcase({ onSelectMode }) {
           </div>
         </div>
       </div>
+
+      {/* Tile 5: Luyện nói (Shadowing Mode) */}
+      <button
+        type="button"
+        className="qf-bento-tile"
+        style={{ gridColumn: '1 / -1', textAlign: 'left', font: 'inherit', width: '100%' }}
+        onClick={() => handleModeClick('shadowing')}
+        title="Vào Luyện nói (Shadowing)"
+      >
+        <div className="qf-bento-head">
+          <div className="qf-bento-title-row">
+            <Mic size={18} color="#f59e0b" />
+            <span>Luyện Nói &amp; Nhại Giọng (Shadowing)</span>
+          </div>
+          <span style={{ fontSize: 11, color: '#f59e0b', display: 'flex', alignItems: 'center', gap: 3 }}>
+            Nói <ArrowRight size={12} />
+          </span>
+        </div>
+        <p className="qf-bento-desc">
+          Nghe mẫu bản xứ, đọc nhại theo câu ví dụ và chấm điểm phát âm trực tiếp trên trình duyệt (0đ).
+        </p>
+      </button>
     </div>
   );
 }

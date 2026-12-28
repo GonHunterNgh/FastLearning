@@ -428,6 +428,41 @@ export async function submitFeedback(payload) {
   return await res.json();
 }
 
+export async function fetchCommunityFeedbacks({
+  status = '',
+  feedbackType = '',
+  q = '',
+  limit = 30,
+  offset = 0,
+  signal,
+} = {}) {
+  const params = new URLSearchParams();
+  if (status && (status === 'open' || status === 'resolved')) {
+    params.set('status_filter', status);
+  }
+  if (feedbackType) {
+    params.set('feedback_type', feedbackType);
+  }
+  if (q && q.trim()) {
+    params.set('q', q.trim());
+  }
+  params.set('limit', String(limit));
+  params.set('offset', String(offset));
+
+  const reqHeaders = authHeaders(false);
+  const res = await fetch(`/api/feedbacks/community?${params.toString()}`, {
+    headers: reqHeaders,
+    signal,
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Lỗi tải danh sách phản hồi cộng đồng (${res.status})`);
+  }
+
+  return await res.json();
+}
+
 export async function fetchAdminFeedbacks(statusFilter = '') {
   const url = statusFilter ? `/api/admin/feedbacks?status_filter=${statusFilter}` : '/api/admin/feedbacks';
   const reqHeaders = authHeaders(false);

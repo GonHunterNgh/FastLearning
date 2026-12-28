@@ -17,6 +17,7 @@ export default function FeedbackModal({
 }) {
   const [feedbackType, setFeedbackType] = useState('pronunciation');
   const [message, setMessage] = useState('');
+  const [isPublic, setIsPublic] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -35,6 +36,7 @@ export default function FeedbackModal({
         setFeedbackType('general');
       }
       setMessage('');
+      setIsPublic(true);
       setSuccessMsg('');
       setErrorMsg('');
     }
@@ -79,6 +81,7 @@ export default function FeedbackModal({
         card_term: initialContext?.cardTerm || null,
         set_title: initialContext?.setTitle || null,
         message: message.trim(),
+        is_public: isPublic,
         context_info: {
           url: window.location.href,
           userAgent: navigator.userAgent,
@@ -187,6 +190,16 @@ export default function FeedbackModal({
               </span>
             )}
           </div>
+
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: 'var(--text-secondary)', cursor: 'pointer', userSelect: 'none' }}>
+            <input
+              type="checkbox"
+              checked={isPublic}
+              onChange={(e) => setIsPublic(e.target.checked)}
+              disabled={isSubmitting || !!successMsg}
+            />
+            <span>Hiển thị công khai trên trang Lỗi &amp; Góp ý cộng đồng</span>
+          </label>
 
           {/* Alert Messages */}
           {errorMsg && (
