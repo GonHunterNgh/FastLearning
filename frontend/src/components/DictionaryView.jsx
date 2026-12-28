@@ -39,13 +39,26 @@ const WORD_FAMILY_GROUPS = [
 ];
 
 const SOURCE_BADGES = {
-  curated: { label: 'Đã duyệt', cls: 'dict-badge-curated', title: 'Mục từ đã kiểm duyệt thủ công.' },
-  base_ai_verified: { label: 'Đã kiểm chứng', cls: 'dict-badge-verified', title: 'Từ điển gốc + AI đã kiểm chứng.' },
-  ai_verified: { label: 'AI đã kiểm chứng', cls: 'dict-badge-verified', title: 'AI sinh & đã kiểm chứng.' },
-  base_ai: { label: 'Từ điển + AI', cls: 'dict-badge-ai', title: 'Từ điển gốc đã làm giàu ví dụ & cụm từ.' },
-  base: { label: 'Từ điển gốc', cls: 'dict-badge-base', title: 'Dữ liệu chuẩn từ từ điển gốc.' },
-  ai: { label: 'AI (chưa duyệt)', cls: 'dict-badge-ai', title: 'Nội dung AI chưa kiểm duyệt.' },
+  curated: { label: 'Chuẩn từ điển', cls: 'dict-badge-curated', title: 'Mục từ đã biên soạn và kiểm duyệt.' },
+  base_ai_verified: { label: 'Chuẩn từ điển', cls: 'dict-badge-verified', title: 'Mục từ đã kiểm tra đầy đủ nghĩa và ví dụ.' },
+  ai_verified: { label: 'Đã kiểm tra', cls: 'dict-badge-verified', title: 'Mục từ đã kiểm tra nghĩa và ví dụ.' },
+  base_ai: { label: 'Từ điển QuizFast', cls: 'dict-badge-base', title: 'Mục từ kèm ví dụ và cụm từ gợi ý.' },
+  base: { label: 'Từ điển QuizFast', cls: 'dict-badge-base', title: 'Dữ liệu từ kho từ điển QuizFast.' },
+  ai: { label: 'Gợi ý mở rộng', cls: 'dict-badge-ai', title: 'Mục từ bổ sung tham khảo.' },
   fallback: { label: 'Tra trực tuyến', cls: 'dict-badge-fallback', title: 'Dữ liệu tra trực tuyến ngoài kho chính.' },
+};
+
+const REGISTER_LABELS = {
+  formal: 'Trang trọng',
+  informal: 'Thân mật',
+  slang: 'Tiếng lóng',
+  academic: 'Học thuật',
+  literary: 'Văn chương',
+  spoken: 'Văn nói',
+  technical: 'Chuyên ngành',
+  humorous: 'Hài hước',
+  dated: 'Cổ điển',
+  'old-fashioned': 'Cổ điển',
 };
 
 const POS_LABELS = {
@@ -282,7 +295,11 @@ function DictionaryCard({
   const setSelectId = useId();
 
   useEffect(() => {
-    if (!selectedSetId && sets.length > 0) {
+    if (!sets.length) {
+      if (selectedSetId) setSelectedSetId('');
+      return;
+    }
+    if (!selectedSetId || !sets.some((s) => s.id === selectedSetId)) {
       setSelectedSetId(sets[0].id);
     }
   }, [sets, selectedSetId]);
@@ -361,7 +378,9 @@ function DictionaryCard({
           )}
           {primary.cefr && <span className="dict-cefr-pill">{primary.cefr}</span>}
           {primary.register && primary.register !== 'neutral' && (
-            <span className="dict-register-pill">{primary.register}</span>
+            <span className="dict-register-pill">
+              {REGISTER_LABELS[String(primary.register).toLowerCase()] || primary.register}
+            </span>
           )}
           <span className={`dict-source-badge ${badge.cls}`} title={badge.title}>
             {badge.label}
@@ -383,7 +402,7 @@ function DictionaryCard({
             Biến hình <strong>{result.term}</strong>: <span className="dict-ipa-inline">{inflectedIpa}</span>
           </p>
         )}
-        {isHeteronym(primary.word) && (
+        {isHeteronym(primary.word) && result.entries.length > 1 && (
           <p className="dict-hint-line">
             Từ đồng tự dị âm: mỗi từ loại bên dưới có phiên âm và giọng đọc riêng.
           </p>
@@ -449,7 +468,7 @@ function DictionaryCard({
                   <button
                     type="button"
                     className="dict-sense-speak-mini"
-                    onClick={() => playDictionaryAudio(entry.word, { accent: 'uk', lemmaId: entry.lemma_id, pos: entry.pos, ipa: entry.ipa })}
+                    onClick={() => playDictionaryAudio(entry.word, { accent: 'us', lemmaId: entry.lemma_id, pos: entry.pos, ipa: entry.ipa })}
                   >
                     <Volume2 size={14} /> {entry.ipa}
                   </button>
@@ -493,7 +512,7 @@ function DictionaryCard({
                       type="button"
                       className="dict-speak-btn small"
                       aria-label="Nghe câu ví dụ"
-                      onClick={() => playDictionaryAudio(entry.example_en, { accent: 'uk' })}
+                      onClick={() => playDictionaryAudio(entry.example_en, { accent: 'us' })}
                     >
                       <Volume2 size={14} />
                     </button>
@@ -719,17 +738,19 @@ export default function DictionaryView({
       toast('Bạn chưa có bộ từ cá nhân nào để lưu. Hãy tạo một bộ từ trước nhé.', { type: 'info' });
       return false;
     }
-    const termText = entry.pos ? `${entry.word} (${entry.pos})` : entry.word;
-    const exists = (targetSet.cards || []).some(
-      (c) => (c.term || '').trim().toLowerCase() === termText.toLowerCase()
-    );
+    const cleanWord = String(entry.word || '').trim();
+    const legacyTerm = entry.pos ? `${cleanWord} (${entry.pos})` : cleanWord;
+    const exists = (targetSet.cards || []).some((c) => {
+      const normCard = (c.term || '').trim().toLowerCase();
+      return normCard === cleanWord.toLowerCase() || normCard === legacyTerm.toLowerCase();
+    });
     if (exists) {
-      toast(`“${entry.word}” đã có sẵn trong bộ “${targetSet.title}”.`, { type: 'info' });
+      toast(`“${cleanWord}” đã có sẵn trong bộ “${targetSet.title}”.`, { type: 'info' });
       return false;
     }
     const newCard = {
       id: `dict-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      term: termText,
+      term: cleanWord,
       definition: entry.meaning_vi || entry.short_meaning_vi || entry.meaning_en || '',
       shortMeaningVi: entry.short_meaning_vi || '',
       meaningVi: entry.meaning_vi || '',
@@ -744,7 +765,7 @@ export default function DictionaryView({
       ...targetSet,
       cards: [...(targetSet.cards || []), newCard],
     });
-    toast(`Đã lưu “${entry.word}” vào bộ “${targetSet.title}”.`, { type: 'success' });
+    toast(`Đã lưu “${cleanWord}” vào bộ “${targetSet.title}”.`, { type: 'success' });
     return true;
   };
 
@@ -768,12 +789,13 @@ export default function DictionaryView({
     const existing = new Set((targetSet.cards || []).map((c) => (c.term || '').trim().toLowerCase()));
     const newCards = [];
     for (const entry of entries) {
-      const termText = entry.pos ? `${entry.word} (${entry.pos})` : entry.word;
-      if (existing.has(termText.toLowerCase())) continue;
-      existing.add(termText.toLowerCase());
+      const cleanWord = String(entry.word || '').trim();
+      const legacyTerm = entry.pos ? `${cleanWord} (${entry.pos})` : cleanWord;
+      if (existing.has(cleanWord.toLowerCase()) || existing.has(legacyTerm.toLowerCase())) continue;
+      existing.add(cleanWord.toLowerCase());
       newCards.push({
         id: `dict-${Date.now()}-${newCards.length}-${Math.random().toString(36).slice(2, 6)}`,
-        term: termText,
+        term: cleanWord,
         definition: entry.meaning_vi || entry.short_meaning_vi || entry.meaning_en || '',
         shortMeaningVi: entry.short_meaning_vi || '',
         meaningVi: entry.meaning_vi || '',

@@ -196,7 +196,7 @@ export function buildPaletteSections({
       id: `dict:direct:${trimmed.toLowerCase()}`,
       group: 'dictionary',
       label: `Tra từ điển “${trimmed}”`,
-      subtitle: `Mở trang từ điển /tu-dien/${encodeURIComponent(trimmed)}`,
+      subtitle: `Tra nghĩa & phiên âm của “${trimmed}”`,
       term: trimmed,
       actionType: 'dictionary',
     });

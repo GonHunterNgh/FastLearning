@@ -367,7 +367,7 @@ test('content.js: Flow B bridge sets dataset version and relays PING_EXTENSION &
     },
   });
 
-  assert.equal(ctx.sandbox.document.documentElement.dataset.quizfastExtensionVersion, '1.7.2');
+  assert.equal(ctx.sandbox.document.documentElement.dataset.quizfastExtensionVersion, '1.7.3');
   assert.equal(
     ctx.appended.some((el) => el.id === 'quizfast-import-fab-host'),
     false,
@@ -395,7 +395,7 @@ test('content.js: Flow B bridge sets dataset version and relays PING_EXTENSION &
     source: 'QUIZFAST_EXT',
     type: 'PONG_EXTENSION',
     requestId: 'req-1',
-    version: '1.7.2',
+    version: '1.7.3',
   });
 
   const scrapeRes = ctx.posted.find((p) => p.data.type === 'SCRAPE_QUIZLET_RESULT');
@@ -411,12 +411,12 @@ test('ImportModal.jsx: wires extensionBridge first with VPS fallback, 4-step gui
   assert.match(src, /detectQuizFastExtension\(/);
   assert.match(src, /scrapeQuizletViaExtension\(targetUrl,\s*60000,\s*runController\.signal\)/);
   assert.match(src, /enqueueQuizletImport\(/);
-  assert.match(src, /⚡ Tải Extension \(Nhập 1 chạm\)/);
+  assert.match(src, /Tải Extension \(Nhập 1 chạm\)/);
   assert.match(src, /href="\/extension\/"/);
   assert.match(src, /📋 Dán text Quizlet ngay/);
   // Beginner-proof 4-step guide + copy chrome://extensions + recheck
   assert.match(src, /Hướng dẫn cài Extension nhập Quizlet 1 chạm/);
-  assert.match(src, /href="\/extension\/quizfast-extension\.zip\?v=1\.7\.2"/);
+  assert.match(src, /href="\/extension\/quizfast-extension\.zip\?v=1\.7\.3"/);
   assert.match(src, /Copy chrome:\/\/extensions/);
   assert.match(src, /recheckExtension/);
   assert.match(src, /🔄 Kiểm tra lại/);
@@ -584,4 +584,26 @@ test('background.js: foregrounds tab when challenge is detected and completes on
   } finally {
     h.cleanup();
   }
+});
+
+test('content.js: Flow A FAB mounts after SPA navigation from Quizlet home to a study set page', () => {
+  const ctx = loadContentSandbox({
+    origin: 'https://quizlet.com',
+    hostname: 'quizlet.com',
+    pathname: '/latest',
+    title: 'Quizlet',
+  });
+  assert.equal(
+    ctx.appended.some((el) => el.id === 'quizfast-import-fab-host'),
+    false,
+    'FAB must not mount on Quizlet non-set landing page',
+  );
+  // Simulate SPA route transition to a study set URL
+  ctx.sandbox.location.pathname = '/vn/847570547/bt18-flash-cards/';
+  for (const fn of ctx.winHandlers.popstate || []) fn({});
+  assert.equal(
+    ctx.appended.some((el) => el.id === 'quizfast-import-fab-host'),
+    true,
+    'FAB must mount after SPA popstate transition into a Quizlet study set page',
+  );
 });

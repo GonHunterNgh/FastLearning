@@ -22,25 +22,25 @@
   </style>
 </head>
 <body>
-  <h1>QuizFast — Tra từ &amp; Lưu từ <span style="font-size: 12px; color: #98a0b3; font-weight: normal;">v1.6.4</span></h1>
-  <p>Extension hỗ trợ tra từ nhanh bằng phím <b>Ctrl</b> khi bôi đen văn bản trên web, hoặc tra từ &amp; nghe phát âm trực tiếp trong ô popup nhỏ của extension mà không cần mở tab mới.</p>
+  <h1>QuizFast — Tra từ &amp; Lưu từ <span id="ext-ver" style="font-size: 12px; color: #98a0b3; font-weight: normal;">v1.7.3</span></h1>
+  <p>Bôi đen từ tiếng Anh trên bất kỳ trang web nào rồi bấm <b>Ctrl</b> (Windows) hoặc <b>Cmd</b> (Mac) để tra nghĩa và nghe phát âm ngay lập tức.</p>
 
   <div class="card" id="connect-card">
     <p style="margin:0 0 4px"><b>Kết nối tài khoản</b></p>
     <div id="pair-idle">
-      <p style="margin:0">Bấm nút bên dưới — extension sẽ tự động nhận diện phiên đăng nhập QuizFast của bạn trên trình duyệt chỉ với 1 chạm.</p>
-      <div style="margin-top: 12px;"><button id="btn-connect">⚡ Kết nối QuizFast (Tự động)</button></div>
+      <p style="margin:0">Bấm nút bên dưới để tự động kết nối với tài khoản QuizFast bạn đang đăng nhập trên trình duyệt.</p>
+      <div style="margin-top: 12px;"><button id="btn-connect">Kết nối QuizFast</button></div>
     </div>
     <div class="msg" id="connect-msg"></div>
   </div>
 
   <div class="card" id="account-card" hidden>
-    <p style="margin:0">✅ Đã kết nối: <b id="qf-username"></b></p>
+    <p style="margin:0">Đã kết nối: <b id="qf-username"></b></p>
     <div style="margin-top: 10px;"><button class="ghost" id="qf-logout">Ngắt kết nối</button></div>
   </div>
 
   <div class="card">
-    <p style="margin:0 0 4px"><b>Trang đã tắt extension</b></p>
+    <p style="margin:0 0 4px"><b>Trang đã tắt tra từ</b></p>
     <ul id="qf-hosts"></ul>
     <p id="qf-hosts-empty" style="color: #98a0b3;">Chưa tắt trang nào.</p>
   </div>

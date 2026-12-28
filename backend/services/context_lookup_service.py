@@ -118,9 +118,23 @@ _IRREGULAR_MAP = {
     "bit": "bite", "bitten": "bite", "rode": "ride", "ridden": "ride",
     "forgave": "forgive", "forgiven": "forgive", "lit": "light", "sought": "seek",
     "wept": "weep", "bent": "bend", "crept": "creep", "lying": "lie", "dying": "die",
+    "swung": "swing", "sank": "sink", "sunk": "sink", "dug": "dig", "fed": "feed",
+    "bled": "bleed", "fled": "flee", "sped": "speed", "swept": "sweep", "knelt": "kneel",
+    "dealt": "deal", "woke": "wake", "woken": "wake", "swore": "swear", "sworn": "swear",
+    "wove": "weave", "woven": "weave", "withdrew": "withdraw", "withdrawn": "withdraw",
+    "overcame": "overcome", "undertook": "undertake", "undertaken": "undertake",
+    "forbade": "forbid", "forbidden": "forbid", "slid": "slide", "spun": "spin",
+    "stung": "sting", "clung": "cling", "flung": "fling", "wrung": "wring",
+    "bred": "breed", "dreamt": "dream", "burnt": "burn", "learnt": "learn",
+    "spelt": "spell", "spoilt": "spoil",
     "children": "child", "men": "man", "women": "woman", "feet": "foot",
     "teeth": "tooth", "geese": "goose", "mice": "mouse", "lice": "louse",
     "oxen": "ox", "people": "person", "analyses": "analysis",
+    "criteria": "criterion", "phenomena": "phenomenon", "cacti": "cactus",
+    "fungi": "fungus", "alumni": "alumnus", "indices": "index", "matrices": "matrix",
+    "crises": "crisis", "theses": "thesis", "hypotheses": "hypothesis",
+    "diagnoses": "diagnosis", "bases": "basis", "appendices": "appendix",
+    "parentheses": "parenthesis", "oases": "oasis", "stimuli": "stimulus", "radii": "radius",
     "better": "good", "best": "good", "worse": "bad", "worst": "bad",
     "less": "little", "least": "little", "more": "much", "most": "much",
     "farther": "far", "furthest": "far", "further": "far",
@@ -260,9 +274,28 @@ def _is_in_cmu(word: str) -> bool:
     return is_in_cmu(word)
 
 
+def _uk_to_us_candidate(word: str) -> str | None:
+    if len(word) < 4 or not word.isalpha():
+        return None
+    v = word
+    for pat, rep in (
+        (r"isation(s?)$", r"ization\1"),
+        (r"ise(d|s|r|rs|ment)?$", r"ize\1"),
+        (r"yse(d|s|r|rs)?$", r"yze\1"),
+        (r"our(s|ful|ite|ing|ed|able|ly)?$", r"or\1"),
+        (r"([bcdfghjklmnpqrstvwxz])re$", r"\1er"),
+        (r"ogue$", "og"),
+        (r"mme$", "m"),
+        (r"^(defen|offen|preten|licen)ce(s|d)?$", r"\1se\2"),
+        (r"ll(ed|ing|er|or|ist)$", r"l\1"),
+    ):
+        v = re.sub(pat, rep, v)
+    return v if v != word else None
+
+
 def lemma_candidates(word: str) -> list[str]:
-    """Generate ordered dictionary headword candidates (matching lemmatize.js + CMU stem ranking)."""
-    w = clean_lookup_term(word).lower()
+    """Generate ordered dictionary headword candidates (matching linguistics.js + CMU stem ranking)."""
+    w = clean_lookup_term(word).lower().replace("’", "'")
     if not w:
         return []
     out: list[str] = []
@@ -270,6 +303,11 @@ def lemma_candidates(word: str) -> list[str]:
     def push(s: str | None) -> None:
         if s and len(s) >= 1 and s not in out:
             out.append(s)
+
+    if w.endswith("'s") and len(w) > 2:
+        w = w[:-2]
+    elif w.endswith("s'") and len(w) > 2:
+        w = w[:-1]
 
     if w in _IRREGULAR_MAP and w not in _AMBIGUOUS_WORDS:
         push(_IRREGULAR_MAP[w])
@@ -285,6 +323,11 @@ def lemma_candidates(word: str) -> list[str]:
         return None
 
     stems: list[str] = []
+    us_var = _uk_to_us_candidate(w)
+    if us_var:
+        stems.append(us_var)
+    if w.endswith("ves") and len(w) > 4:
+        stems.extend([w[:-3] + "fe", w[:-3] + "f"])
     if w.endswith("ies") and len(w) > 4:
         stems.append(w[:-3] + "y")
     if w.endswith("ing") and len(w) > 4:
@@ -1020,7 +1063,7 @@ async def lookup_word_with_context(raw_term: str, context: str = "") -> dict[str
         return {
             "ok": False,
             "errorCode": "LOOKUP_UNAVAILABLE",
-            "error": "Chưa kết nối được nguồn tra từ. Bạn có thể tự nhập nghĩa hoặc lưu thô để bổ sung sau.",
+            "error": "Tạm thời chưa tra được từ này. Bạn có thể tự nhập nghĩa hoặc lưu tạm để bổ sung sau.",
             "term": clean_term,
             "lemma": clean_term,
             "ipa": ipa,

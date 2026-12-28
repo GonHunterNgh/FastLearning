@@ -24,7 +24,7 @@
       "run_at": "document_idle"
     }
   ],
-  "description": "Bôi đen từ tiếng Anh trên bất kỳ trang web nào, bấm Ctrl để tra IPA/nghĩa Việt và lưu thẳng vào bộ từ QuizFast của bạn.",
+  "description": "Bôi đen từ tiếng Anh trên bất kỳ trang web nào, bấm Ctrl (Windows) hoặc Cmd (Mac) để tra IPA, nghĩa Việt và lưu thẳng vào QuizFast.",
   "host_permissions": [
     "https://api.dictionaryapi.dev/*",
     "https://api.mymemory.translated.net/*",
@@ -45,5 +45,5 @@
     "contextMenus",
     "notifications"
   ],
-  "version": "1.7.2"
+  "version": "1.7.3"
 }

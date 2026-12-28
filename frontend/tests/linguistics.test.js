@@ -44,6 +44,10 @@ describe('shared/linguistics.js', () => {
     assert.equal(isHeteronym('present'), true);
     assert.equal(isHeteronym('banana'), false);
     assert.equal(hasVietnameseDiacritics('từ điển'), true);
+    assert.equal(hasVietnameseDiacritics('xin chào'), true);
+    assert.equal(hasVietnameseDiacritics('sách'), true);
+    assert.equal(hasVietnameseDiacritics('café'), false);
+    assert.equal(hasVietnameseDiacritics('résumé'), false);
     assert.equal(hasVietnameseDiacritics('dictionary'), false);
   });
 

@@ -5,8 +5,6 @@ import { audioEngine } from './audioEngine.js';
 const suggestCache = createLruCache(200);
 const lookupCache = createLruCache(120);
 
-let playSeq = 0;
-
 export async function lookupDictionaryWord(term, context = '') {
   const clean = String(term || '').trim();
   if (!clean) return null;
@@ -23,7 +21,7 @@ export async function lookupDictionaryWord(term, context = '') {
   });
   if (!res.ok) throw new Error(`Dictionary lookup failed (${res.status})`);
   const data = await res.json();
-  if (data && data.found) {
+  if (data && data.found && !data.degraded) {
     lookupCache.set(key, data);
   }
   return data;
@@ -62,7 +60,6 @@ export async function fetchRandomDictionaryWords(cefr = '', limit = 1) {
 export async function playDictionaryAudio(text, { accent = 'uk', lemmaId = null, pos = '', ipa = '' } = {}) {
   const clean = String(text || '').trim();
   if (!clean) return;
-  ++playSeq;
   try {
     await audioEngine.playHumanWordOrTTS(clean, {
       accent: accent === 'us' ? 'us' : 'uk',
@@ -77,7 +74,6 @@ export async function playDictionaryAudio(text, { accent = 'uk', lemmaId = null,
 export async function playPhonemeAudio(phonemeId) {
   const cleanId = String(phonemeId || '').trim();
   if (!cleanId) return;
-  ++playSeq;
   try {
     await audioEngine.playStaticAudio(`/audio/ipa/${cleanId}.mp3`, `ipa_phoneme:${cleanId}`);
   } catch (_) {}

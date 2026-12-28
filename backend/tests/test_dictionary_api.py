@@ -163,6 +163,88 @@ def test_lookup_inflected_form_matches_base_lemma(client):
     assert data["source_kind"] == "curated"
 
 
+def test_lookup_context_pos_mismatch_falls_back_to_live_context_sense(client, dict_db):
+    dict_db.add(WordBankLemma(
+        lemma_id="book__n",
+        word="book",
+        pos="n",
+        ipa="/bʊk/",
+        ipa_us="/bʊk/",
+        cefr="A1",
+        frequency_rank=200,
+        meaning_en="a set of printed pages",
+        meaning_vi="quyển sách",
+        short_meaning_vi="quyển sách",
+        status="published",
+    ))
+    dict_db.commit()
+    fake_verb = {
+        "ok": True,
+        "term": "book",
+        "lemma": "book",
+        "posTag": "v",
+        "posLabel": "Động từ",
+        "ipa": "/bʊk/",
+        "meaningVi": "đặt chỗ, đặt phòng",
+        "definitionEn": "to arrange to have a seat or room at a particular time",
+        "example": "I want to book a room.",
+        "exampleVi": "Tôi muốn đặt một căn phòng.",
+    }
+    with patch("routes.dictionary_routes.lookup_word_with_context", new=AsyncMock(return_value=fake_verb)):
+        r = client.get("/api/dict/lookup", params={"term": "book", "context": "I want to book a room."})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["found"] is True
+    assert body["reason"] == "context_pos_fallback"
+    assert body["entries"][0]["pos"] == "v"
+    assert body["entries"][0]["meaning_vi"] == "đặt chỗ, đặt phòng"
+    # WordBank noun entry is preserved as secondary entry
+    assert len(body["entries"]) == 2
+    assert body["entries"][1]["lemma_id"] == "book__n"
+
+
+def test_lookup_ves_plurals_and_possessives(client, dict_db):
+    dict_db.add(WordBankLemma(
+        lemma_id="knife__n",
+        word="knife",
+        pos="n",
+        ipa="/naɪf/",
+        ipa_us="/naɪf/",
+        cefr="A2",
+        frequency_rank=900,
+        meaning_en="a cutting tool",
+        meaning_vi="con dao",
+        short_meaning_vi="con dao",
+        status="published",
+    ))
+    dict_db.commit()
+    r1 = client.get("/api/dict/lookup", params={"term": "knives"})
+    assert r1.status_code == 200
+    assert r1.json()["found"] is True
+    assert r1.json()["primary_lemma_id"] == "knife__n"
+
+    r2 = client.get("/api/dict/lookup", params={"term": "knife's"})
+    assert r2.status_code == 200
+    assert r2.json()["found"] is True
+    assert r2.json()["primary_lemma_id"] == "knife__n"
+
+
+def test_suggest_matches_vietnamese_meanings(client):
+    r = client.get("/api/dict/suggest", params={"q": "kỷ lục"})
+    assert r.status_code == 200
+    items = r.json()["items"]
+    assert any(it["term"] == "record" for it in items)
+
+
+def test_lookup_vietnamese_query_matches_wordbank_without_logging_miss(client, dict_db):
+    r = client.get("/api/dict/lookup", params={"term": "kỷ lục"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["found"] is True
+    assert body["matched_word"] == "record"
+    assert dict_db.query(DictMiss).filter(DictMiss.term_norm == "kỷ lục").first() is None
+
+
 def test_lookup_strips_trailing_pos_parens(client):
     r = client.get("/api/dict/lookup", params={"term": "acquire (v.)"})
     assert r.status_code == 200

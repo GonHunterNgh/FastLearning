@@ -24,6 +24,13 @@
 
 ---
 
+## 2.5. Quy Chuẩn Thực Thi Bắt Buộc (Superpowers + Ponytail + agy-fast + RTK)
+- **Superpowers (1% Auto-Use & TDD Iron Law):** Trước khi thiết kế, debug, viết/sửa code hoặc báo hoàn thành, bắt buộc đọc `SKILL.md` tương ứng (`brainstorming`, `systematic-debugging`, `test-driven-development`, `verification-before-completion`). Mọi bugfix/tính năng phải đi đúng chu trình **RED (viết test fail & chạy thấy đỏ) → GREEN (sửa tối thiểu để xanh) → REFACTOR → VERIFY (chạy lệnh kiểm thử thật trước khi khẳng định xong)**.
+- **Ponytail 7 bậc (luôn bật `full`):** Kiểm tra lần lượt (1) YAGNI → (2) Có sẵn trong codebase → (3) Stdlib → (4) Native → (5) Dep sẵn có → (6) 1 dòng → (7) Code tối thiểu. Ưu tiên **xóa code chết & gom dùng chung** (không lặp bảng/hàm ở nhiều file) và không đẻ abstraction thừa.
+- **Tối ưu tốc độ & token (`agy-fast` + `RTK`):** Dùng `quick_outline` (và `batch_search`/`apply_edits`/`run_checks` khi được mount) trước khi đọc file lớn/nhiều file; tận dụng hook `RTK` tự nén output shell và gộp các lệnh độc lập vào 1 lượt (chỉ dùng `rtk bypass <cmd>` khi output bị cắt mất thông tin lỗi).
+
+---
+
 ## 3. Quy Tắc Kiến Trúc Cốt Lõi (Invariant Rules — CẤM / ĐÚNG)
 
 ### 3.1. Cào Dữ Liệu Quizlet (Cloudflare / PerimeterX)

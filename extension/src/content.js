@@ -12,7 +12,7 @@
 (() => {
   'use strict';
 
-  const EXTENSION_VERSION = '1.7.2';
+  const EXTENSION_VERSION = '1.7.3';
   const isProdQuizFast = location.origin === 'https://quizfast.nntz.tech';
   const isTopFrame = (!window.top || window === window.top);
   const isQuizFastBridgeOrigin = (
@@ -24,7 +24,9 @@
     const h = String(location.hostname || '').toLowerCase();
     return h === 'quizlet.com' || h.endsWith('.quizlet.com');
   })();
-  const isQuizletStudySetPage = isQuizletHost && /^\/(?:[a-z]{2}\/)?\d+/i.test(String(location.pathname || ''));
+  const isQuizletStudySetPath = (pathname = location.pathname) => (
+    isQuizletHost && /^\/(?:[a-z]{2}\/)?\d+/i.test(String(pathname || ''))
+  );
 
   // ---------- Quizlet Page Extractor (Flow A & Flow B) ----------
   function cleanQuizletTitle(raw) {
@@ -417,22 +419,55 @@
 
     let context = text;
     try {
-      let nodeText = range.startContainer && range.startContainer.textContent ? range.startContainer.textContent : '';
+      let containerNode = range.startContainer;
+      let nodeText = containerNode && containerNode.textContent ? containerNode.textContent : '';
+      let approxIdx = typeof range.startOffset === 'number' ? range.startOffset : -1;
       if (!nodeText || nodeText.trim().length < 30) {
-        let parent = range.startContainer && range.startContainer.parentElement;
+        let parent = containerNode && containerNode.parentElement;
         while (parent && !/^(P|DIV|LI|ARTICLE|SECTION|BLOCKQUOTE|H[1-6])$/i.test(parent.tagName) && parent !== document.body) {
           parent = parent.parentElement;
         }
         if (parent && parent.textContent) {
           nodeText = parent.textContent;
+          // Estimate exact selection offset inside parent to avoid matching an earlier occurrence
+          approxIdx = -1;
+          if (typeof document.createRange === 'function') {
+            try {
+              const preRange = document.createRange();
+              preRange.selectNodeContents(parent);
+              preRange.setEnd(range.startContainer, range.startOffset || 0);
+              approxIdx = preRange.toString().length;
+            } catch (_) { approxIdx = -1; }
+          }
         }
       }
       if (nodeText && nodeText.includes(text)) {
-        const idx = nodeText.indexOf(text);
+        // Find word-boundary occurrence closest to approxIdx (avoids matching "run" inside "drunk" or earlier sentence)
+        const esc = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const wordRe = new RegExp(`(?<![A-Za-z0-9])${esc}(?![A-Za-z0-9])`, 'g');
+        let idx = -1;
+        let bestDist = Infinity;
+        let m;
+        while ((m = wordRe.exec(nodeText)) !== null) {
+          if (approxIdx < 0) { idx = m.index; break; }
+          const dist = Math.abs(m.index - approxIdx);
+          if (dist < bestDist) { bestDist = dist; idx = m.index; }
+        }
+        if (idx === -1) idx = nodeText.indexOf(text);
+        const isSentenceEnd = (pos) => {
+          const ch = nodeText[pos];
+          if (ch === '\n' || ch === '!' || ch === '?') return true;
+          if (ch !== '.') return false;
+          // Do not split on decimals (3.14) or common abbreviations (Mr., Dr., U.S., e.g.)
+          if (pos > 0 && pos + 1 < nodeText.length && /\d/.test(nodeText[pos - 1]) && /\d/.test(nodeText[pos + 1])) return false;
+          const before = nodeText.slice(Math.max(0, pos - 6), pos + 1);
+          if (/(?:^|\s)(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|etc|e\.g|i\.e|U\.S|U\.K)\.$/i.test(before)) return false;
+          return true;
+        };
         let s = idx;
-        while (s > 0 && !/[.!?\n]/.test(nodeText[s - 1])) s--;
+        while (s > 0 && !isSentenceEnd(s - 1)) s--;
         let e = idx + text.length;
-        while (e < nodeText.length && !/[.!?\n]/.test(nodeText[e])) e++;
+        while (e < nodeText.length && !isSentenceEnd(e)) e++;
         context = nodeText.slice(s, Math.min(e + 1, nodeText.length)).trim().slice(0, 300) || text;
       }
     } catch (_) {}
@@ -915,15 +950,19 @@
     });
   }
 
+  function formatDestTitle(title) {
+    return (!title || title === 'import') ? 'Từ đã lưu trên web' : title;
+  }
+
   // Bước 1: Quick Peek (Chỉ hiện Từ + 🔊 + IPA + Nghĩa Việt + Nút Thêm)
   function wordHtml(d, warningText = '') {
     const lemma = d.lemma && d.lemma.toLowerCase() !== (d.term || '').toLowerCase()
       ? `<div class="qf-lemma">Từ gốc: ${escapeHtml(d.lemma)}</div>` : '';
     const isRawWord = Boolean(d.canSaveRaw || !(d.meaningVi || d.definitionEn));
     const meaningText = d.meaningVi || d.definitionEn || '';
-    const saveLabel = isRawWord ? 'Lưu thô vào import' : 'Lưu vào import';
+    const saveLabel = isRawWord ? 'Lưu tạm vào Từ đã lưu trên web' : 'Lưu vào Từ đã lưu trên web';
     return `<div class="qf-head"><div class="qf-term">${escapeHtml(d.term)}</div>
-        <button class="qf-speak" data-act="speak" title="Nghe phát âm chuẩn (🔊)">🔊</button>
+        <button class="qf-speak" data-act="speak" title="Nghe phát âm">🔊</button>
         <button class="qf-close" data-act="close">✕</button></div>
       ${warningText ? `<div class="qf-error">${escapeHtml(warningText)}</div>` : ''}
       ${d.ipa ? `<div class="qf-ipa">${escapeHtml(d.ipa)}</div>` : ''}
@@ -932,13 +971,13 @@
         ${d.posLabel ? `<span class="qf-pos">${escapeHtml(d.posLabel)}</span>` : ''}
         ${meaningText ? `<span class="qf-meaning">${escapeHtml(meaningText)}</span>` : ''}
       </div>
-      ${isRawWord ? `<input class="qf-raw-input" id="qf-raw-meaning" type="text" placeholder="Nhập nghĩa hoặc bấm Lưu thô…" maxlength="500">` : ''}
-      <div class="qf-muted" id="qf-destination">import từ extension / import</div>
+      ${isRawWord ? `<input class="qf-raw-input" id="qf-raw-meaning" type="text" placeholder="Nhập nghĩa hoặc bấm Lưu tạm…" maxlength="500">` : ''}
+      <div class="qf-muted" id="qf-destination">Từ đã lưu trên web (mặc định)</div>
       <div class="qf-actions"><button class="qf-save-btn" data-act="save">${saveLabel}</button>
       <button class="qf-link" data-act="choose">Đổi nơi lưu</button></div>
       <div id="qf-save-container"></div>
       <div class="qf-status" id="qf-save-status" role="status" aria-live="polite"></div>
-      <div class="qf-muted" id="qf-stats" title="Số liệu bắt đầu từ phiên bản 1.6"></div>
+      <div class="qf-muted" id="qf-stats" title="Số từ bạn đã lưu qua tiện ích"></div>
       <div class="qf-actions"><button class="qf-link" data-act="study" hidden>Ôn bộ vừa lưu</button>
       <button class="qf-link" data-act="today">Hôm nay ôn gì?</button></div>
       <div class="qf-foot"><label class="qf-disable"><input type="checkbox" data-act="disable"> Tắt trên trang này</label></div>`;
@@ -971,8 +1010,9 @@
       const button = shadow.querySelector('[data-act="save"]');
       const customMeaning = (shadow.getElementById('qf-raw-meaning')?.value || '').trim();
       const isRawBlank = Boolean((data?.canSaveRaw || !(data?.meaningVi || data?.definitionEn)) && !customMeaning);
-      if (button) button.textContent = `${isRawBlank ? 'Lưu thô vào' : 'Lưu vào'} ${destination.setTitle || 'import'}`;
-      if (el) el.textContent = destination.setId ? destination.setTitle : 'import từ extension / import';
+      const displayTitle = formatDestTitle(destination.setTitle);
+      if (button) button.textContent = `${isRawBlank ? 'Lưu tạm vào' : 'Lưu vào'} ${displayTitle}`;
+      if (el) el.textContent = destination.setId ? displayTitle : 'Từ đã lưu trên web (mặc định)';
     };
     const rawInputEl = shadow.getElementById('qf-raw-meaning');
     if (rawInputEl) rawInputEl.addEventListener('input', updateDestination);
@@ -986,17 +1026,14 @@
         destination = target;
         updateDestination();
       });
-      request({type:'SETS_LIST'}).then(library=>{
-        if (current() && library?.ok) { cachedSetsData=library;stats(library.stats); }
-      });
     }
     shadow.querySelectorAll('[data-act]').forEach((el) => {
       const act = el.getAttribute('data-act');
       if (act === 'close') el.addEventListener('click', closePopup);
 
-      // Phát âm từ đơn: ưu tiên mp3 từ điển -> QuizFast TTS -> Web Speech API
+      // Phát âm đúng từ người dùng đang tra (term trước, fallback lemma)
       if (act === 'speak') el.addEventListener('click', () => {
-        const termToSpeak = (data && (data.lemma || data.term)) || '';
+        const termToSpeak = (data && (data.term || data.lemma)) || '';
         if (termToSpeak) {
           playAudio(termToSpeak, data.audioUrl, data.audioFallbackUrl, el, data.lemmaId || null);
         }
@@ -1040,7 +1077,8 @@
         el.disabled = false;
         if (res?.ok) {
           lastSavedId = res.setId;
-          status(res.duplicate ? `Từ này đã có trong ${res.setTitle}.` : `Đã lưu vào ${res.setTitle}.`);
+          const savedTitle = formatDestTitle(res.setTitle);
+          status(res.duplicate ? `Từ này đã có trong ${savedTitle}.` : `Đã lưu vào ${savedTitle}.`);
           stats(res.stats);
           const review = shadow.querySelector('[data-act="study"]');
           if (review) review.hidden = !res.setId;
@@ -1074,7 +1112,7 @@
         const fill = () => {
           const sets = res.sets.filter(s => s.title.toLocaleLowerCase().includes(search.value.toLocaleLowerCase()));
           const grouped = new Set();
-          let html = '<option value="">import từ extension / import (mặc định)</option>';
+          let html = '<option value="">Từ đã lưu trên web (mặc định)</option>';
           for (const folder of res.folders || []) {
             const members = sets.filter(s => s.folderIds.includes(folder.id));
             if (!members.length) continue;
@@ -1103,7 +1141,7 @@
 
   // ---------- Flow A: Floating 1-click Import FAB on quizlet.com study set pages ----------
   function mountQuizletImportFab() {
-    if (!isTopFrame || !isQuizletStudySetPage) return;
+    if (!isTopFrame || !isQuizletStudySetPath()) return;
     if (typeof document.getElementById === 'function' && document.getElementById('quizfast-import-fab-host')) return;
     if (!document.documentElement || typeof document.createElement !== 'function') return;
 
@@ -1150,7 +1188,7 @@
       <div class="qf-fab-wrap">
         <div class="qf-fab-msg" id="qf-fab-msg" role="status" aria-live="polite"></div>
         <div class="qf-fab-pill" id="qf-fab-pill">
-          <button type="button" class="qf-fab-btn" id="qf-fab-import">⚡ Nhập vào QuizFast</button>
+          <button type="button" class="qf-fab-btn" id="qf-fab-import">Nhập vào QuizFast</button>
           <button type="button" class="qf-fab-close" id="qf-fab-dismiss" aria-label="Đóng" title="Ẩn nút này">×</button>
         </div>
       </div>
@@ -1210,7 +1248,7 @@
           clearMsg();
           return;
         }
-        importBtn.textContent = '⚡ Nhập vào QuizFast';
+        importBtn.textContent = 'Nhập vào QuizFast';
         if (res && (res.needsAuth || res.needLogin)) {
           showMsg('Hãy kết nối tài khoản trong icon QuizFast <a href="https://quizfast.nntz.tech" target="_blank" rel="noopener noreferrer">Mở QuizFast</a>');
         } else {

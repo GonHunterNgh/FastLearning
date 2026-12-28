@@ -25,15 +25,20 @@ function updateStats(stats) {
   if (stats) $('stats').textContent = `Hôm nay thêm ${stats.todayAdded} từ · Đang lưu ${stats.retained} từ`;
 }
 
+function formatTargetTitle(title) {
+  return (!title || title === 'import') ? 'Từ đã lưu trên web' : title;
+}
+
 function updateTarget() {
-  $('destination-label').textContent = target.setId ? target.setTitle : 'import từ extension / import';
+  const displayTitle = formatTargetTitle(target.setTitle);
+  $('destination-label').textContent = target.setId ? displayTitle : 'Từ đã lưu trên web (mặc định)';
   const isRawBlank = Boolean(
     currentLookupResult &&
     (currentLookupResult.mode === 'word' || currentLookupResult.canSaveRaw) &&
     !(currentLookupResult.meaningVi || currentLookupResult.definitionEn) &&
     !($('res-raw-meaning')?.value || '').trim()
   );
-  $('btn-res-save').textContent = `${isRawBlank ? 'Lưu thô vào' : 'Lưu vào'} ${target.setTitle || 'import'}`;
+  $('btn-res-save').textContent = `${isRawBlank ? 'Lưu tạm vào' : 'Lưu vào'} ${displayTitle}`;
 }
 
 function showConnection(auth) {
@@ -48,7 +53,7 @@ function renderSets() {
   const select = $('set-select');
   select.innerHTML = '';
   const option = (id, title) => { const el = document.createElement('option'); el.value = id; el.textContent = title; return el; };
-  select.appendChild(option('', 'import từ extension / import (mặc định)'));
+  select.appendChild(option('', 'Từ đã lưu trên web (mặc định)'));
   const search = $('set-search').value.trim().toLocaleLowerCase();
   const matches = lastSets.filter(s => s.title.toLocaleLowerCase().includes(search));
   const grouped = new Set();
@@ -62,7 +67,7 @@ function renderSets() {
   for (const s of matches.filter(s => !grouped.has(s.id))) select.appendChild(option(s.id, `${s.title} (${s.cards} từ)`));
   select.value = target.setId || '';
   const folderSelect = $('new-set-folder'); folderSelect.innerHTML = '';
-  folderSelect.appendChild(option('', 'import từ extension'));
+  folderSelect.appendChild(option('', 'Từ đã lưu trên web (mặc định)'));
   for (const f of folders) folderSelect.appendChild(option(f.id, f.name));
 }
 
@@ -82,7 +87,7 @@ async function loadSets() {
   if (selected?.ok) target = selected;
   renderSets(); updateTarget();
   $('set-msg').textContent = target.setId && !lastSets.some(s => s.id === target.setId)
-    ? 'Bộ đã chọn không còn tồn tại. Chọn lại hoặc dùng bộ import.' : '';
+    ? 'Bộ từ đã chọn không còn tồn tại. Hãy chọn bộ khác hoặc dùng bộ mặc định.' : '';
 }
 
 async function persistDraft() {
@@ -229,8 +234,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     $('btn-res-save').disabled=false;
     if (res?.ok) {
       lastSavedId=res.setId;updateStats(res.stats);
+      const savedTitle = formatTargetTitle(res.setTitle);
       $('quick-save-msg').className='msg ok';
-      $('quick-save-msg').textContent=res.duplicate ? `Từ này đã có trong ${res.setTitle}.` : `Đã lưu vào ${res.setTitle}.`;
+      $('quick-save-msg').textContent=res.duplicate ? `Từ này đã có trong ${savedTitle}.` : `Đã lưu vào ${savedTitle}.`;
       $('btn-review').hidden=!lastSavedId;
       await persistDraft();
     } else {
@@ -246,7 +252,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const s=lastSets.find(s=>s.id===$('set-select').value);
     target={setId:s?.id || '',setTitle:s?.title || 'import'};
     const res=await request({type:'SET_TARGET',...target});
-    if(res?.ok) {updateTarget();$('set-msg').textContent=`Từ tiếp theo sẽ lưu vào ${target.setTitle}.`;}
+    if(res?.ok) {updateTarget();$('set-msg').textContent=`Từ tiếp theo sẽ lưu vào ${formatTargetTitle(target.setTitle)}.`;}
   });
   $('btn-refresh-sets').addEventListener('click',loadSets);
   $('btn-new-set').addEventListener('click',()=>{$('new-set-form').hidden=!$('new-set-form').hidden;});

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lemmaCandidates } from '../../extension/src/lemmatize.js';
+import { lemmaCandidates } from '../../extension/src/linguistics.js';
 const data = {};
 let handler;
 let requests = [];
@@ -77,8 +77,8 @@ test('B05: useful ordering for rode, ridden, lying, dying, analyses and no dupli
   import('node:fs').then(({ readFileSync }) => {
     import('node:path').then(({ default: path }) => {
       import('node:url').then(({ fileURLToPath }) => {
-        const lemmatizePath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'extension', 'src', 'lemmatize.js');
-        const src = readFileSync(lemmatizePath, 'utf8');
+        const linguisticsPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'extension', 'src', 'linguistics.js');
+        const src = readFileSync(linguisticsPath, 'utf8');
         const matches = src.match(/\brode\s*:/g);
         assert.equal(matches ? matches.length : 0, 1, 'Không được có duplicate rode key trong IRREGULAR_MAP');
       });
@@ -420,7 +420,7 @@ test('SAVE supports raw card with customMeaning or RAW_MEANING_PLACEHOLDER when 
       },
     });
     assert.equal(res2.ok, true);
-    assert.equal(postedBodies[1].definition, '[Chưa có nghĩa — bổ sung sau]');
+    assert.equal(postedBodies[1].definition, 'Chưa có nghĩa (bổ sung sau)');
   } finally {
     if (prevToken === undefined) delete data.qfToken;
     else data.qfToken = prevToken;
@@ -796,4 +796,63 @@ test('SYNTHESIZE_TTS cache isolates lemmaId (noun vs verb vs unspecified) and vo
   assert.equal(rOtherVoice.ok, true);
   assert.equal(rOtherVoice.audioDataUrl, 'data:audio/mpeg;base64,CQ==');
   assert.equal(calls.length, 4);
+});
+
+test('lemmaCandidates handles -ves plurals, possessives, UK->US variants, and expanded irregulars', () => {
+  assert.ok(lemmaCandidates('knives').includes('knife'));
+  assert.ok(lemmaCandidates('wolves').includes('wolf'));
+  assert.ok(lemmaCandidates('shelves').includes('shelf'));
+  assert.ok(lemmaCandidates("teacher's").includes('teacher'));
+  assert.equal(lemmaCandidates("children's")[0], 'child');
+  assert.ok(lemmaCandidates('colour').includes('color'));
+  assert.equal(lemmaCandidates('swung')[0], 'swing');
+  assert.equal(lemmaCandidates('crises')[0], 'crisis');
+});
+
+test('Vietnamese selection translates vi->en cleanly instead of failing en->vi lookup', async () => {
+  reset();
+  route = async (url) => {
+    if (url.includes('translate.googleapis.com') && url.includes('sl=vi&tl=en')) {
+      return response(200, [[['hello', 'xin chào']]]);
+    }
+    throw new Error(`Unexpected URL called for Vietnamese lookup: ${url}`);
+  };
+  const res = await send('xin chào');
+  assert.equal(res.ok, true);
+  assert.equal(res.mode, 'phrase');
+  assert.equal(res.direction, 'vi-en');
+  assert.equal(res.translation, 'hello');
+});
+
+test('SAVE preserves displayed inflected term so term and synthesized IPA stay consistent', async () => {
+  reset();
+  const prevToken = data.qfToken;
+  data.qfToken = 'ext-inflected-token';
+  const postedBodies = [];
+  route = async (url, opts) => {
+    if (url.endsWith('/api/extension/cards')) {
+      postedBodies.push(JSON.parse(opts.body));
+      return response(200, { ok: true, setId: 's1', setTitle: 'import', stats: { todayAdded: 1, retained: 1 } });
+    }
+    return response(404, {});
+  };
+  try {
+    const res = await sendMessage({
+      type: 'SAVE',
+      payload: {
+        mode: 'word',
+        term: 'stopped',
+        lemma: 'stop',
+        ipa: '/stɒpt/',
+        meaningVi: 'đã dừng lại',
+        setId: 's1',
+      },
+    });
+    assert.equal(res.ok, true);
+    assert.equal(postedBodies[0].term, 'stopped');
+    assert.equal(postedBodies[0].ipa, '/stɒpt/');
+  } finally {
+    if (prevToken === undefined) delete data.qfToken;
+    else data.qfToken = prevToken;
+  }
 });

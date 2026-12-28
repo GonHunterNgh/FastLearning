@@ -37,9 +37,22 @@ export const IRREGULAR_MAP = {
   hung: 'hang', bit: 'bite', bitten: 'bite', rode: 'ride', ridden: 'ride',
   forgave: 'forgive', forgiven: 'forgive', lit: 'light', sought: 'seek',
   wept: 'weep', bent: 'bend', crept: 'creep', lying: 'lie', dying: 'die',
+  swung: 'swing', sank: 'sink', sunk: 'sink', dug: 'dig', fed: 'feed',
+  bled: 'bleed', fled: 'flee', sped: 'speed', swept: 'sweep', knelt: 'kneel',
+  dealt: 'deal', woke: 'wake', woken: 'wake', swore: 'swear', sworn: 'swear',
+  wove: 'weave', woven: 'weave', withdrew: 'withdraw', withdrawn: 'withdraw',
+  overcame: 'overcome', undertook: 'undertake', undertaken: 'undertake',
+  forbade: 'forbid', forbidden: 'forbid', slid: 'slide', spun: 'spin',
+  stung: 'sting', clung: 'cling', flung: 'fling', wrung: 'wring', bred: 'breed',
+  dreamt: 'dream', burnt: 'burn', learnt: 'learn', spelt: 'spell', spoilt: 'spoil',
   children: 'child', men: 'man', women: 'woman', feet: 'foot', teeth: 'tooth',
   geese: 'goose', mice: 'mouse', lice: 'louse', oxen: 'ox', people: 'person',
   analyses: 'analysis', criteria: 'criterion', phenomena: 'phenomenon',
+  cacti: 'cactus', fungi: 'fungus', alumni: 'alumnus', indices: 'index',
+  matrices: 'matrix', crises: 'crisis', theses: 'thesis', hypotheses: 'hypothesis',
+  diagnoses: 'diagnosis', bases: 'basis', appendices: 'appendix',
+  parentheses: 'parenthesis', oases: 'oasis', stimuli: 'stimulus',
+  radii: 'radius', curricula: 'curriculum', strata: 'stratum', memoranda: 'memorandum',
   better: 'good', best: 'good', worse: 'bad', worst: 'bad',
   less: 'little', least: 'little', more: 'much', most: 'much',
   farther: 'far', furthest: 'far', further: 'far',
@@ -48,14 +61,30 @@ export const IRREGULAR_MAP = {
 export const AMBIGUOUS_WORDS = new Set(['wound', 'more', 'most', 'less', 'least', 'lay']);
 
 export function lemmaCandidates(word) {
-  const w = String(word || '').trim().toLowerCase();
+  let w = String(word || '').trim().toLowerCase().replace(/’/g, "'");
   if (!w) return [];
   const out = [];
   const push = (s) => { if (s && s.length >= 1 && !out.includes(s)) out.push(s); };
 
+  // Possessive forms: teacher's -> teacher, children's -> child/children, users' -> users/user
+  const possBase = w.endsWith("'s") && w.length > 2
+    ? w.slice(0, -2)
+    : (w.endsWith("s'") && w.length > 2 ? w.slice(0, -1) : null);
+  if (possBase) {
+    if (IRREGULAR_MAP[possBase] && !AMBIGUOUS_WORDS.has(possBase)) push(IRREGULAR_MAP[possBase]);
+    push(possBase);
+    w = possBase;
+  }
+
   if (IRREGULAR_MAP[w] && !AMBIGUOUS_WORDS.has(w)) push(IRREGULAR_MAP[w]);
   push(w);
   if (IRREGULAR_MAP[w] && AMBIGUOUS_WORDS.has(w)) push(IRREGULAR_MAP[w]);
+
+  // UK -> US spelling fallback candidate for pure alphabetic words
+  if (/^[a-z]{4,}$/.test(w)) {
+    const usNorm = normalizeUkUsSpelling(w);
+    if (usNorm && usNorm !== w) push(usNorm);
+  }
 
   const undouble = (s) => (
     s.length >= 2 && s[s.length - 1] === s[s.length - 2] && !'aeiou'.includes(s[s.length - 1])
@@ -63,6 +92,10 @@ export function lemmaCandidates(word) {
       : null
   );
 
+  if (w.endsWith('ves') && w.length > 4) {
+    push(w.slice(0, -3) + 'fe'); // knives -> knife, wives -> wife, lives -> life
+    push(w.slice(0, -3) + 'f');  // wolves -> wolf, shelves -> shelf, leaves -> leaf
+  }
   if (w.endsWith('ies') && w.length > 4) push(w.slice(0, -3) + 'y');
   if (w.endsWith('ing') && w.length > 4) {
     const stem = w.slice(0, -3);
@@ -304,7 +337,10 @@ export function isHeteronym(word) {
 // ---------------------------------------------------------------------------
 // 5. Vietnamese diacritic detection (for bidirectional lookup UX)
 // ---------------------------------------------------------------------------
-const VI_DIACRITIC_RE = /[\u0302\u0306\u0309\u031B\u0323\u0110\u0111]/;
+// Uniquely Vietnamese marks (circumflex, breve, hook, horn, dot-below, Đ/đ)
+// plus grave/acute/tilde on a/i/o/u/y (or grave/tilde on e) so English loanwords
+// like "café" or "résumé" (e + acute) are NOT misclassified as Vietnamese.
+const VI_DIACRITIC_RE = /(?:[\u0302\u0306\u0309\u031B\u0323\u0110\u0111]|[aiouyAIOUY][\u0300\u0301\u0303]|[eE][\u0300\u0303])/;
 
 export function hasVietnameseDiacritics(text) {
   return VI_DIACRITIC_RE.test(String(text || '').normalize('NFD'));
