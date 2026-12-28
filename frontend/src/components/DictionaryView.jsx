@@ -514,7 +514,20 @@ function DictionaryCard({
                   </>
                 );
               })()}
-              {entry.meaning_en && <p className="dict-meaning-en">{entry.meaning_en}</p>}
+              {Array.isArray(entry.english_senses) && entry.english_senses.length > 1 ? (
+                <ol className="dict-meaning-en-list">
+                  {entry.english_senses.map((sense, sIdx) => (
+                    <li key={sIdx} className="dict-meaning-en-item">
+                      <span className="dict-meaning-en-text">{sense.definition}</span>
+                      {sIdx > 0 && sense.example && (
+                        <span className="dict-meaning-en-subex">“{sense.example}”</span>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                entry.meaning_en && <p className="dict-meaning-en">{entry.meaning_en}</p>
+              )}
 
               {entry.example_en && (
                 <div className="dict-example-box">

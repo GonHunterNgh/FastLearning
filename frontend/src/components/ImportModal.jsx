@@ -900,7 +900,7 @@ export default function ImportModal({
             }}
           >
             <Sparkles size={16} />
-            <span>Tạo bộ từ (ChatGPT)</span>
+            <span>Tạo bộ từ</span>
           </button>
 
           <button
@@ -911,7 +911,7 @@ export default function ImportModal({
             }}
           >
             <FileSpreadsheet size={16} />
-            <span>Google Sheets (Danh sách link)</span>
+            <span>Google Sheets</span>
           </button>
         </div>
 
