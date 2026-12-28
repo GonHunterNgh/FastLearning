@@ -9,7 +9,6 @@ import {
   saveAppSettings,
   saveSets,
   saveFolders,
-  SPEED_OPTIONS,
   STUDIO_VOICES,
   DEFAULT_VOICE_ID,
   STUDIO_EMOTIONS,
@@ -397,7 +396,7 @@ export default function SettingsModal({
 
     const voiceId = settings.voiceId || DEFAULT_VOICE_ID;
     const emotion = settings.voiceEmotion || DEFAULT_VOICE_EMOTION;
-    const rate = settings.speechRate || '0%';
+    const rate = '0%';
     const testText = emotion === 'energetic'
       ? "Welcome to QuizFast! Let's practice English!"
       : "Welcome to QuizFast! Let's practice English.";
@@ -605,38 +604,20 @@ export default function SettingsModal({
               </h3>
             </div>
 
-            <div className="settings-dual-grid" style={{ marginBottom: 10 }}>
-              <div className="form-group" style={{ gap: 4 }}>
-                <label className="form-label" style={{ fontSize: 12 }}>Chọn giọng</label>
-                <select
-                  className="form-input"
-                  value={settings.voiceId || DEFAULT_VOICE_ID}
-                  onChange={(e) => {
-                    handleChange('voiceId', e.target.value);
-                  }}
-                  style={{ fontSize: 13, padding: '7px 34px 7px 10px' }}
-                >
-                  {STUDIO_VOICES.map((v) => (
-                    <option key={v.id} value={v.id}>{v.label}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="form-group" style={{ gap: 4 }}>
-                <label className="form-label" style={{ fontSize: 12 }}>Tốc độ</label>
-                <select
-                  className="form-input"
-                  value={settings.speechRate || '0%'}
-                  onChange={(e) => handleChange('speechRate', e.target.value)}
-                  style={{ fontSize: 13, padding: '7px 34px 7px 10px' }}
-                >
-                  {SPEED_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <div className="form-group" style={{ gap: 4, marginBottom: 10 }}>
+              <label className="form-label" style={{ fontSize: 12 }}>Chọn giọng</label>
+              <select
+                className="form-input"
+                value={settings.voiceId || DEFAULT_VOICE_ID}
+                onChange={(e) => {
+                  handleChange('voiceId', e.target.value);
+                }}
+                style={{ fontSize: 13, padding: '7px 34px 7px 10px' }}
+              >
+                {STUDIO_VOICES.map((v) => (
+                  <option key={v.id} value={v.id}>{v.label}</option>
+                ))}
+              </select>
             </div>
 
             <div className="form-group" style={{ gap: 4, marginBottom: 10 }}>

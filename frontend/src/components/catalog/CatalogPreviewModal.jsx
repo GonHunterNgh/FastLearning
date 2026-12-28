@@ -23,7 +23,7 @@ export default function CatalogPreviewModal({
     e.stopPropagation();
     if (!word) return;
     try {
-      audioEngine.play(word);
+      audioEngine.play(word, { preferHumanWord: true });
     } catch {}
   };
 

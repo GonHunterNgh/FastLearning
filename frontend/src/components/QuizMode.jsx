@@ -218,7 +218,7 @@ export default function QuizMode({
     const token = ++speakTokenRef.current;
     try {
       setIsPlayingAudio(true);
-      await playAudio(text);
+      await playAudio(text, { preferHumanWord: true });
     } catch (e) {
       const msg = (typeof navigator !== 'undefined' && !navigator.onLine)
         ? 'Mất kết nối mạng. Vui lòng kiểm tra lại.'
