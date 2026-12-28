@@ -1802,7 +1802,6 @@
             <div class="stage-window-title">
               <span>QuizFast — Học từ vựng thông minh</span>
             </div>
-            <span class="stage-badge-live">● Trực quan</span>
           </div>
 
           <!-- Study Mode Tabs -->
@@ -2512,19 +2511,53 @@
       });
     })();
 
-    // Audio Voice Preview — file giọng bản xứ tạo sẵn cho từng từ, fallback giọng máy khi lỗi
+    // Audio Voice Preview — file giọng bản xứ Kokoro af_bella (articulate) đồng bộ 100% với giọng mặc định trong app
     function playAudioDemo() {
-      playCurrentCardAudio();
+      playCurrentCardAudio(null, false);
     }
 
     var _lastAudioPlayTime = 0;
     var _AUDIO_COOLDOWN_MS = 600; // Chặn spam bấm đè liên tục
-    function playCurrentCardAudio(cardOverride) {
+    var _autoPlayedWords = {};
+    var _autoPlayCount = 0;
+    var _AUTO_PLAY_MAX = 3; // Chỉ tự động phát âm tối đa 3 lần cho 3 từ đầu tiên, mỗi từ đúng 1 lần
+
+    function stopDemoAudio() {
+      try {
+        if (_demoAudio) {
+          _demoAudio.pause();
+          _demoAudio.currentTime = 0;
+        }
+      } catch (_) {}
+      try {
+        if ('speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+        }
+      } catch (_) {}
+    }
+
+    function playCurrentCardAudio(cardOverride, isAuto) {
+      var card = cardOverride || (currentStageMode === 'spelling' ? sampleCards[0] : (sampleCards[currentIndex] || sampleCards[0]));
+      var term = (card && card.term) ? card.term.toLowerCase() : 'journey';
+
+      if (isAuto) {
+        if (_autoPlayCount >= _AUTO_PLAY_MAX || _autoPlayedWords[term]) {
+          return;
+        }
+      }
+
       var now = Date.now();
       if (now - _lastAudioPlayTime < _AUDIO_COOLDOWN_MS) {
         return; // Bỏ qua lượt bấm spam liên tục trong khoảng thời gian giãn cách
       }
       _lastAudioPlayTime = now;
+
+      var markAutoPlayed = function () {
+        if (isAuto && !_autoPlayedWords[term]) {
+          _autoPlayedWords[term] = true;
+          _autoPlayCount += 1;
+        }
+      };
 
       // Kích hoạt hiệu ứng visual trên các nút loa đang hiển thị
       var heroBtn = document.getElementById('btnHeroAudio');
@@ -2539,8 +2572,6 @@
         }, 1400);
       }
 
-      var card = cardOverride || (currentStageMode === 'spelling' ? sampleCards[0] : (sampleCards[currentIndex] || sampleCards[0]));
-      var term = (card && card.term) ? card.term.toLowerCase() : 'journey';
       var primarySrc = '/audio/demo-' + term + '.mp3';
       var fallbackSrc = '/audio/demo-journey.mp3';
 
@@ -2555,7 +2586,11 @@
         } catch (_) {}
 
         var fallbackAttempted = false;
-        function handleAudioFailure() {
+        function handleAudioFailure(err) {
+          // Khi trình duyệt chặn autoplay trước khi user tương tác, im lặng bỏ qua (không rơi về giọng máy)
+          if (isAuto) {
+            return;
+          }
           if (fallbackAttempted) {
             fallbackSpeak(card);
             return;
@@ -2585,13 +2620,17 @@
 
         _demoAudio.src = primarySrc;
         var p = _demoAudio.play();
-        if (p && typeof p.catch === 'function') {
-          p.catch(function () {
-            handleAudioFailure();
+        if (p && typeof p.then === 'function') {
+          p.then(function () {
+            markAutoPlayed();
+          }).catch(function (err) {
+            handleAudioFailure(err);
           });
+        } else {
+          markAutoPlayed();
         }
       } catch (e) {
-        fallbackSpeak(card);
+        if (!isAuto) fallbackSpeak(card);
       }
     }
 
@@ -2926,7 +2965,7 @@
             setTimeout(function () {
               if (isTabHidden || isOffscreen || userInterrupted) return;
               triggerClickRing();
-              playCurrentCardAudio();
+              playCurrentCardAudio(null, true);
             }, 450);
           }
           beat = 2;
@@ -3056,7 +3095,7 @@
           setTimeout(function() {
             if (isTabHidden || isOffscreen || userInterrupted) return;
             triggerClickRing();
-            playCurrentCardAudio(sampleCards[0]);
+            playCurrentCardAudio(sampleCards[0], true);
           }, 400);
           beat = 1;
           scheduleNextBeat(1600);
@@ -3152,6 +3191,7 @@
     function pauseStageLoop() {
       isOffscreen = true;
       clearTimeout(loopTimer);
+      stopDemoAudio();
     }
 
     function resumeStageLoop() {
@@ -3181,6 +3221,7 @@
       if (document.hidden) {
         isTabHidden = true;
         clearTimeout(loopTimer);
+        stopDemoAudio();
       } else {
         isTabHidden = false;
         if (!isOffscreen && !userInterrupted) {

@@ -68,9 +68,12 @@ export default function CatalogWorkspace({
   onForkLibrarySet,
   onOpenAuth,
   dictionaryJumpRequest = null,
+  trackJumpRequest = null,
   folderJumpSeq = 0,
   feedbackJumpSeq = 0,
   isSidebarCollapsed = false,
+  learningProfile = null,
+  onOpenOnboardingGuide = null,
   ...libraryHomeProps
 }) {
   const userId = String(currentUser?.id ?? 'guest');
@@ -147,6 +150,15 @@ export default function CatalogWorkspace({
       setSubView('feedback');
     }
   }, [feedbackJumpSeq]);
+
+  useEffect(() => {
+    if (trackJumpRequest?.seq > 0 && trackJumpRequest?.trackId) {
+      setSubView('catalog');
+      setSelectedTrack(trackJumpRequest.trackId);
+      setSelectedUnit('all');
+      setSelectedIeltsTopic('all');
+    }
+  }, [trackJumpRequest?.seq, trackJumpRequest?.trackId]);
 
   // Scroll to top only after the newly selected tab view commits.
   useEffect(() => {
@@ -591,6 +603,9 @@ export default function CatalogWorkspace({
               sets={sets}
               allCatalogSets={allCatalogSets}
               essentialTopics={essentialTopics}
+              learningProfile={learningProfile}
+              onOpenOnboardingGuide={onOpenOnboardingGuide}
+              onPreviewSet={handleOpenPreview}
               onCreateSet={() => {
                 if (isGuest) {
                   if (onOpenAuth) onOpenAuth('/home?tab=my-sets');

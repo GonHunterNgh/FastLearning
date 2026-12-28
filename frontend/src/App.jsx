@@ -5,6 +5,13 @@ import AppStatusBanners from './components/AppStatusBanners';
 import StudyModeStage from './components/StudyModeStage';
 import { fetchTodaySchedules } from './services/api';
 import {
+  getLearningProfile,
+  loadStudyPreferences,
+  saveLearningProfile,
+  shouldShowOnboardingGuide,
+  dismissOnboardingForSession,
+} from './services/studyPreferences';
+import {
   getSets,
   DEFAULT_GUEST_SETS,
   ALL_TEST_SETS,
@@ -309,6 +316,49 @@ export default function App() {
   const setIsPushOnboardOpen = useCallback((open) => (open ? openModal(MODAL_IDS.REMINDER_ONBOARDING) : closeModal(MODAL_IDS.REMINDER_ONBOARDING)), [openModal, closeModal]);
   const isVoiceOnboardOpen = isModalOpen(MODAL_IDS.VOICE_ONBOARDING);
   const setIsVoiceOnboardOpen = useCallback((open) => (open ? openModal(MODAL_IDS.VOICE_ONBOARDING) : closeModal(MODAL_IDS.VOICE_ONBOARDING)), [openModal, closeModal]);
+  const isOnboardingGuideOpen = isModalOpen(MODAL_IDS.ONBOARDING_GUIDE);
+  const learningOwner = String(currentUser?.id ?? 'guest');
+  const [learningProfile, setLearningProfile] = useState(() => getLearningProfile(learningOwner));
+  const [trackJumpRequest, setTrackJumpRequest] = useState({ seq: 0, trackId: '' });
+
+  useEffect(() => {
+    setLearningProfile(getLearningProfile(learningOwner));
+  }, [learningOwner]);
+
+  useEffect(() => {
+    const onPrefs = (e) => {
+      if (String(e?.detail?.userId ?? '') !== learningOwner) return;
+      setLearningProfile(getLearningProfile(learningOwner));
+    };
+    window.addEventListener('study:learning-profile', onPrefs);
+    return () => window.removeEventListener('study:learning-profile', onPrefs);
+  }, [learningOwner]);
+
+  const handleSaveLearningProfile = useCallback(async (partial) => {
+    const updated = await saveLearningProfile(partial, learningOwner);
+    setLearningProfile(updated);
+    return updated;
+  }, [learningOwner]);
+
+  const handleOpenOnboardingGuide = useCallback((initialPhase = 'goal') => {
+    if (!showLibrary) {
+      setShowLibrary(true);
+    }
+    openModal(MODAL_IDS.ONBOARDING_GUIDE, { initialPhase });
+  }, [showLibrary, openModal]);
+
+  const handleDismissOnboardingGuide = useCallback(({ permanent = false } = {}) => {
+    if (!permanent) {
+      dismissOnboardingForSession(learningOwner);
+    }
+    closeModal(MODAL_IDS.ONBOARDING_GUIDE);
+  }, [learningOwner, closeModal]);
+
+  const handleJumpRecommendedTrack = useCallback((trackId) => {
+    if (!trackId) return;
+    setShowLibrary(true);
+    setTrackJumpRequest((prev) => ({ seq: prev.seq + 1, trackId }));
+  }, []);
   const currentUserRef = useRef(currentUser);
   useEffect(() => {
     currentUserRef.current = currentUser;
@@ -2112,11 +2162,42 @@ export default function App() {
     startupGreetingEvaluatedRef.current = false;
   }
 
+  const onboardingEvaluatedOwnerRef = useRef(null);
+
+  useEffect(() => {
+    if (!isHydrated || !showLibrary || extensionLaunch) return;
+    if (currentUser?.role === 'admin' && adminViewMode === 'dashboard') return;
+    if (onboardingEvaluatedOwnerRef.current === learningOwner) return;
+
+    let cancelled = false;
+    loadStudyPreferences(learningOwner)
+      .then(() => {
+        if (cancelled) return;
+        onboardingEvaluatedOwnerRef.current = learningOwner;
+        setLearningProfile(getLearningProfile(learningOwner));
+        if (shouldShowOnboardingGuide(learningOwner)) {
+          openModal(MODAL_IDS.ONBOARDING_GUIDE, { initialPhase: 'goal' });
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        onboardingEvaluatedOwnerRef.current = learningOwner;
+        if (shouldShowOnboardingGuide(learningOwner)) {
+          openModal(MODAL_IDS.ONBOARDING_GUIDE, { initialPhase: 'goal' });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isHydrated, showLibrary, extensionLaunch, currentUser?.role, adminViewMode, learningOwner, openModal]);
+
   useEffect(() => {
     if (!currentUser || !isHydrated || startupGreetingEvaluatedRef.current) return;
     startupGreetingEvaluatedRef.current = true;
 
     if (extensionLaunch) return;
+    if (isOnboardingGuideOpen || shouldShowOnboardingGuide(learningOwner)) return;
 
     let greetingDismissed = false;
     try {
@@ -2139,7 +2220,7 @@ export default function App() {
     if (!voiceSelected && !isPushOnboardOpen) {
       openModal(MODAL_IDS.VOICE_ONBOARDING);
     }
-  }, [currentUser, isHydrated, extensionLaunch, dueSets.length, isVoiceOnboardOpen, isPushOnboardOpen, openModal]);
+  }, [currentUser, isHydrated, extensionLaunch, dueSets.length, isVoiceOnboardOpen, isPushOnboardOpen, isOnboardingGuideOpen, learningOwner, openModal]);
 
   const handleCloseDailyGreeting = useCallback(() => {
     try {
@@ -2213,6 +2294,14 @@ export default function App() {
         handleSelectMode(mode);
         handleCloseHelp();
       },
+      onOpenOnboardingGuide: handleOpenOnboardingGuide,
+    },
+    [MODAL_IDS.ONBOARDING_GUIDE]: {
+      initialProfile: learningProfile,
+      onSaveProfile: handleSaveLearningProfile,
+      onDismiss: handleDismissOnboardingGuide,
+      onClose: () => handleDismissOnboardingGuide({ permanent: false }),
+      onSelectTrack: handleJumpRecommendedTrack,
     },
     [MODAL_IDS.VOICE_ONBOARDING]: {
       onClose: () => {
@@ -2281,7 +2370,8 @@ export default function App() {
     handleSelectMode, handleSelectSet, handleSelectLibrarySetFromPalette, handleSelectFolderFromPalette,
     handleLookupDictionaryFromPalette, handleOpenShadowing, handleOpenHandsFree, setIsAnalyticsOpen, handleOpenCreateSet,
     handleOpenImport, handleToggleTheme, theme,
-    handlePushOnboardDone, simulatedDate, handleSetSimulatedDate, loadTodaySchedules, feedbackContext
+    handlePushOnboardDone, simulatedDate, handleSetSimulatedDate, loadTodaySchedules, feedbackContext,
+    learningProfile, handleSaveLearningProfile, handleDismissOnboardingGuide, handleJumpRecommendedTrack, handleOpenOnboardingGuide
   ]);
 
   return (
@@ -2441,6 +2531,9 @@ export default function App() {
                 sets={sets}
                 activeSetId={activeSet?.id}
                 activeFolderId={activeFolderId}
+                learningProfile={learningProfile}
+                trackJumpRequest={trackJumpRequest}
+                onOpenOnboardingGuide={handleOpenOnboardingGuide}
                 onOpenFeedback={() => handleOpenFeedback()}
                 onOpenSet={(id, mode) => {
                   const targetFolder = folders.find((f) => (f.setIds || []).includes(id));

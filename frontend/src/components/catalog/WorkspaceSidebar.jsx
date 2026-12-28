@@ -100,6 +100,7 @@ export default function WorkspaceSidebar({
 
           <button
             type="button"
+            data-tour="nav-catalog"
             className={`quizlet-sidebar-item quizlet-sidebar-nav-item ${subView === 'catalog' ? 'active' : ''}`}
             aria-current={subView === 'catalog' ? 'page' : undefined}
             onClick={() => onSwitchTab?.('catalog')}
@@ -113,6 +114,7 @@ export default function WorkspaceSidebar({
 
           <button
             type="button"
+            data-tour="nav-my-sets"
             className={`quizlet-sidebar-item quizlet-sidebar-nav-item ${isMySetsView ? 'active' : ''}`}
             aria-current={isMySetsView ? 'page' : undefined}
             onClick={() => onSwitchTab?.('my_sets')}
@@ -124,6 +126,7 @@ export default function WorkspaceSidebar({
 
           <button
             type="button"
+            data-tour="nav-dictionary"
             className={`quizlet-sidebar-item quizlet-sidebar-nav-item ${subView === 'dictionary' ? 'active' : ''}`}
             aria-current={subView === 'dictionary' ? 'page' : undefined}
             onClick={() => onSwitchTab?.('dictionary')}

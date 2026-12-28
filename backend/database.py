@@ -299,6 +299,12 @@ def apply_schema_migrations(target_engine=None) -> None:
         "user_lemma_progress": [
             ("lapse_count", "INTEGER NOT NULL DEFAULT 0"),
         ],
+        "study_preferences": [
+            ("learning_goal", "VARCHAR(32)"),
+            ("current_level", "VARCHAR(32)"),
+            ("target_level", "VARCHAR(32)"),
+            ("onboarding_guide_version", "INTEGER NOT NULL DEFAULT 0"),
+        ],
     }
 
     for table_name, cols in columns_to_ensure.items():

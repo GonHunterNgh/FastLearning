@@ -509,7 +509,14 @@ def link_legacy_account(
     legacy_pref = db.get(StudyPreference, legacy_user.id)
     if legacy_pref is not None:
         if db.get(StudyPreference, current_user.id) is None:
-            db.add(StudyPreference(user_id=current_user.id, daily_new_limit=legacy_pref.daily_new_limit))
+            db.add(StudyPreference(
+                user_id=current_user.id,
+                daily_new_limit=legacy_pref.daily_new_limit,
+                learning_goal=legacy_pref.learning_goal,
+                current_level=legacy_pref.current_level,
+                target_level=legacy_pref.target_level,
+                onboarding_guide_version=legacy_pref.onboarding_guide_version or 0,
+            ))
         db.delete(legacy_pref)
 
     suffix = f"_migrated_{current_user.id}"

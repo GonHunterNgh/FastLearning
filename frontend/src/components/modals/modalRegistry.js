@@ -12,6 +12,7 @@ export const MODAL_IDS = {
   HELP: 'help',
   VOICE_ONBOARDING: 'voice_onboarding',
   REMINDER_ONBOARDING: 'reminder_onboarding',
+  ONBOARDING_GUIDE: 'onboarding_guide',
   ADMIN: 'admin',
   FEEDBACK: 'feedback',
   HANDS_FREE: 'hands_free',
@@ -32,6 +33,7 @@ export const MODAL_COMPONENTS = {
   [MODAL_IDS.HELP]: React.lazy(() => import('../HelpModal.jsx')),
   [MODAL_IDS.VOICE_ONBOARDING]: React.lazy(() => import('../VoiceOnboardingModal.jsx')),
   [MODAL_IDS.REMINDER_ONBOARDING]: React.lazy(() => import('../ReminderOnboardingModal.jsx')),
+  [MODAL_IDS.ONBOARDING_GUIDE]: React.lazy(() => import('../OnboardingGuideModal.jsx')),
   [MODAL_IDS.ADMIN]: React.lazy(() => import('../AdminModal.jsx')),
   [MODAL_IDS.FEEDBACK]: React.lazy(() => import('../FeedbackModal.jsx')),
   [MODAL_IDS.HANDS_FREE]: React.lazy(() => import('../HandsFreeAudioModal.jsx')),
@@ -44,6 +46,7 @@ export const MODAL_COMPONENTS = {
  * Modal có mức ưu tiên cao hơn sẽ xuất hiện trước trong hàng đợi mở app.
  */
 export const STARTUP_MODAL_PRIORITIES = {
+  [MODAL_IDS.ONBOARDING_GUIDE]: 40,
   [MODAL_IDS.DAILY_DUE_GREETING]: 30,
   [MODAL_IDS.REMINDER_ONBOARDING]: 20,
   [MODAL_IDS.VOICE_ONBOARDING]: 10,

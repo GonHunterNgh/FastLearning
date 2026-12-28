@@ -1,9 +1,42 @@
 import { getAuthToken, getCurrentUser } from './auth.js';
 
+export const ONBOARDING_GUIDE_VERSION = 2;
+
 const currentOwner = () => String(getCurrentUser()?.id ?? 'guest');
 const validLimit = value => Number.isInteger(value) && value >= 0 && value <= 200;
 const cacheKey = userId => `quizfast_daily_new_limit__${userId}`;
+const profileCacheKey = userId => `quizfast_learning_profile_v2__${userId}`;
+const sessionDismissKey = userId => `quizfast_onboarding_session_dismissed_v2__${userId}`;
 const saveVersions = new Map();
+
+const DEFAULT_LEARNING_PROFILE = Object.freeze({
+  learningGoal: null,
+  currentLevel: null,
+  targetLevel: null,
+  onboardingGuideVersion: 0,
+});
+
+function normalizeLearningProfile(raw) {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_LEARNING_PROFILE };
+  const goal = typeof raw.learningGoal === 'string' && ['ielts', 'toeic', 'general'].includes(raw.learningGoal)
+    ? raw.learningGoal
+    : null;
+  const currentLevel = typeof raw.currentLevel === 'string' && raw.currentLevel.trim()
+    ? raw.currentLevel.trim().slice(0, 32)
+    : null;
+  const targetLevel = typeof raw.targetLevel === 'string' && raw.targetLevel.trim()
+    ? raw.targetLevel.trim().slice(0, 32)
+    : null;
+  const ver = Number.isInteger(raw.onboardingGuideVersion) && raw.onboardingGuideVersion >= 0
+    ? raw.onboardingGuideVersion
+    : 0;
+  return {
+    learningGoal: goal,
+    currentLevel,
+    targetLevel,
+    onboardingGuideVersion: ver,
+  };
+}
 
 export function getDailyNewLimit(userId = currentOwner()) {
   try {
@@ -15,14 +48,67 @@ export function getDailyNewLimit(userId = currentOwner()) {
   }
 }
 
+export function getLearningProfile(userId = currentOwner()) {
+  try {
+    const raw = localStorage.getItem(profileCacheKey(userId));
+    if (!raw) return { ...DEFAULT_LEARNING_PROFILE };
+    return normalizeLearningProfile(JSON.parse(raw));
+  } catch {
+    return { ...DEFAULT_LEARNING_PROFILE };
+  }
+}
+
+export function isOnboardingDismissedForSession(userId = currentOwner()) {
+  try {
+    return typeof sessionStorage !== 'undefined' && sessionStorage.getItem(sessionDismissKey(userId)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function dismissOnboardingForSession(userId = currentOwner()) {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(sessionDismissKey(userId), '1');
+    }
+  } catch {}
+}
+
+export function shouldShowOnboardingGuide(userId = currentOwner()) {
+  const profile = getLearningProfile(userId);
+  if ((profile.onboardingGuideVersion || 0) >= ONBOARDING_GUIDE_VERSION) return false;
+  if (isOnboardingDismissedForSession(userId)) return false;
+  return true;
+}
+
 export function notifyStudyPreferences(userId, dailyNewLimit) {
+  if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;
   window.dispatchEvent(new CustomEvent('study:preferences', {
     detail: { userId: String(userId), dailyNewLimit },
   }));
 }
 
-function cachePreferences(userId, dailyNewLimit) {
+export function notifyLearningProfile(userId, learningProfile = getLearningProfile(userId)) {
+  if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;
+  window.dispatchEvent(new CustomEvent('study:learning-profile', {
+    detail: { userId: String(userId), ...learningProfile },
+  }));
+}
+
+function cacheLearningProfile(userId, profile) {
+  const normalized = normalizeLearningProfile(profile);
+  try {
+    localStorage.setItem(profileCacheKey(userId), JSON.stringify(normalized));
+  } catch {}
+  return normalized;
+}
+
+function cachePreferences(userId, dailyNewLimit, profileOverride = null) {
   localStorage.setItem(cacheKey(userId), String(dailyNewLimit));
+  if (profileOverride) {
+    const profile = cacheLearningProfile(userId, profileOverride);
+    notifyLearningProfile(userId, profile);
+  }
   notifyStudyPreferences(userId, dailyNewLimit);
   return { dailyNewLimit };
 }
@@ -40,7 +126,13 @@ export async function loadStudyPreferences(userId = currentOwner()) {
     if (!response.ok) return cached();
     const data = await response.json();
     if (owner !== currentOwner() || token !== getAuthToken() || version !== saveVersions.get(owner) || !validLimit(data?.dailyNewLimit)) return cached();
-    return cachePreferences(owner, data.dailyNewLimit);
+    const hasProfileFields = (
+      'learningGoal' in data ||
+      'currentLevel' in data ||
+      'targetLevel' in data ||
+      'onboardingGuideVersion' in data
+    );
+    return cachePreferences(owner, data.dailyNewLimit, hasProfileFields ? data : null);
   } catch {
     return cached();
   }
@@ -69,4 +161,47 @@ export async function saveStudyPreferences(limit, userId = currentOwner()) {
   assertOwner();
   if (!validLimit(data?.dailyNewLimit)) throw new Error('Máy chủ trả về giới hạn không hợp lệ.');
   return cachePreferences(owner, data.dailyNewLimit);
+}
+
+export async function saveLearningProfile(partial, userId = currentOwner()) {
+  const owner = String(userId);
+  const token = getAuthToken();
+  const prev = getLearningProfile(owner);
+  const next = normalizeLearningProfile({ ...prev, ...partial });
+  const dailyNewLimit = getDailyNewLimit(owner);
+
+  saveVersions.set(owner, (saveVersions.get(owner) ?? 0) + 1);
+  cacheLearningProfile(owner, next);
+  notifyLearningProfile(owner, next);
+
+  if (owner === 'guest' || !token) {
+    return next;
+  }
+
+  const payload = {};
+  if ('learningGoal' in partial) payload.learningGoal = next.learningGoal;
+  if ('currentLevel' in partial) payload.currentLevel = next.currentLevel;
+  if ('targetLevel' in partial) payload.targetLevel = next.targetLevel;
+  if ('onboardingGuideVersion' in partial) payload.onboardingGuideVersion = next.onboardingGuideVersion;
+
+  if (Object.keys(payload).length === 0) return next;
+
+  try {
+    const response = await fetch('/api/study/preferences', {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (response.ok) {
+      const data = await response.json();
+      if (owner === currentOwner()) {
+        const synced = cacheLearningProfile(owner, data);
+        notifyLearningProfile(owner, synced);
+        return synced;
+      }
+    }
+  } catch {
+    // Keep optimistic local cache if offline; will sync on next update
+  }
+  return next;
 }

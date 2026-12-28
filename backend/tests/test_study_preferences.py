@@ -42,7 +42,13 @@ def test_default_does_not_create_row(accounts):
     with closing(TestClient(app)) as client:
         response = client.get(URL, headers=headers)
     assert response.status_code == 200
-    assert response.json() == {"dailyNewLimit": 20}
+    assert response.json() == {
+        "dailyNewLimit": 20,
+        "learningGoal": None,
+        "currentLevel": None,
+        "targetLevel": None,
+        "onboardingGuideVersion": 0,
+    }
     with SessionLocal() as db:
         assert db.get(models.StudyPreference, user_id) is None
 
@@ -56,10 +62,10 @@ def test_save_reload_idempotence_and_account_isolation(accounts, limit):
             response = client.put(URL, headers=headers, json={
                 "dailyNewLimit": limit, "user_id": other_id})
             assert response.status_code == 200
-            assert response.json() == {"dailyNewLimit": limit}
+            assert response.json()["dailyNewLimit"] == limit
     with closing(TestClient(app)) as another_device:
-        assert another_device.get(URL, headers=headers).json() == {"dailyNewLimit": limit}
-        assert another_device.get(URL, headers=other_headers).json() == {"dailyNewLimit": 20}
+        assert another_device.get(URL, headers=headers).json()["dailyNewLimit"] == limit
+        assert another_device.get(URL, headers=other_headers).json()["dailyNewLimit"] == 20
     with SessionLocal() as db:
         assert db.get(models.StudyPreference, user_id).daily_new_limit == limit
         assert db.get(models.StudyPreference, other_id) is None
@@ -121,3 +127,40 @@ def test_orm_user_delete_cascades(accounts):
         db.commit()
     with SessionLocal() as db:
         assert db.get(models.StudyPreference, user_id) is None
+
+
+def test_learning_profile_sync_preserves_daily_limit_and_validates_goal(accounts):
+    user_id, headers = accounts[0]
+    with closing(TestClient(app)) as client:
+        assert client.put(URL, headers=headers, json={"dailyNewLimit": 35}).status_code == 200
+        res = client.put(
+            URL,
+            headers=headers,
+            json={
+                "learningGoal": "ielts",
+                "currentLevel": "ielts_4_5",
+                "targetLevel": "ielts_7_0",
+                "onboardingGuideVersion": 2,
+            },
+        )
+        assert res.status_code == 200
+        assert res.json() == {
+            "dailyNewLimit": 35,
+            "learningGoal": "ielts",
+            "currentLevel": "ielts_4_5",
+            "targetLevel": "ielts_7_0",
+            "onboardingGuideVersion": 2,
+        }
+        # Updating dailyNewLimit must not clobber learning profile
+        res2 = client.put(URL, headers=headers, json={"dailyNewLimit": 40})
+        assert res2.status_code == 200
+        assert res2.json()["learningGoal"] == "ielts"
+        assert res2.json()["onboardingGuideVersion"] == 2
+        # Invalid learningGoal rejected
+        bad = client.put(URL, headers=headers, json={"learningGoal": "invalid_goal"})
+        assert bad.status_code == 422
+    with SessionLocal() as db:
+        pref = db.get(models.StudyPreference, user_id)
+        assert pref.daily_new_limit == 40
+        assert pref.learning_goal == "ielts"
+        assert pref.onboarding_guide_version == 2

@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { buildLearningRoadmap, pickRecommendedSets } from '../../services/learningRoadmap';
 
 function DeckIllustration({ kind }) {
   switch (kind) {
@@ -124,11 +125,19 @@ export default function WarmPaperCatalogOverview({
   sets = [],
   allCatalogSets = [],
   essentialTopics = [],
+  learningProfile = null,
+  onOpenOnboardingGuide,
+  onPreviewSet,
   onCreateSet,
   onOpenMySets,
   onSelectTrack,
   onOpenTopicView,
 }) {
+  const roadmap = useMemo(() => buildLearningRoadmap(learningProfile), [learningProfile]);
+  const recommendedSets = useMemo(
+    () => pickRecommendedSets(roadmap, allCatalogSets, 3),
+    [roadmap, allCatalogSets]
+  );
   const personalStats = useMemo(() => {
     let totalWords = 0;
     let learnedWords = 0;
@@ -178,6 +187,105 @@ export default function WarmPaperCatalogOverview({
 
   return (
     <section className="qf-catalog-shell" aria-label="Bộ từ vựng đề xuất">
+      {/* Personalized Study Roadmap & Recommended Decks */}
+      {roadmap ? (
+        <div className="qf-roadmap-banner" aria-label="Lộ trình học đề xuất theo mục tiêu">
+          <div className="qf-roadmap-banner-top">
+            <div>
+              <div className="qf-roadmap-banner-kicker">
+                {roadmap.goal.icon} Lộ trình {roadmap.goal.label} của bạn
+              </div>
+              <h2 className="qf-roadmap-banner-title">
+                {roadmap.currentLabel} → {roadmap.targetLabel}
+              </h2>
+              <p className="qf-roadmap-banner-sub">
+                Các bộ từ được sắp xếp đúng theo trình độ hiện tại và mục tiêu bạn đã chọn.
+              </p>
+            </div>
+            <div className="qf-roadmap-banner-actions">
+              {typeof onOpenOnboardingGuide === 'function' && (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => onOpenOnboardingGuide('tour')}
+                  >
+                    Xem HDSD
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => onOpenOnboardingGuide('goal')}
+                  >
+                    Đổi mục tiêu
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          <div className="qf-roadmap-cards">
+            {(recommendedSets.length > 0 ? recommendedSets : roadmap.phases).map((item, idx) => {
+              const isConcreteSet = Boolean(item.id && item.track && typeof item.title === 'string' && item.recommendStep);
+              if (isConcreteSet) {
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="qf-roadmap-rec-card"
+                    onClick={() => (onPreviewSet ? onPreviewSet(item) : onSelectTrack?.(item.track))}
+                  >
+                    <div>
+                      <div className="qf-roadmap-rec-top">
+                        <span className="qf-roadmap-rec-badge">Bước {item.recommendStep} · {item.recommendTag}</span>
+                        <span className="qf-roadmap-rec-cefr">{item.lemmaCount || 0} từ</span>
+                      </div>
+                      <h3 className="qf-roadmap-rec-title" style={{ marginTop: 6 }}>{item.title}</h3>
+                      <p className="qf-roadmap-rec-reason">{item.recommendReason}</p>
+                    </div>
+                    <span className="qf-roadmap-rec-cta">Mở bộ từ đề xuất →</span>
+                  </button>
+                );
+              }
+              return (
+                <button
+                  key={item.trackId || idx}
+                  type="button"
+                  className="qf-roadmap-rec-card"
+                  onClick={() => onSelectTrack && onSelectTrack(item.trackId)}
+                >
+                  <div>
+                    <div className="qf-roadmap-rec-top">
+                      <span className="qf-roadmap-rec-badge">Bước {item.step} · {item.tag}</span>
+                      <span className="qf-roadmap-rec-cefr">{item.track?.badge}</span>
+                    </div>
+                    <h3 className="qf-roadmap-rec-title" style={{ marginTop: 6 }}>{item.track?.title}</h3>
+                    <p className="qf-roadmap-rec-reason">{item.reason}</p>
+                  </div>
+                  <span className="qf-roadmap-rec-cta">Xem lộ trình →</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        typeof onOpenOnboardingGuide === 'function' && (
+          <div className="qf-roadmap-banner" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+            <div>
+              <div className="qf-roadmap-banner-kicker">🎯 Cá nhân hóa lộ trình học</div>
+              <h2 className="qf-roadmap-banner-title" style={{ fontSize: 15.5 }}>
+                Chọn mục tiêu IELTS, TOEIC hoặc Giao tiếp để nhận bộ từ đề xuất
+              </h2>
+            </div>
+            <div className="qf-roadmap-banner-actions">
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => onOpenOnboardingGuide('goal')}>
+                Thiết lập mục tiêu &amp; Xem HDSD
+              </button>
+            </div>
+          </div>
+        )
+      )}
+
       <div className="qf-catalog-header">
         <h2 className="qf-catalog-title">Bộ từ vựng đề xuất</h2>
         <span className="qf-catalog-count">{totalCollections} bộ</span>
@@ -206,7 +314,7 @@ export default function WarmPaperCatalogOverview({
         </div>
 
         <div className="qf-hero-deck-foot">
-          <button type="button" className="qf-hero-create-btn" onClick={onCreateSet}>
+          <button type="button" data-tour="create-set" className="qf-hero-create-btn" onClick={onCreateSet}>
             + Tạo từ vựng
           </button>
           <button type="button" className="qf-hero-open-link" onClick={onOpenMySets}>

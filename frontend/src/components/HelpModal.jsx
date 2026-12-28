@@ -3,7 +3,7 @@ import { X, Star, Volume2, Keyboard, Sparkles } from 'lucide-react';
 import { useModalGuards } from '../hooks/useModalGuards';
 import QuizFastModeShowcase from '../stageshow/QuizFastModeShowcase.jsx';
 
-export default function HelpModal({ isOpen, onClose, onSelectMode }) {
+export default function HelpModal({ isOpen, onClose, onSelectMode, onOpenOnboardingGuide }) {
   useModalGuards(isOpen, onClose);
 
   if (!isOpen) return null;
@@ -83,7 +83,19 @@ export default function HelpModal({ isOpen, onClose, onSelectMode }) {
           </section>
         </div>
 
-        <div className="modal-footer">
+        <div className="modal-footer" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          {typeof onOpenOnboardingGuide === 'function' ? (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                onClose();
+                onOpenOnboardingGuide('goal');
+              }}
+            >
+              Hướng dẫn từng nút &amp; Đổi mục tiêu
+            </button>
+          ) : <span />}
           <button type="button" className="btn btn-primary" onClick={onClose}>
             Đã hiểu
           </button>
