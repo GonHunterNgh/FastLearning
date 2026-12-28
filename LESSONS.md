@@ -1,7 +1,22 @@
 # LESSONS.md — Cross-Session Technical Lessons & Gotchas
 
 > Format: `- [YYYY-MM-DD] [Scope/Module] Root Cause -> Fix & Prevention`
-> Rule: Check this file before making changes in these areas. Never repeat the same mistake.
+> Rule: **Đọc bảng Index bên dưới trước khi sửa bất kỳ khu vực nào.** Chỉ đọc/grep đúng khu vực chuẩn bị sửa — KHÔNG đọc toàn bộ file.
+
+## 🧭 Mục lục Tra cứu Nhanh theo Khu vực (Topic Index)
+
+| Khu vực chuẩn bị sửa | Lệnh lọc nhanh đúng khu vực | Mục / Dòng tham chiếu nhanh |
+|---|---|---|
+| **Audio / TTS / Kokoro / Prefetch** | `grep -n -i -E "Audio|TTS|Kokoro|Prefetch|IPA" LESSONS.md` | Top entries + `## Azure TTS & Audio Caching` |
+| **Backend / Auth / Security / Rate-Limit** | `grep -n -i -E "Backend|Auth|Security|Token|Revok|Lockout|SQLite|Event-Loop" LESSONS.md` | Top entries + `## Auth, Security & Architecture` |
+| **Frontend / UI / Mobile / iOS / Modals** | `grep -n -i -E "Frontend|UI|UX|Mobile|Modal|Dialog|Header|Responsive|CSS" LESSONS.md` | Top entries + `## Frontend UI/UX & Vite Compiler` |
+| **Storage / Sync / IndexedDB / Study SRS** | `grep -n -i -E "Storage|Sync|IDB|Delta|Hydration|Study|SRS|Fork" LESSONS.md` | Top entries + `## Multi-User Pipeline P0–P2` |
+| **Extension / Wiktionary / Scraper** | `grep -n -i -E "Extension|Wiktionary|Quizlet|Lookup|Packag" LESSONS.md` | Top entries (`[Extension/...]`) |
+| **Ops / Deploy / Nginx / CI / Push** | `grep -n -i -E "Ops|Nginx|CI|Deploy|Proxy|PWA|Push|Reminder" LESSONS.md` | Top entries + `## L21` + cuối file |
+
+---
+
+- [2026-12-28] [Feedback/UTC-Timezone] SQLite/SQLAlchemy naive `datetime.utcnow()` serialized via `.isoformat()` without `'Z'` caused browsers in UTC+7 to parse newly submitted feedback as 7 hours old -> Always append `'Z'` for naive datetimes in backend JSON responses AND normalize naive ISO strings as UTC in `formatRelativeTime()`.
 
 - [2026-11-28] [Vocabulary Library/Function-Word Curation] The enrichment pipeline defaulted missing POS to `n`, accepted the first dictionary gloss without checking intended usage, and published generic fallback examples for common function words -> Keep reviewed, word-keyed overrides in the canonical seed, apply them after enriched-cache data, preserve legacy lemma IDs while correcting POS/content, and verify the generated seed remains in sync.
 - [2026-11-26] [AudioEngine/Kokoro & 401/In-Flight Isolation] `kokoroClient.subscribe` emits `{ status, progress, error }` objects rather than strings (so `status === 'ready'` in `audioEngine.js` never cleared `_kokoroErrorCache`), unguarded 401 handlers kicked users after sliding token rotation or wiped guest partitions, and sharing `play()`'s `AbortController` with Azure fallback caused `stop()` to abort prewarm/concurrent callers -> Unwrap `state?.status` in subscribers, attach `.catch(() => {})` on `Promise.race` Kokoro promises, snapshot `sentToken` per request (single-owner `clearAuthSession` in `App.jsx`, 1-shot foreground rotation retry), isolate per-call `playController` via `_raceWithSignal` over a single `azureKey` `_getOrCreateAzureFetch` registry (with internal timeouts + IDB `onblocked`/2s timeout), and pair `SpellingMode` `queueDeckKey` / `LearnMode` composite keys (`setId:originSetId:id:idx`).
