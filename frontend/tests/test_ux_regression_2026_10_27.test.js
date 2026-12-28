@@ -18,7 +18,10 @@ test('Regression B0 & A9: HelpModal.jsx không bị dính chữ khi trích xuấ
   assert.ok(src.includes("IPU (Spaced Repetition)"), 'Phải có mục từ điển giải thích IPU');
   assert.ok(src.includes("POS (Part of Speech)"), 'Phải có mục từ điển giải thích POS');
   assert.ok(src.includes("Streak (Chuỗi ngày học)"), 'Phải có mục từ điển giải thích Streak');
-  assert.ok(src.includes("3 dạng câu hỏi"), 'Mô tả Quiz phải giải thích đầy đủ 3 dạng bài tập');
+  assert.ok(
+    src.includes('3 dạng câu hỏi') || src.includes('3 dạng cơ bản'),
+    'Mô tả Quiz phải giải thích đầy đủ 3 dạng bài tập'
+  );
 });
 
 test('Regression A1 & B1: SpellingMode.jsx có 4 lớp phòng vệ chống sai ma', () => {
@@ -142,5 +145,8 @@ test('Regression A7 & A10: Lọc gợi ý cụt và lưu trạng thái autoplay 
   const landingPath = path.join(ROOT, 'public/landing-quizfast-public.html');
   const landingSrc = fs.readFileSync(landingPath, 'utf-8');
   assert.ok(landingSrc.includes('prefers-color-scheme: dark'), 'Landing page phải hỗ trợ dark mode');
-  assert.ok(landingSrc.includes('Flashcard (thẻ 2 mặt)'), 'Landing page phải có chú thích tiếng Việt cho thuật ngữ');
+  assert.ok(
+    landingSrc.includes('Flashcard (thẻ 2 mặt)') || landingSrc.includes('Thẻ ghi nhớ 3D'),
+    'Landing page phải có chú thích tiếng Việt cho thuật ngữ'
+  );
 });

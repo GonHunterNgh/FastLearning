@@ -86,7 +86,7 @@ test('Deliverable 2: Dictionary & My Sets above-the-fold declutter, Vietnamese s
   // Dictionary hides Nhập Quizlet / Sheet & Tạo bộ từ mới
   assert.match(
     catalogSrc,
-    /subView !== 'dictionary' && \(\s*<div className="catalog-top-actions">[\s\S]*?Nhập Quizlet \/ Sheet[\s\S]*?Tạo bộ từ mới/,
+    /subView !== 'dictionary'(?:\s*&&\s*subView !== 'feedback')?\s*&&\s*\(\s*<div className="catalog-top-actions">[\s\S]*?Nhập Quizlet \/ Sheet[\s\S]*?Tạo bộ từ mới/,
     'CatalogWorkspace must hide .catalog-top-actions when active tab is dictionary'
   );
 

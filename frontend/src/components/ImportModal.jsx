@@ -486,7 +486,7 @@ export default function ImportModal({
               let cleanDef = String(t.definition || '').trim();
               let example = t.example || parsed.exampleText || '';
               if (!example && cleanDef) {
-                const exMatch = cleanDef.match(/^(?:(.*?)(?:\s*[|\n;–—]\s*|\s+-\s+|\s+))?(?:ví\s*dụ|example|ex)\s*[:：]\s*(.+)$/i);
+                const exMatch = cleanDef.match(/^(?:([\s\S]*?)(?:\s*[|\n;–—]\s*|\s+-\s+|\s+))?(?:ví\s*dụ|example|ex)\s*[:：]\s*([\s\S]+)$/i);
                 if (exMatch && exMatch[2]?.trim()) {
                   cleanDef = (exMatch[1] || '').replace(/[|;\-–—\s]+$/, '').trim() || cleanDef;
                   example = exMatch[2].trim();

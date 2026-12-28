@@ -42,3 +42,12 @@ test('CatalogWorkspace, WorkspaceSidebar, and App wire feedback as a dedicated s
   assert.match(app, /feedbackJumpSeq=\{feedbackJumpSeq\}/, 'App.jsx must pass feedbackJumpSeq to CatalogWorkspace');
   assert.match(api, /export async function fetchCommunityFeedbacks/, 'api.js must export fetchCommunityFeedbacks');
 });
+
+test('FeedbackModal defaults isPublic to false (opt-in) and discloses author name visibility', () => {
+  const modal = readSrc('src/components/FeedbackModal.jsx');
+  assert.match(modal, /useState\(false\)/, 'FeedbackModal must initialize isPublic to false (opt-in)');
+  assert.match(modal, /setIsPublic\(false\)/, 'FeedbackModal must reset isPublic to false on open');
+  assert.doesNotMatch(modal, /useState\(true\)\s*;[\s\S]*?isPublic|isPublic,\s*setIsPublic\]\s*=\s*useState\(true\)/);
+  assert.doesNotMatch(modal, /setIsPublic\(true\)/, 'FeedbackModal must not default-check public visibility');
+  assert.match(modal, /tên hiển thị của bạn/, 'Checkbox label must clarify that display name will be shown');
+});
