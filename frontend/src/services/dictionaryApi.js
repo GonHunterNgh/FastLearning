@@ -89,6 +89,8 @@ const POS_ALIAS_MAP = {
   pronoun: 'pron',
 };
 
+const KNOWN_POS_TAGS = new Set(['n', 'v', 'adj', 'adv', 'prep', 'conj', 'pron', 'phr', 'idiom', 'det', 'interj']);
+
 export function normalizePosTag(pos) {
   const clean = String(pos || '').trim().toLowerCase().replace(/\.+$/, '');
   return POS_ALIAS_MAP[clean] || clean;
@@ -109,8 +111,11 @@ export function isDuplicateDictionaryCard(cards, entry) {
     let cardPos = normalizePosTag(c?.pos);
     const legacyMatch = rawTerm.match(/^(.+?)\s*\(([^)]+)\)$/);
     if (legacyMatch) {
-      cardHeadword = legacyMatch[1].trim();
-      if (!cardPos) cardPos = normalizePosTag(legacyMatch[2]);
+      const candidatePos = normalizePosTag(legacyMatch[2]);
+      if (KNOWN_POS_TAGS.has(candidatePos)) {
+        cardHeadword = legacyMatch[1].trim();
+        if (!cardPos) cardPos = candidatePos;
+      }
     }
     if (cardHeadword !== normWord) return false;
     return !normEntryPos || !cardPos || cardPos === normEntryPos;

@@ -68,7 +68,7 @@ export default function HelpModal({ isOpen, onClose, onSelectMode }) {
               <div><strong style={{ color: 'var(--text-primary)' }}>IPU (Spaced Repetition):</strong> Lịch giãn cách thông minh SRS (1, 2, 4, 7, 14, 28 ngày) giúp ôn tập ngay trước khi quên.</div>
               <div><strong style={{ color: 'var(--text-primary)' }}>POS (Part of Speech):</strong> Từ loại như (n) danh từ, (v) động từ, (adj) tính từ, (adv) trạng từ.</div>
               <div><strong style={{ color: 'var(--text-primary)' }}>Streak (Chuỗi ngày học):</strong> Số ngày liên tiếp bạn duy trì học tập từ vựng mỗi ngày.</div>
-              <div style={{ gridColumn: '1 / -1' }}><strong style={{ color: 'var(--text-primary)' }}>Trắc nghiệm (Quiz):</strong> Kiểm tra đa dạng với 3 dạng câu hỏi: trắc nghiệm 4 lựa chọn, đúng / sai và cụm từ / họ từ.</div>
+              <div style={{ gridColumn: '1 / -1' }}><strong style={{ color: 'var(--text-primary)' }}>Trắc nghiệm (Quiz):</strong> 3 dạng cơ bản (trắc nghiệm 4 lựa chọn, đúng / sai, điền câu) cùng 2 dạng bổ sung (cụm từ, họ từ) khi bộ thẻ có dữ liệu từ điển.</div>
               <div style={{ gridColumn: '1 / -1' }}><strong style={{ color: 'var(--text-primary)' }}>Lưu ý phiên học:</strong> Xáo trộn thẻ và lịch sử Hoàn tác áp dụng trong phiên học hiện tại.</div>
             </div>
           </section>

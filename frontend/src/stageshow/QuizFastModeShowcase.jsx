@@ -115,7 +115,7 @@ export default function QuizFastModeShowcase({ onSelectMode }) {
           </span>
         </div>
         <p className="qf-bento-desc">
-          3 dạng câu hỏi phong phú: Trắc nghiệm 4 đáp án, Đúng / Sai, Cụm từ &amp; Họ từ.
+          3 dạng cơ bản (4 đáp án, Đúng / Sai, Điền câu) và Cụm từ / Họ từ khi thẻ có dữ liệu từ điển.
         </p>
         <div className="qf-bento-preview-box">
           <div style={{ width: '90%', display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -131,9 +131,10 @@ export default function QuizFastModeShowcase({ onSelectMode }) {
       </div>
 
       {/* Tile 5: Luyện nói (Shadowing Mode) */}
-      <div
+      <button
+        type="button"
         className="qf-bento-tile"
-        style={{ gridColumn: '1 / -1' }}
+        style={{ gridColumn: '1 / -1', textAlign: 'left', font: 'inherit', width: '100%' }}
         onClick={() => handleModeClick('shadowing')}
         title="Vào Luyện nói (Shadowing)"
       >
@@ -149,7 +150,7 @@ export default function QuizFastModeShowcase({ onSelectMode }) {
         <p className="qf-bento-desc">
           Nghe mẫu bản xứ, đọc nhại theo câu ví dụ và chấm điểm phát âm trực tiếp trên trình duyệt (0đ).
         </p>
-      </div>
+      </button>
     </div>
   );
 }

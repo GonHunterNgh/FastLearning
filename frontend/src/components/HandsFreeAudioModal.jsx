@@ -12,7 +12,7 @@ import {
   Sun,
 } from 'lucide-react';
 import audioPlayerEngine from '../services/audioPlayerEngine';
-import { parseCardContent } from '../services/termParser';
+import { parseCardContent, resolvePos } from '../services/termParser';
 import { useModalGuards } from '../hooks/useModalGuards';
 
 const RECALL_PAUSE_OPTIONS = [
@@ -94,6 +94,7 @@ export default function HandsFreeAudioModal({
 
   const currentCard = playerState.currentCard;
   const parsed = currentCard ? parseCardContent(currentCard.term) : null;
+  const displayPos = parsed?.pos || resolvePos(currentCard?.pos);
   const progressPercent = playerState.totalCards > 0
     ? Math.round(((playerState.currentIndex + 1) / playerState.totalCards) * 100)
     : 0;
@@ -277,7 +278,7 @@ export default function HandsFreeAudioModal({
                 }}
               >
                 <span>{parsed?.cleanWord || playerState.headword}</span>
-                {parsed?.pos && (
+                {displayPos && (
                   <span
                     style={{
                       fontSize: 13,
@@ -289,7 +290,7 @@ export default function HandsFreeAudioModal({
                       borderRadius: 8,
                     }}
                   >
-                    ({parsed.pos.tag})
+                    ({displayPos.tag})
                   </span>
                 )}
               </div>
