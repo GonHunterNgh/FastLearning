@@ -545,7 +545,7 @@ export function setActiveSetId(id, userId = null) {
 }
 
 export const STUDIO_VOICES = [
-  { id: 'us-female', label: '🇺🇸 Nữ Mỹ (Mặc định)', lang: 'en-us', previewFile: '/audio/previews/af_heart.wav', previewPrefix: 'af_heart' },
+  { id: 'us-female', label: '🇺🇸 Nữ Mỹ (Mặc định)', lang: 'en-us', previewFile: '/audio/previews/af_bella.wav', previewPrefix: 'af_bella' },
   { id: 'uk-female', label: '🇬🇧 Nữ Anh', lang: 'en-gb', previewFile: '/audio/previews/bf_emma.wav', previewPrefix: 'bf_emma' },
 ];
 

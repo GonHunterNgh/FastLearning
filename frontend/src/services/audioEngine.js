@@ -1228,7 +1228,7 @@ export class AudioEngine {
 
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
     const { voice, emotion, rate, hasByok } = this._resolveVoiceParams(settings, customOptions);
-    // Azure BYOK applies rate server-side via SSML; Kokoro/Server Studio adjusts speed client-side.
+    // Azure BYOK applies rate server-side via SSML; Server Studio adjusts speed client-side.
     const clientSpeed = hasByok ? 1.0 : this._parsePlaybackSpeed(rate);
 
     if (customOptions.preferHumanWord && !customOptions.skipHumanAudio) {
