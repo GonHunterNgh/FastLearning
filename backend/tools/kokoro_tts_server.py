@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import gc
 import os
 import subprocess
 import time
@@ -27,12 +28,20 @@ os.environ.setdefault("ONNXRUNTIME_INTRA_OP_NUM_THREADS", "2")
 
 MODEL_PATH = Path(os.getenv("KOKORO_MODEL_PATH", "/opt/quizfast/models/kokoro-v1.0.int8.onnx"))
 VOICES_PATH = Path(os.getenv("KOKORO_VOICES_PATH", "/opt/quizfast/models/voices-v1.0.bin"))
+VI_MODEL_DIR = Path(os.getenv("KOKORO_VI_MODEL_DIR", "/opt/quizfast/models/kokoro-vi"))
+VI_MODEL_PATH = Path(os.getenv("KOKORO_VI_MODEL_PATH", str(VI_MODEL_DIR / "kokoro_vi.onnx")))
+VI_VOICES_PATH = Path(os.getenv("KOKORO_VI_VOICES_PATH", str(VI_MODEL_DIR / "voices.bin")))
+VI_IDLE_UNLOAD_SECONDS = max(60, int(os.getenv("KOKORO_VI_IDLE_UNLOAD_SECONDS", "600")))
 MP3_BITRATE = os.getenv("KOKORO_MP3_BITRATE", "64k")
 ALLOWED_VOICES = {"af_bella", "af_heart", "bf_emma"}
+ALLOWED_VI_VOICES = {"diem_trinh", "mai_linh", "ngoc_huyen", "hung_thinh"}
+DEFAULT_VI_VOICE = "diem_trinh"
 
 app = FastAPI(title="QuizFast Kokoro TTS Service", docs_url=None, redoc_url=None)
 
 _kokoro_instance: Any = None
+_kokoro_vi_instance: Any = None
+_vi_last_used_at: float = 0.0
 _synth_lock = asyncio.Lock()
 
 
@@ -83,6 +92,66 @@ def _pcm_to_mp3(samples, sample_rate: int = 24000) -> bytes:
     return proc.stdout
 
 
+def _load_kokoro_vi():
+    """Lazy-load Kokoro-Vietnamese ONNX only when Hands-Free requests Vietnamese audio."""
+    global _kokoro_vi_instance, _vi_last_used_at
+    _vi_last_used_at = time.monotonic()
+    if _kokoro_vi_instance is not None:
+        return _kokoro_vi_instance
+
+    # Prefer official iamdinhthuan/Kokoro-Vietnamese package if installed
+    try:
+        from kokoro_vietnamese import KokoroVietnamese  # type: ignore
+
+        kwargs: dict[str, Any] = {"device": "cpu", "voice": DEFAULT_VI_VOICE}
+        if VI_MODEL_PATH.exists():
+            kwargs["model_path"] = str(VI_MODEL_PATH)
+        _kokoro_vi_instance = ("kokoro_vietnamese", KokoroVietnamese(**kwargs))
+        return _kokoro_vi_instance
+    except ImportError:
+        pass
+
+    # Fallback: direct kokoro-onnx with exported kokoro_vi.onnx + voices.bin
+    if VI_MODEL_PATH.exists() and VI_VOICES_PATH.exists():
+        from kokoro_onnx import Kokoro  # type: ignore
+
+        _kokoro_vi_instance = ("kokoro_onnx", Kokoro(str(VI_MODEL_PATH), str(VI_VOICES_PATH)))
+        return _kokoro_vi_instance
+
+    raise RuntimeError(
+        f"Kokoro-Vietnamese model not installed ({VI_MODEL_PATH}). "
+        "Run install-kokoro-vps.sh --with-vietnamese."
+    )
+
+
+def _unload_kokoro_vi_if_idle() -> bool:
+    global _kokoro_vi_instance
+    if _kokoro_vi_instance is None:
+        return False
+    if (time.monotonic() - _vi_last_used_at) < VI_IDLE_UNLOAD_SECONDS:
+        return False
+    _kokoro_vi_instance = None
+    gc.collect()
+    return True
+
+
+def _synthesize_vi_sync(text: str, voice: str, speed: float) -> tuple[bytes, float]:
+    global _vi_last_used_at
+    t0 = time.perf_counter()
+    backend_kind, engine = _load_kokoro_vi()
+    _vi_last_used_at = time.monotonic()
+
+    if backend_kind == "kokoro_vietnamese":
+        audio, _phonemes = engine.synthesize(text, voice=voice, speed=speed)
+        sample_rate = 24000
+    else:
+        audio, sample_rate = engine.create(text, voice=voice, speed=speed, lang="vi")
+
+    mp3_bytes = _pcm_to_mp3(audio, sample_rate)
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    return mp3_bytes, elapsed_ms
+
+
 def _synthesize_sync(text: str, voice: str, speed: float, lang: str) -> tuple[bytes, float]:
     t0 = time.perf_counter()
     kokoro = _load_kokoro()
@@ -100,8 +169,16 @@ class SynthRequest(BaseModel):
     ipa: str | None = Field(None, max_length=200)
 
 
+async def _vi_idle_reaper():
+    while True:
+        await asyncio.sleep(60)
+        async with _synth_lock:
+            _unload_kokoro_vi_if_idle()
+
+
 @app.on_event("startup")
 async def _warmup():
+    asyncio.create_task(_vi_idle_reaper())
     try:
         await asyncio.to_thread(_load_kokoro)
     except Exception as exc:
@@ -116,16 +193,36 @@ async def health():
         "ready": ready,
         "model": MODEL_PATH.name,
         "voices": sorted(ALLOWED_VOICES),
+        "vietnamese_available": VI_MODEL_PATH.exists(),
+        "vietnamese_loaded": _kokoro_vi_instance is not None,
+        "vietnamese_voices": sorted(ALLOWED_VI_VOICES),
     }
 
 
 @app.post("/synthesize")
 async def synthesize(req: SynthRequest):
-    voice = req.voice if req.voice in ALLOWED_VOICES else "af_bella"
-    lang = "en-gb" if voice.startswith("b") else "en-us"
     text = req.text.strip()
     if not text:
         raise HTTPException(status_code=400, detail="Empty text")
+
+    is_vi = req.lang.strip().lower().startswith("vi") or req.voice in ALLOWED_VI_VOICES
+    if is_vi:
+        vi_voice = req.voice if req.voice in ALLOWED_VI_VOICES else DEFAULT_VI_VOICE
+        async with _synth_lock:
+            try:
+                mp3_bytes, elapsed_ms = await asyncio.to_thread(
+                    _synthesize_vi_sync, text, vi_voice, req.speed
+                )
+            except Exception as exc:
+                raise HTTPException(status_code=503, detail=f"Kokoro-VI synthesis unavailable: {exc}") from exc
+        return Response(
+            content=mp3_bytes,
+            media_type="audio/mpeg",
+            headers={"X-Synth-Ms": f"{elapsed_ms:.1f}", "X-Kokoro-Voice": vi_voice, "X-Kokoro-Lang": "vi"},
+        )
+
+    voice = req.voice if req.voice in ALLOWED_VOICES else "af_bella"
+    lang = "en-gb" if voice.startswith("b") else "en-us"
     async with _synth_lock:
         try:
             mp3_bytes, elapsed_ms = await asyncio.to_thread(

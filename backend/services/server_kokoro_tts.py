@@ -25,11 +25,15 @@ from services.tts_service import (
 logger = logging.getLogger(__name__)
 
 SERVER_KOKORO_VOICES: tuple[str, ...] = ("af_bella", "af_heart", "bf_emma")
+SERVER_KOKORO_VI_VOICES: tuple[str, ...] = ("diem_trinh", "mai_linh", "ngoc_huyen", "hung_thinh")
+DEFAULT_KOKORO_VI_VOICE = "diem_trinh"
 
 PUBLIC_VOICE_ALIASES: dict[str, str] = {
     "us-female": "af_bella",
     "us-female-alt": "af_heart",
     "uk-female": "bf_emma",
+    "vi-female": DEFAULT_KOKORO_VI_VOICE,
+    "vi_female": DEFAULT_KOKORO_VI_VOICE,
 }
 
 SERVER_KOKORO_VOICE_META: list[dict[str, str]] = [
@@ -54,16 +58,21 @@ def is_server_kokoro_enabled() -> bool:
     return bool(getattr(config, "KOKORO_TTS_URL", ""))
 
 
+def is_kokoro_vi_voice(voice: str | None) -> bool:
+    v = str(voice or "").strip()
+    return v in SERVER_KOKORO_VI_VOICES or v in ("vi-female", "vi_female")
+
+
 def is_kokoro_voice(voice: str | None) -> bool:
     v = str(voice or "").strip()
-    return v in SERVER_KOKORO_VOICES or v in PUBLIC_VOICE_ALIASES
+    return v in SERVER_KOKORO_VOICES or v in SERVER_KOKORO_VI_VOICES or v in PUBLIC_VOICE_ALIASES
 
 
 def normalize_kokoro_voice(voice: str | None) -> str:
     v = str(voice or "").strip()
     if v in PUBLIC_VOICE_ALIASES:
         return PUBLIC_VOICE_ALIASES[v]
-    if v in SERVER_KOKORO_VOICES:
+    if v in SERVER_KOKORO_VOICES or v in SERVER_KOKORO_VI_VOICES:
         return v
     default_v = getattr(config, "KOKORO_DEFAULT_VOICE", "af_bella")
     if default_v in PUBLIC_VOICE_ALIASES:
@@ -73,6 +82,8 @@ def normalize_kokoro_voice(voice: str | None) -> str:
 
 def azure_fallback_voice_for(voice: str | None) -> str:
     v = str(voice or "").strip().lower()
+    if is_kokoro_vi_voice(v) or v.startswith("vi-vn"):
+        return "vi-VN-HoaiMyNeural"
     if v == "uk-female" or v.startswith(("bf_", "en-gb")):
         return "en-GB-SoniaNeural"
     return "en-US-JennyNeural"
@@ -88,7 +99,10 @@ def kokoro_speed_for_emotion(emotion: str | None) -> float:
 
 
 def kokoro_lang_for_voice(voice: str) -> str:
-    return "en-gb" if normalize_kokoro_voice(voice).startswith("b") else "en-us"
+    normalized = normalize_kokoro_voice(voice)
+    if normalized in SERVER_KOKORO_VI_VOICES:
+        return "vi"
+    return "en-gb" if normalized.startswith("b") else "en-us"
 
 
 def kokoro_cache_key(
