@@ -78,9 +78,10 @@
      @coderabbitai review
      @gon-review-bot review
      ```
-  3. **Watchdog chờ 2 bot review (tổng 10 phút):** Sau khi tag bot, đặt timer watchdog `schedule(DurationSeconds=150, TimerCondition='any')` (2,5 phút/nhịp) và kiểm tra trạng thái bằng `gh pr view <PR_NUMBER> --json reviews,comments` cùng `gh api repos/<owner>/<repo>/pulls/<PR_NUMBER>/comments`.
+  3. **Watchdog chờ 2 bot review (tổng 10 phút) & Vòng lặp tự động mở lại PR mới:** Sau khi mở PR và tag bot (`gon-review-bot` tự kích hoạt khi mở PR mới), đặt timer watchdog `schedule(DurationSeconds=150, TimerCondition='any')` (2,5 phút/nhịp) và kiểm tra bằng `gh pr view <PR_NUMBER> --json reviews,comments` cùng `gh api repos/<owner>/<repo>/pulls/<PR_NUMBER>/comments`.
      - Nếu 1 trong 2 bot (`coderabbitai[bot]` hoặc `gon-review-bot[bot]`) chưa trả kết quả → **gia hạn watchdog thêm 150s** (tối đa **4 nhịp = 10 phút**, không kết luận sớm).
-     - Khi cả 2 bot đã review xong → đọc toàn bộ finding, sửa triệt để mọi lỗi hợp lệ, chạy scoped test, push commit sửa và báo cáo rõ cho User.
+     - Khi có finding hợp lệ → sửa triệt để, chạy scoped test, push commit sửa, **đóng PR cũ và tạo LẠI một PR mới** vào `develop` (`gh pr close <OLD_PR>` → `gh pr create --base develop`) để kích hoạt auto-review sạch từ đầu, đặt lại watchdog 10 phút và **tự động lặp lại chu trình sửa → mở PR mới → chờ review** cho đến khi review sạch (0 finding hợp lệ còn lại).
+     - **Chỉ dừng vòng lặp và hỏi User** khi gặp vấn đề cần User can thiệp (quyết định sản phẩm/kiến trúc mơ hồ, breaking change, quota/quyền/bí mật ngoài phạm vi tự xử lý, hoặc hành động phá hủy). Nếu không có vướng mắc cần User → tự động chạy tiếp vòng lặp.
   4. **Dọn nhánh:** Sau khi PR đã merge vào `develop`, xóa nhánh cục bộ đã merge (`git branch -d <branch>`) để giữ danh sách nhánh gọn sạch.
   5. **Watchdog Subagents:** Khi dispatch subagents song song, đặt timer heartbeat **90s** (`schedule(DurationSeconds=90, TimerCondition='any')`), gọi `manage_subagents(Action='list')` kiểm tra `stateDetail` — chỉ `kill` khi thật sự treo/loop, tuyệt đối không kill khi đang chạy test/build.
 
@@ -96,3 +97,5 @@
 | Frontend unit tests | `cd frontend && npm test` |
 | Frontend production build | `cd frontend && npm run build` |
 | Kiểm tra review PR hiện tại | `gh pr view <num> --json state,reviews,comments` |
+
+- **Kiểm tra VPS live (`quizfast-arm`):** Khi cần kiểm tra trạng thái service, log, dung lượng đĩa hoặc benchmark trực tiếp trên VPS, mở app **Davish** trên máy Mac để tự kết nối và kiểm tra (lưu ý file cấu hình `/opt/quizfast/quizfast.env` cần `sudo` khi đọc/sửa).
