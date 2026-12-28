@@ -278,6 +278,7 @@ def apply_schema_migrations(target_engine=None) -> None:
         ],
         "feedbacks": [
             ("context_info", "TEXT DEFAULT '{}'"),
+            ("is_public", "BOOLEAN NOT NULL DEFAULT FALSE"),
         ],
         "word_bank": [
             ("source_kind", "VARCHAR(24) DEFAULT 'base'"),

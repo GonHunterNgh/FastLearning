@@ -132,17 +132,16 @@ export default function WorkspaceSidebar({
             <span className="quizlet-sidebar-folder-name">Từ điển</span>
           </button>
 
-          {typeof onOpenFeedback === 'function' && (
-            <button
-              type="button"
-              className="quizlet-sidebar-item quizlet-sidebar-nav-item"
-              onClick={onOpenFeedback}
-              title="Gửi góp ý, báo lỗi hoặc đề xuất tính năng mới"
-            >
-              <MessageSquare size={17} strokeWidth={1.85} aria-hidden="true" />
-              <span className="quizlet-sidebar-folder-name">Góp ý</span>
-            </button>
-          )}
+          <button
+            type="button"
+            className={`quizlet-sidebar-item quizlet-sidebar-nav-item ${subView === 'feedback' ? 'active' : ''}`}
+            aria-current={subView === 'feedback' ? 'page' : undefined}
+            onClick={() => onSwitchTab?.('feedback')}
+            title="Xem lỗi & góp ý từ cộng đồng hoặc gửi báo lỗi mới"
+          >
+            <MessageSquare size={17} strokeWidth={1.85} aria-hidden="true" />
+            <span className="quizlet-sidebar-folder-name">Lỗi &amp; Góp ý</span>
+          </button>
         </nav>
 
         {!isGuest && (
