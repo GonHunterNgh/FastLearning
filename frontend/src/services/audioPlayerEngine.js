@@ -98,6 +98,7 @@ export class AudioPlayerEngine {
     this._viAudio = null;
     this._viBlobCache = new Map();
     this._viInFlight = new Map();
+    this._destroyed = false;
 
     // Screen Wake Lock
     this.wakeLockEnabled = false;
@@ -140,8 +141,12 @@ export class AudioPlayerEngine {
   }
 
   destroy() {
+    this._destroyed = true;
     this.stop();
     this._stopVietnameseSpeech();
+    if (this._viAudio) {
+      try { this._viAudio.removeAttribute?.('src'); this._viAudio.src = ''; } catch (_) {}
+    }
     if (typeof document !== 'undefined' && this.handleVisibilityChange) {
       document.removeEventListener('visibilitychange', this.handleVisibilityChange);
       this.handleVisibilityChange = null;
@@ -337,7 +342,7 @@ export class AudioPlayerEngine {
         const ct = String(res.headers?.get?.('content-type') || '');
         if (ct && !ct.includes('audio')) return null;
         const blob = await res.blob();
-        if (!blob || blob.size < 256) return null;
+        if (this._destroyed || !blob || blob.size < 256) return null;
         const blobUrl = URL.createObjectURL(blob);
         if (this._viBlobCache.size >= VI_BLOB_CACHE_MAX) {
           const activeSrc = this._viAudio?.src || '';
@@ -573,6 +578,9 @@ export class AudioPlayerEngine {
 
   setSpeakMeaningEnabled(enabled = true) {
     this.speakMeaningEnabled = Boolean(enabled);
+    if (!this.speakMeaningEnabled) {
+      this._stopVietnameseSpeech();
+    }
     try {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem(SPEAK_VI_STORAGE_KEY, String(this.speakMeaningEnabled));
