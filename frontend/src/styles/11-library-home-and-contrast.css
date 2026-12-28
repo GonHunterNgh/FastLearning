@@ -2602,6 +2602,9 @@
   border: 1px solid var(--border-color);
   border-radius: 8px;
   padding: 3px 9px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .feedback-context-chip strong {

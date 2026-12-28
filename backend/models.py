@@ -159,6 +159,7 @@ class Feedback(Base):
     message = Column(Text, nullable=False)
     context_info = Column(Text, nullable=True, default="{}") # JSON metadata (UA, platform)
     status = Column(String(20), nullable=False, default="open") # "open" | "resolved"
+    is_public = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime, default=utcnow)
 
     user = relationship("User", back_populates="feedbacks")

@@ -1117,10 +1117,14 @@ export default function App() {
     if (adminViewMode === 'dashboard') {
       handleToggleAdminViewMode('student');
     }
+    const alreadyOnFeedback =
+      showLibrary &&
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('tab') === 'feedback';
     setShowLibrary(true);
     setFeedbackJumpSeq((seq) => seq + 1);
-    historyAdapter.navigateToLibrary(false, 'feedback', { tab: 'feedback' });
-  }, [adminViewMode]);
+    historyAdapter.navigateToLibrary(alreadyOnFeedback, 'feedback', { tab: 'feedback' });
+  }, [adminViewMode, showLibrary]);
 
   const {
     activeLibrarySet,

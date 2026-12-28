@@ -254,14 +254,23 @@ def test_last_admin_protection():
 
 
 def test_community_feedbacks_public_filters_and_privacy():
-    """Community feedback board returns public-safe fields, supports filters/search, and omits private context."""
-    # Submit 2 distinct feedbacks (1 system_error with special chars, 1 pronunciation)
+    """Community feedback board only exposes opt-in public items, supports HTML-escaped search, and omits private context."""
+    # 0. Private feedback (default is_public=False) must NOT appear on community board
+    resp_priv = client.post("/api/feedback", json={
+        "feedback_type": "general",
+        "message": "Nội dung riêng tư gửi admin không được công khai."
+    })
+    assert resp_priv.status_code == 200
+    priv_id = resp_priv.json()["id"]
+
+    # Submit 2 public feedbacks (1 system_error with special chars, 1 pronunciation)
     resp1 = client.post("/api/feedback", json={
         "feedback_type": "system_error",
         "card_term": "don't",
         "set_title": "UI & Mobile",
         "message": "Nút bấm bị lệch trên iOS <17> & Safari.",
-        "context_info": {"url": "https://secret.internal/page", "platform": "iPhone"}
+        "context_info": {"url": "https://secret.internal/page", "platform": "iPhone"},
+        "is_public": True,
     })
     assert resp1.status_code == 200
     fb1_id = resp1.json()["id"]
@@ -270,7 +279,8 @@ def test_community_feedbacks_public_filters_and_privacy():
         "feedback_type": "pronunciation",
         "card_term": "ephemeral",
         "set_title": "IELTS Band 8",
-        "message": "Âm cuối đọc hơi nhỏ."
+        "message": "Âm cuối đọc hơi nhỏ.",
+        "is_public": True,
     })
     assert resp2.status_code == 200
     fb2_id = resp2.json()["id"]
@@ -286,21 +296,23 @@ def test_community_feedbacks_public_filters_and_privacy():
     )
     assert patch.status_code == 200
 
-    # 1. Guest can fetch community feedbacks without auth
+    # 1. Guest can fetch community feedbacks without auth; private item excluded
     res = client.get("/api/feedbacks/community?limit=50")
     assert res.status_code == 200
     body = res.json()
     assert "feedbacks" in body
     assert "counts" in body
-    assert body["counts"]["all"] >= 2
-    assert body["counts"]["open"] >= 1
-    assert body["counts"]["resolved"] >= 1
+    assert body["counts"]["all"] == body["counts"]["open"] + body["counts"]["resolved"]
+    returned_ids = {f["id"] for f in body["feedbacks"]}
+    assert priv_id not in returned_ids
+    assert fb1_id in returned_ids
 
     fb1_item = next((f for f in body["feedbacks"] if f["id"] == fb1_id), None)
     assert fb1_item is not None
     assert fb1_item["author_name"] == "Thành viên ẩn danh"
     assert fb1_item["card_term"] == "don't"
     assert fb1_item["message"] == "Nút bấm bị lệch trên iOS <17> & Safari."
+    assert fb1_item["created_at"].endswith("Z")
     # Privacy check: context_info / user_agent / user_id / class_name must NEVER be exposed
     assert "context_info" not in fb1_item
     assert "user_agent" not in fb1_item
@@ -314,10 +326,14 @@ def test_community_feedbacks_public_filters_and_privacy():
     assert fb2_id in resolved_ids
     assert fb1_id not in resolved_ids
 
-    # 3. Filter by feedback_type + search q
-    res_search = client.get("/api/feedbacks/community?feedback_type=system_error&q=iOS")
-    assert res_search.status_code == 200
-    search_ids = {f["id"] for f in res_search.json()["feedbacks"]}
+    # 3. Search HTML-escaped card_term ("don't") & set_title ("UI & Mobile")
+    res_term = client.get("/api/feedbacks/community?q=don't")
+    assert res_term.status_code == 200
+    assert fb1_id in {f["id"] for f in res_term.json()["feedbacks"]}
+
+    res_title = client.get("/api/feedbacks/community?feedback_type=system_error&q=UI%20%26%20Mobile")
+    assert res_title.status_code == 200
+    search_ids = {f["id"] for f in res_title.json()["feedbacks"]}
     assert fb1_id in search_ids
     assert fb2_id not in search_ids
 

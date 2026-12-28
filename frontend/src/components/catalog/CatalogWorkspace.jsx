@@ -139,8 +139,11 @@ export default function CatalogWorkspace({
     }
   }, [folderJumpSeq, isGuest]);
 
+  const lastFeedbackJumpSeqRef = useRef(feedbackJumpSeq);
+
   useEffect(() => {
-    if (feedbackJumpSeq > 0) {
+    if (feedbackJumpSeq > 0 && feedbackJumpSeq !== lastFeedbackJumpSeqRef.current) {
+      lastFeedbackJumpSeqRef.current = feedbackJumpSeq;
       setSubView('feedback');
     }
   }, [feedbackJumpSeq]);

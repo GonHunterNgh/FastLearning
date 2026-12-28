@@ -70,6 +70,7 @@ export default function FeedbackPage({ currentUser = null }) {
   const [typeFilter, setTypeFilter] = useState('all'); // 'all' | FEEDBACK_TYPES[].id
   const [searchInput, setSearchInput] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [refreshSeq, setRefreshSeq] = useState(0);
 
   // Composer state
   const [isComposerOpen, setIsComposerOpen] = useState(false);
@@ -109,7 +110,12 @@ export default function FeedbackPage({ currentUser = null }) {
       });
       if (seq !== reqSeqRef.current || signal?.aborted) return;
       const nextList = Array.isArray(data?.feedbacks) ? data.feedbacks : [];
-      setItems((prev) => (append ? [...prev, ...nextList] : nextList));
+      setItems((prev) => {
+        if (!append) return nextList;
+        const seen = new Set(prev.map((entry) => entry.id));
+        const uniqueNext = nextList.filter((entry) => !seen.has(entry.id));
+        return [...prev, ...uniqueNext];
+      });
       setTotal(Number(data?.total || 0));
       setHasMore(Boolean(data?.has_more));
       if (data?.counts) {
@@ -135,7 +141,7 @@ export default function FeedbackPage({ currentUser = null }) {
     const controller = new AbortController();
     loadFeed({ offset: 0, append: false, signal: controller.signal });
     return () => controller.abort();
-  }, [loadFeed]);
+  }, [loadFeed, refreshSeq]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -154,6 +160,7 @@ export default function FeedbackPage({ currentUser = null }) {
         card_term: cardTerm.trim() || null,
         set_title: setTitle.trim() || null,
         message: trimmedMsg,
+        is_public: true,
         context_info: {
           url: typeof window !== 'undefined' ? window.location.href : '',
           platform: typeof navigator !== 'undefined' ? navigator.platform : '',
@@ -167,12 +174,12 @@ export default function FeedbackPage({ currentUser = null }) {
       setSetTitle('');
       setIsComposerOpen(false);
 
-      // Reset to 'all' if user was viewing 'resolved' so they immediately see their new report
-      if (statusFilter === 'resolved') {
-        setStatusFilter('all');
-      } else {
-        loadFeed({ offset: 0, append: false });
-      }
+      // Reset filters that would hide the newly created item and trigger fresh effect load
+      setStatusFilter((prev) => (prev === 'resolved' ? 'all' : prev));
+      setTypeFilter((prev) => (prev !== 'all' && prev !== feedbackType ? 'all' : prev));
+      setSearchInput('');
+      setDebouncedQuery('');
+      setRefreshSeq((s) => s + 1);
     } catch (err) {
       setSubmitError(err?.message || 'Không gửi được phản hồi. Vui lòng thử lại sau.');
     } finally {
@@ -263,7 +270,7 @@ export default function FeedbackPage({ currentUser = null }) {
           <div className="feedback-composer-head">
             <h2 className="feedback-composer-title">Gửi báo lỗi hoặc góp ý mới</h2>
             <span className="feedback-composer-author">
-              Đăng với tên: <strong>{currentUser ? (currentUser.full_name || currentUser.username) : 'Thành viên ẩn danh'}</strong>
+              Đăng công khai với tên: <strong>{currentUser ? (currentUser.full_name || currentUser.username) : 'Thành viên ẩn danh'}</strong>
             </span>
           </div>
 
