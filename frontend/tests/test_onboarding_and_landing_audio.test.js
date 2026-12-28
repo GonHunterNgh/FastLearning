@@ -196,6 +196,14 @@ test('saveLearningProfile guards against out-of-order PUT race and retries dirty
     assert.equal(localStore.get('quizfast_learning_profile_dirty_v2__42'), undefined);
     assert.equal(getLearningProfile('42').learningGoal, 'ielts');
     assert.equal(getLearningProfile('42').currentLevel, 'ielts_6_0');
+
+    // Network rejection (fetch throws) must set dirty flag without throwing ReferenceError
+    globalThis.fetch = async () => {
+      throw new Error('Network offline');
+    };
+    await saveLearningProfile({ learningGoal: 'toeic', currentLevel: 'toeic_650', targetLevel: 'toeic_900' }, '42');
+    assert.equal(localStore.get('quizfast_learning_profile_dirty_v2__42'), '1');
+    assert.equal(getLearningProfile('42').learningGoal, 'toeic');
   } finally {
     globalThis.fetch = origFetch;
   }

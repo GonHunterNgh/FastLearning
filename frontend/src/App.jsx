@@ -2197,10 +2197,9 @@ export default function App() {
   useEffect(() => {
     if (!currentUser || !isHydrated || startupGreetingEvaluatedRef.current) return;
     if (showLibrary && onboardingCheckedOwner !== learningOwner) return;
-    startupGreetingEvaluatedRef.current = true;
-
     if (extensionLaunch) return;
     if (isOnboardingGuideOpen || shouldShowOnboardingGuide(learningOwner)) return;
+    startupGreetingEvaluatedRef.current = true;
 
     let greetingDismissed = false;
     try {

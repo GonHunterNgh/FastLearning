@@ -84,10 +84,10 @@ const TOUR_STEPS = [
     id: 'study-modes',
     target: null,
     icon: Sparkles,
-    badge: 'Bước 5 / 7 · 4 Chế độ học & SRS',
-    title: 'Học sâu với 4 chế độ & Nhắc ôn thông minh',
+    badge: 'Bước 5 / 7 · 5 Chế độ học & SRS',
+    title: 'Học sâu với 5 chế độ & Nhắc ôn thông minh',
     description:
-      'Khi bấm vào một bộ từ, bạn có thể chuyển đổi linh hoạt giữa 4 chế độ học và thuật toán giãn cách SRS (1 → 2 → 4 → 7 → 14 → 28 ngày):',
+      'Khi bấm vào một bộ từ, bạn có thể chuyển đổi linh hoạt giữa 5 chế độ học (Flashcard 3D, Ghép thẻ, Chính tả, Luyện thi, Luyện nói Shadowing) cùng Nghe rảnh tay và thuật toán giãn cách SRS (1 → 2 → 4 → 7 → 14 → 28 ngày):',
     showModesPreview: true,
     tips: [
       'Bấm "Chưa thuộc" không bị phạt hạ cấp — từ sẽ quay lại sau 2–10 thẻ để bạn nhớ chắc ngay trong phiên.',
@@ -163,6 +163,7 @@ export default function OnboardingGuideModal({
 }) {
   const [phase, setPhase] = useState(initialPhase);
   const [tourIndex, setTourIndex] = useState(0);
+  const [goalConfirmed, setGoalConfirmed] = useState(Boolean(initialProfile?.learningGoal));
   const [dontShowAgain, setDontShowAgain] = useState(
     () => (initialProfile?.onboardingGuideVersion || 0) >= ONBOARDING_GUIDE_VERSION
   );
@@ -189,6 +190,7 @@ export default function OnboardingGuideModal({
     setSelectedGoal(goalCfg.id);
     setCurrentLevel(initialProfile?.currentLevel || goalCfg.defaultCurrent);
     setTargetLevel(initialProfile?.targetLevel || goalCfg.defaultTarget);
+    setGoalConfirmed(Boolean(initialProfile?.learningGoal));
     setDontShowAgain((initialProfile?.onboardingGuideVersion || 0) >= ONBOARDING_GUIDE_VERSION);
   }, [initialPhase, isOpen, initialProfile?.learningGoal, initialProfile?.currentLevel, initialProfile?.targetLevel, initialProfile?.onboardingGuideVersion]);
 
@@ -306,6 +308,7 @@ export default function OnboardingGuideModal({
   if (!isOpen) return null;
 
   const handleStartTourFromGoal = () => {
+    setGoalConfirmed(true);
     if (typeof onSaveProfile === 'function') {
       onSaveProfile({
         learningGoal: selectedGoal,
@@ -318,6 +321,7 @@ export default function OnboardingGuideModal({
   };
 
   const handleJumpPrimaryTrack = () => {
+    setGoalConfirmed(true);
     const primaryTrack = previewRoadmap?.recommendedTrackIds?.[0];
     finishAndClose({ saveGoal: true });
     if (primaryTrack && typeof onSelectTrack === 'function') {
@@ -536,7 +540,7 @@ export default function OnboardingGuideModal({
           <button
             type="button"
             className="btn btn-icon btn-ghost qf-tour-close"
-            onClick={() => finishAndClose({ saveGoal: true })}
+            onClick={() => finishAndClose({ saveGoal: goalConfirmed })}
             aria-label="Đóng hướng dẫn"
             title="Đóng"
           >
@@ -621,7 +625,7 @@ export default function OnboardingGuideModal({
             <button
               type="button"
               className="btn btn-ghost btn-sm"
-              onClick={() => finishAndClose({ saveGoal: true })}
+              onClick={() => finishAndClose({ saveGoal: goalConfirmed })}
             >
               Bỏ qua
             </button>
@@ -646,7 +650,7 @@ export default function OnboardingGuideModal({
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
-                onClick={() => finishAndClose({ saveGoal: true })}
+                onClick={() => finishAndClose({ saveGoal: goalConfirmed })}
               >
                 <Check size={14} /> Hoàn tất
               </button>

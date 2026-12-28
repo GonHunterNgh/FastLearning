@@ -245,8 +245,7 @@ export async function saveLearningProfile(partial, userId = currentOwner()) {
     }
   } catch {
     if (owner === currentOwner() && nextVersion === saveVersions.get(owner)) {
-      // 4xx validation errors will never succeed on retry -> clear dirty so server truth can recover
-      setProfileDirty(owner, response.status >= 500);
+      setProfileDirty(owner, true);
     }
   }
   return next;

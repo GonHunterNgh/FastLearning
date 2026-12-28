@@ -2518,7 +2518,7 @@
       });
     })();
 
-    // Audio Voice Preview — file giọng bản xứ Kokoro af_bella (articulate) đồng bộ 100% với giọng mặc định trong app
+    // Audio Voice Preview — ưu tiên giọng người thật (/api/dict/human-audio) giống hệt trong web, fallback về file demo tĩnh khi offline
     function playAudioDemo() {
       playCurrentCardAudio(null, false);
     }
@@ -2578,8 +2578,8 @@
         }, 1400);
       }
 
-      var primarySrc = '/audio/demo-' + term + '.mp3';
-      var fallbackSrc = '/audio/demo-journey.mp3';
+      var primarySrc = '/api/dict/human-audio?word=' + encodeURIComponent(term) + '&accent=us';
+      var fallbackSrc = '/audio/demo-' + term + '.mp3';
 
       try {
         if (!_demoAudio) {
