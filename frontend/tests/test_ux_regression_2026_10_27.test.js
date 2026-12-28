@@ -146,7 +146,7 @@ test('Regression A7 & A10: Lọc gợi ý cụt và lưu trạng thái autoplay 
   const landingSrc = fs.readFileSync(landingPath, 'utf-8');
   assert.ok(landingSrc.includes('prefers-color-scheme: dark'), 'Landing page phải hỗ trợ dark mode');
   assert.ok(
-    landingSrc.includes('Flashcard (thẻ 2 mặt)') || landingSrc.includes('Thẻ ghi nhớ 3D'),
+    landingSrc.includes('Flashcard (thẻ 2 mặt)') || /Flashcard 3D[\s\S]{0,200}Lật thẻ 3D hai mặt/.test(landingSrc),
     'Landing page phải có chú thích tiếng Việt cho thuật ngữ'
   );
 });

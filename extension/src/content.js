@@ -158,9 +158,10 @@
     } catch (_) {}
 
     const declaredTotal = Number(cards._totalDeclared) || 0;
+    const jsonRawCount = Math.max(cards.length, Number(cards._rawCount) || 0);
 
     // Strategy 2: DOM fallback (also runs if __NEXT_DATA__ returned a truncated preview)
-    if ((cards.length === 0 || (declaredTotal > 0 && cards.length < declaredTotal)) && typeof document.querySelectorAll === 'function') {
+    if ((cards.length === 0 || (declaredTotal > 0 && jsonRawCount < declaredTotal)) && typeof document.querySelectorAll === 'function') {
       try {
         const containerSelectors = [
           '.SetPageTerms-term',
