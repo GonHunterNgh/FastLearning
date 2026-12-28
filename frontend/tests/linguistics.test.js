@@ -21,6 +21,27 @@ describe('shared/linguistics.js', () => {
     assert.ok(lemmaCandidates('stopped').includes('stop'));
     assert.ok(lemmaCandidates('studies').includes('study'));
     assert.equal(lemmaCandidates('children')[0], 'child');
+    // Must not generate invalid UK->US variants like four -> for
+    assert.equal(lemmaCandidates('four').includes('for'), false);
+    // -ve+s verbs must prioritize base verb before -ves -> -fe/-f
+    const serves = lemmaCandidates('serves');
+    assert.ok(serves.indexOf('serve') < serves.indexOf('serf'));
+    const saves = lemmaCandidates('saves');
+    assert.ok(saves.indexOf('save') < saves.indexOf('safe'));
+    // Ambiguous 'bases' must keep regular 'base' ahead of 'basis'
+    const bases = lemmaCandidates('bases');
+    assert.equal(bases[0], 'bases');
+    assert.ok(bases.indexOf('base') > 0);
+    assert.ok(
+      bases.indexOf('base') < bases.indexOf('basis'),
+      'ambiguous "bases" must rank regular "base" ahead of irregular "basis"',
+    );
+    // Inflected UK->US words must produce US base lemmas without -our false positives
+    assert.ok(lemmaCandidates('colours').includes('color'));
+    assert.ok(lemmaCandidates('centres').includes('center'));
+    assert.ok(lemmaCandidates('organised').includes('organize'));
+    assert.equal(lemmaCandidates('flours').includes('flors'), false);
+    assert.equal(lemmaCandidates('contours').includes('contors'), false);
   });
 
   it('normalizes and detects UK/US spelling variants', () => {
@@ -44,6 +65,16 @@ describe('shared/linguistics.js', () => {
     assert.equal(isHeteronym('present'), true);
     assert.equal(isHeteronym('banana'), false);
     assert.equal(hasVietnameseDiacritics('từ điển'), true);
+    assert.equal(hasVietnameseDiacritics('xin chào'), true);
+    assert.equal(hasVietnameseDiacritics('sách'), true);
+    assert.equal(hasVietnameseDiacritics('bé'), true);
+    assert.equal(hasVietnameseDiacritics('xé'), true);
+    assert.equal(hasVietnameseDiacritics('café'), false);
+    assert.equal(hasVietnameseDiacritics('résumé'), false);
+    assert.equal(hasVietnameseDiacritics('déjà vu'), false);
+    assert.equal(hasVietnameseDiacritics('café au lait'), false);
+    assert.equal(hasVietnameseDiacritics('résumé writing'), false);
+    assert.equal(hasVietnameseDiacritics('quán café'), true);
     assert.equal(hasVietnameseDiacritics('dictionary'), false);
   });
 

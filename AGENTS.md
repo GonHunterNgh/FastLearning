@@ -24,6 +24,13 @@
 
 ---
 
+## 2.5. Quy Chuẩn Thực Thi Bắt Buộc (Superpowers + Ponytail + agy-fast + RTK)
+- **Superpowers (1% Auto-Use & TDD Iron Law):** Khi plugin có sẵn, trước khi thiết kế, debug, viết/sửa code hoặc báo hoàn thành, bắt buộc đọc `SKILL.md` tương ứng (`brainstorming`, `systematic-debugging`, `test-driven-development`, `verification-before-completion`). Mọi bugfix/tính năng phải đi đúng chu trình **RED (viết test fail & chạy thấy đỏ) → GREEN (sửa tối thiểu để xanh) → REFACTOR → VERIFY (chạy lệnh kiểm thử thật trước khi khẳng định xong)** (nếu môi trường không có plugin, áp dụng thủ công đúng chu trình RED→GREEN→VERIFY này).
+- **Ponytail 7 bậc (luôn bật `full`):** Kiểm tra lần lượt (1) YAGNI → (2) Có sẵn trong codebase → (3) Stdlib → (4) Native → (5) Dep sẵn có → (6) 1 dòng → (7) Code tối thiểu. Ưu tiên **xóa code chết & gom dùng chung** (không lặp bảng/hàm ở nhiều file) và không đẻ abstraction thừa.
+- **Tối ưu tốc độ & token (`agy-fast` + `RTK`):** Dùng `quick_outline` (và `batch_search`/`apply_edits`/`run_checks` khi MCP mount đủ) trước khi đọc file lớn/nhiều file; tận dụng hook `RTK` tự nén output shell và gộp các lệnh độc lập vào 1 lượt (chỉ dùng `rtk bypass <cmd>` khi output bị cắt mất thông tin lỗi).
+
+---
+
 ## 3. Quy Tắc Kiến Trúc Cốt Lõi (Invariant Rules — CẤM / ĐÚNG)
 
 ### 3.1. Cào Dữ Liệu Quizlet (Cloudflare / PerimeterX)
@@ -71,9 +78,10 @@
      @coderabbitai review
      @gon-review-bot review
      ```
-  3. **Watchdog chờ 2 bot review:** Sau khi tag bot, đặt timer watchdog `schedule(DurationSeconds=90, TimerCondition='any')` và kiểm tra trạng thái bằng `gh pr view <PR_NUMBER> --json reviews,comments`.
-     - Nếu 1 trong 2 bot (`coderabbitai[bot]` hoặc `gon-review-bot[bot]`) chưa trả kết quả → **gia hạn watchdog thêm 90s** (tối đa 3–4 nhịp, không kết luận sớm).
-     - Khi cả 2 bot đã review xong → đọc toàn bộ finding, sửa triệt để mọi lỗi hợp lệ, chạy scoped test, push commit sửa và báo cáo rõ cho User.
+  3. **Watchdog chờ bot review (5 phút/nhịp, tối đa 10 phút) & Vòng lặp tự động mở lại PR mới:** Sau khi mở PR và tag bot (`gon-review-bot` tự kích hoạt khi mở PR mới), đặt timer watchdog `schedule(DurationSeconds=300, TimerCondition='any')` (**5 phút/nhịp**, tối đa **2 nhịp = 10 phút**) và kiểm tra bằng `gh pr view <PR_NUMBER> --json reviews,comments` cùng `gh api repos/<owner>/<repo>/pulls/<PR_NUMBER>/comments`.
+     - **Chỉ cần 1 bot review xong là đủ tiến hành** (khi `coderabbitai[bot]` bị rate-limit hoặc phản hồi chậm thì chỉ cần `gon-review-bot[bot]` trả review xong là đủ, không chờ thêm CodeRabbit). Nếu chưa có bot nào trả review sau nhịp 1 (5 phút) → gia hạn thêm 1 nhịp 300s (tổng 10 phút).
+     - Khi có finding hợp lệ → sửa triệt để, chạy scoped test, push commit sửa, **đóng PR cũ và tạo LẠI một PR mới** vào `develop` (`gh pr close <OLD_PR>` → `gh pr create --base develop`) để kích hoạt auto-review sạch từ đầu, đặt lại watchdog 5 phút/nhịp và **tự động lặp lại chu trình sửa → mở PR mới → chờ review** cho đến khi review sạch (0 finding hợp lệ còn lại).
+     - **Chỉ dừng vòng lặp và hỏi User** khi gặp vấn đề cần User can thiệp (quyết định sản phẩm/kiến trúc mơ hồ, breaking change, quota/quyền/bí mật ngoài phạm vi tự xử lý, hoặc hành động phá hủy). Nếu không có vướng mắc cần User → tự động chạy tiếp vòng lặp.
   4. **Dọn nhánh:** Sau khi PR đã merge vào `develop`, xóa nhánh cục bộ đã merge (`git branch -d <branch>`) để giữ danh sách nhánh gọn sạch.
   5. **Watchdog Subagents:** Khi dispatch subagents song song, đặt timer heartbeat **90s** (`schedule(DurationSeconds=90, TimerCondition='any')`), gọi `manage_subagents(Action='list')` kiểm tra `stateDetail` — chỉ `kill` khi thật sự treo/loop, tuyệt đối không kill khi đang chạy test/build.
 
@@ -89,3 +97,5 @@
 | Frontend unit tests | `cd frontend && npm test` |
 | Frontend production build | `cd frontend && npm run build` |
 | Kiểm tra review PR hiện tại | `gh pr view <num> --json state,reviews,comments` |
+
+- **Kiểm tra VPS live (`quizfast-arm`):** Khi cần kiểm tra trạng thái service, log, dung lượng đĩa hoặc benchmark trực tiếp trên VPS, mở app **Davish** trên máy Mac để tự kết nối và kiểm tra (lưu ý file cấu hình `/opt/quizfast/quizfast.env` cần `sudo` khi đọc/sửa).

@@ -34,6 +34,10 @@ async function refreshHosts() {
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
+  try {
+    const manifestVer = chrome.runtime?.getManifest?.()?.version;
+    if (manifestVer && $('ext-ver')) $('ext-ver').textContent = 'v' + manifestVer;
+  } catch (_) {}
   refreshConn();
   refreshHosts();
 
@@ -41,16 +45,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     const btn = $('btn-connect');
     btn.disabled = true;
     $('connect-msg').className = 'msg';
-    $('connect-msg').textContent = 'Đang tự động phát hiện tài khoản QuizFast…';
+    $('connect-msg').textContent = 'Đang kết nối tài khoản QuizFast…';
     const res = await chrome.runtime.sendMessage({ type: 'AUTO_CONNECT' });
     btn.disabled = false;
     if (res && res.ok) {
       $('connect-msg').className = 'msg ok';
-      $('connect-msg').textContent = '✅ Kết nối thành công!';
+      $('connect-msg').textContent = 'Kết nối thành công!';
       setTimeout(refreshConn, 400);
     } else {
       $('connect-msg').className = 'msg err';
-      $('connect-msg').textContent = (res && res.error) || 'Chưa tìm thấy phiên đăng nhập. Vui lòng mở quizfast.nntz.tech và đăng nhập trước nhé.';
+      $('connect-msg').textContent = (res && res.error) || 'Chưa tìm thấy tài khoản đang đăng nhập. Vui lòng mở quizfast.nntz.tech và đăng nhập trước nhé.';
     }
   });
 

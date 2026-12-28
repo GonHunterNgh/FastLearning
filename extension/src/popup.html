@@ -15,7 +15,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 </style>
 </head>
 <body>
-<header><h1>QuizFast</h1><span class="ver" id="ext-ver">1.6.5</span></header>
+<header><h1>QuizFast</h1><span class="ver" id="ext-ver">1.7.3</span></header>
 <div id="view-connect" class="muted">
   <p>Tra từ ngay. Kết nối tài khoản để lưu và ôn tập.</p>
   <button class="link" id="btn-connect">Kết nối QuizFast</button>
@@ -27,22 +27,22 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 <div class="row"><input id="quick-input" type="search" placeholder="Nhập từ cần tra" autocomplete="off" maxlength="500"><button id="btn-quick-lookup">Tra</button></div>
 <div id="quick-error-msg" class="msg err" role="status" aria-live="polite"></div>
 <div id="quick-result" hidden>
-  <div class="row"><span id="res-term"></span><button id="btn-res-audio" class="icon" aria-label="Nghe phát âm">♪</button></div>
+  <div class="row"><span id="res-term"></span><button id="btn-res-audio" class="icon" aria-label="Nghe phát âm">🔊</button></div>
   <div class="row"><span id="res-pos"></span><span id="res-ipa"></span></div>
   <div id="res-meaning"></div><div id="res-def"></div>
-  <div id="res-raw-box" hidden><label for="res-raw-meaning">Nghĩa tự nhập (để trống sẽ lưu thô)</label><input id="res-raw-meaning" type="text" placeholder="Nhập nghĩa hoặc bấm Lưu thô…" maxlength="500"></div>
-  <div id="res-example-box" hidden><div class="row"><span id="res-example" style="flex:1"></span><button id="btn-res-example-audio" class="icon" aria-label="Nghe câu ví dụ">♪</button></div><div id="res-example-vi"></div></div>
-  <div id="destination-label">import từ extension / import</div>
-  <button id="btn-res-save">Lưu vào import</button>
+  <div id="res-raw-box" hidden><label for="res-raw-meaning">Nghĩa tự nhập (để trống sẽ lưu tạm)</label><input id="res-raw-meaning" type="text" placeholder="Nhập nghĩa hoặc bấm Lưu tạm…" maxlength="500"></div>
+  <div id="res-example-box" hidden><div class="row"><span id="res-example" style="flex:1"></span><button id="btn-res-example-audio" class="icon" aria-label="Nghe câu ví dụ">🔊</button></div><div id="res-example-vi"></div></div>
+  <div id="destination-label">Từ đã lưu trên web (mặc định)</div>
+  <button id="btn-res-save">Lưu vào Từ đã lưu trên web</button>
   <div id="quick-save-msg" class="msg" role="status" aria-live="polite"></div>
 </div>
 <div class="section">
-<div id="stats" title="Thống kê các thẻ lưu qua extension từ phiên bản 1.6. Không ước tính dữ liệu cũ.">Kết nối để xem số từ đã lưu</div>
+<div id="stats" title="Số từ bạn đã lưu qua tiện ích QuizFast">Kết nối để xem số từ đã lưu</div>
 <div class="study-actions"><button id="btn-review" class="link" hidden>Ôn bộ vừa lưu</button><button id="btn-today" class="link">Hôm nay ôn gì?</button></div>
 <button id="btn-change-target" class="link">Đổi nơi lưu</button>
 <div id="target-controls" hidden>
 <label for="set-search">Tìm bộ từ</label><input id="set-search" type="search" placeholder="Tên bộ từ">
-<label for="set-select">Nơi lưu</label><select id="set-select"><option value="">import từ extension / import (mặc định)</option></select>
+<label for="set-select">Nơi lưu</label><select id="set-select"><option value="">Từ đã lưu trên web (mặc định)</option></select>
 <div id="set-msg" class="msg" role="status"></div>
 <div class="row"><button class="link" id="btn-refresh-sets">Tải lại danh sách</button><button class="link" id="btn-new-set">Tạo bộ mới</button></div>
 <div id="new-set-form" hidden><label for="new-set-title">Tên bộ từ</label><input id="new-set-title" maxlength="255"><label for="new-set-folder">Thư mục</label><select id="new-set-folder"></select><button id="btn-create-set">Tạo và chọn</button></div>

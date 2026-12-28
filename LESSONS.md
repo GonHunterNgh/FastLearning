@@ -16,6 +16,7 @@
 
 ---
 
+- [2026-12-28] [Extension/Lookup-POS-Copy] Single-POS `word_bank` (0 multi-POS rows) short-circuited `/api/dict/lookup` even when `inferred_pos` contradicted the stored POS, `saveCard` paired `lemma` with inflected `term` IPA, `content.js` spoke `lemma` & spammed `SETS_LIST` per lookup & froze `isQuizletStudySetPage` across SPA routes, and `hasVietnameseDiacritics` missed `à/á/ã` marks -> Fall back to `lookup_word_with_context` on `context` POS mismatch (keeping WordBank secondary), save & speak `term`, extract context via `Range` offset + word boundaries, re-evaluate Quizlet set path dynamically, handle `-ves`/possessive `'s`/UK-US/Vietnamese `vi->en`, and replace dev copy (`Lưu thô`, `import từ extension`, `⚡`, stale versions).
 - [2026-12-28] [Feedback/UTC-Timezone] SQLite/SQLAlchemy naive `datetime.utcnow()` serialized via `.isoformat()` without `'Z'` caused browsers in UTC+7 to parse newly submitted feedback as 7 hours old -> Always append `'Z'` for naive datetimes in backend JSON responses AND normalize naive ISO strings as UTC in `formatRelativeTime()` (PR #95).
 
 - [2026-11-28] [Vocabulary Library/Function-Word Curation] The enrichment pipeline defaulted missing POS to `n`, accepted the first dictionary gloss without checking intended usage, and published generic fallback examples for common function words -> Keep reviewed, word-keyed overrides in the canonical seed, apply them after enriched-cache data, preserve legacy lemma IDs while correcting POS/content, and verify the generated seed remains in sync.
