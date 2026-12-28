@@ -182,9 +182,15 @@ export default function OnboardingGuideModal({
   const cardRef = useRef(null);
 
   useEffect(() => {
+    if (!isOpen) return;
     setPhase(initialPhase);
     setTourIndex(0);
-  }, [initialPhase, isOpen]);
+    const goalCfg = getGoalConfig(initialProfile?.learningGoal || 'ielts') || LEARNING_GOALS[0];
+    setSelectedGoal(goalCfg.id);
+    setCurrentLevel(initialProfile?.currentLevel || goalCfg.defaultCurrent);
+    setTargetLevel(initialProfile?.targetLevel || goalCfg.defaultTarget);
+    setDontShowAgain((initialProfile?.onboardingGuideVersion || 0) >= ONBOARDING_GUIDE_VERSION);
+  }, [initialPhase, isOpen, initialProfile?.learningGoal, initialProfile?.currentLevel, initialProfile?.targetLevel, initialProfile?.onboardingGuideVersion]);
 
   const goalConfig = useMemo(
     () => getGoalConfig(selectedGoal) || LEARNING_GOALS[0],

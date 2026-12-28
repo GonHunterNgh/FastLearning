@@ -2552,12 +2552,11 @@
       }
       _lastAudioPlayTime = now;
 
-      var markAutoPlayed = function () {
-        if (isAuto && !_autoPlayedWords[term]) {
-          _autoPlayedWords[term] = true;
-          _autoPlayCount += 1;
-        }
-      };
+      // Đếm ngay cả lượt thử auto-play (kể cả khi bị chặn/404) để không bao giờ retry vô hạn theo vòng lặp demo
+      if (isAuto && !_autoPlayedWords[term]) {
+        _autoPlayedWords[term] = true;
+        _autoPlayCount += 1;
+      }
 
       // Kích hoạt hiệu ứng visual trên các nút loa đang hiển thị
       var heroBtn = document.getElementById('btnHeroAudio');
@@ -2620,14 +2619,10 @@
 
         _demoAudio.src = primarySrc;
         var p = _demoAudio.play();
-        if (p && typeof p.then === 'function') {
-          p.then(function () {
-            markAutoPlayed();
-          }).catch(function (err) {
+        if (p && typeof p.catch === 'function') {
+          p.catch(function (err) {
             handleAudioFailure(err);
           });
-        } else {
-          markAutoPlayed();
         }
       } catch (e) {
         if (!isAuto) fallbackSpeak(card);

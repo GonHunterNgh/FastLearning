@@ -17,6 +17,17 @@ VN_TZ = timezone(timedelta(hours=7))
 
 
 ALLOWED_LEARNING_GOALS = {"ielts", "toeic", "general"}
+ALLOWED_CURRENT_LEVELS = {
+    "ielts": {"ielts_starter", "ielts_4_5", "ielts_6_0"},
+    "toeic": {"toeic_starter", "toeic_450", "toeic_650"},
+    "general": {"general_a1", "general_b1"},
+}
+ALLOWED_TARGET_LEVELS = {
+    "ielts": {"ielts_6_0", "ielts_7_0", "ielts_8_0"},
+    "toeic": {"toeic_600", "toeic_750", "toeic_900"},
+    "general": {"general_b1", "general_b2", "general_c1"},
+}
+MAX_ONBOARDING_GUIDE_VERSION = 2
 
 
 class StudyPreferenceRequest(BaseModel):
@@ -24,7 +35,7 @@ class StudyPreferenceRequest(BaseModel):
     learningGoal: str | None = Field(default=None, max_length=32)
     currentLevel: str | None = Field(default=None, max_length=32)
     targetLevel: str | None = Field(default=None, max_length=32)
-    onboardingGuideVersion: int | None = Field(default=None, strict=True, ge=0, le=100)
+    onboardingGuideVersion: int | None = Field(default=None, strict=True, ge=0, le=MAX_ONBOARDING_GUIDE_VERSION)
 
 
 def _serialize_study_preference(preference: StudyPreference | None) -> dict:
@@ -69,6 +80,22 @@ def save_study_preferences(
     # Lock the existing owner before reading, including concurrent first inserts.
     lock_library_user(db, current_user.id)
     preference = db.get(StudyPreference, current_user.id)
+
+    effective_goal = (
+        (normalized_goal or None)
+        if "learningGoal" in fields
+        else (preference.learning_goal if preference else None)
+    )
+    normalized_current = (req.currentLevel or "").strip() or None if "currentLevel" in fields else None
+    normalized_target = (req.targetLevel or "").strip() or None if "targetLevel" in fields else None
+
+    if "currentLevel" in fields and normalized_current is not None:
+        if not effective_goal or normalized_current not in ALLOWED_CURRENT_LEVELS.get(effective_goal, set()):
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="currentLevel không khớp với learningGoal.")
+    if "targetLevel" in fields and normalized_target is not None:
+        if not effective_goal or normalized_target not in ALLOWED_TARGET_LEVELS.get(effective_goal, set()):
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="targetLevel không khớp với learningGoal.")
+
     if preference is None:
         preference = StudyPreference(user_id=current_user.id, daily_new_limit=20, onboarding_guide_version=0)
         db.add(preference)
@@ -76,12 +103,16 @@ def save_study_preferences(
         preference.daily_new_limit = req.dailyNewLimit
     if "learningGoal" in fields:
         preference.learning_goal = normalized_goal or None
+        if preference.learning_goal is None:
+            preference.current_level = None
+            preference.target_level = None
     if "currentLevel" in fields:
-        preference.current_level = (req.currentLevel or "").strip() or None
+        preference.current_level = normalized_current
     if "targetLevel" in fields:
-        preference.target_level = (req.targetLevel or "").strip() or None
+        preference.target_level = normalized_target
     if "onboardingGuideVersion" in fields:
-        preference.onboarding_guide_version = req.onboardingGuideVersion
+        # Monotonic: never downgrade an already-completed onboarding version
+        preference.onboarding_guide_version = max(int(preference.onboarding_guide_version or 0), req.onboardingGuideVersion)
     db.commit()
     return _serialize_study_preference(preference)
 

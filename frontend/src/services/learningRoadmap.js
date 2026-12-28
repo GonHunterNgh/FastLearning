@@ -130,19 +130,32 @@ export function buildLearningRoadmap(profile) {
       phases = [
         { step: 1, trackId: 'essential_1000', tag: 'Ưu tiên số 1', reason: 'Xây nền 1.000 từ cốt lõi trước khi vào học thuật' },
         { step: 2, trackId: 'essential_3000', tag: 'Giai đoạn 2', reason: 'Mở rộng vốn từ đọc hiểu lên mức B1–B2' },
-        { step: 3, trackId: 'academic_nawl', tag: 'Bứt tốc IELTS', reason: 'Nạp 963 từ học thuật NAWL cho Reading & Writing' },
+        ...(targetLevel !== 'ielts_6_0'
+          ? [{ step: 3, trackId: 'academic_nawl', tag: 'Bứt tốc IELTS', reason: 'Nạp 963 từ học thuật NAWL cho Reading & Writing' }]
+          : [{ step: 3, trackId: 'ielts_topic', tag: 'Chạm đích 6.0+', reason: 'Luyện từ vựng thực chiến theo 24 chủ đề IELTS' }]),
       ];
     } else if (currentLevel === 'ielts_6_0') {
-      phases = [
-        { step: 1, trackId: 'academic_nawl', tag: 'Ưu tiên số 1', reason: 'Củng cố từ học thuật C1 cho Writing & Reading' },
-        { step: 2, trackId: 'ielts_topic', tag: 'Trọng tâm thi', reason: 'Luyện sâu 24 chủ đề hay gặp trong IELTS Speaking/Writing' },
-        { step: 3, trackId: 'essential_3000', tag: 'Ôn bổ trợ', reason: 'Vá nhanh các từ tần suất cao còn sót' },
-      ];
+      if (targetLevel === 'ielts_6_0') {
+        phases = [
+          { step: 1, trackId: 'ielts_topic', tag: 'Duy trì & nâng phản xạ', reason: 'Củng cố từ vựng 24 chủ đề IELTS Speaking & Writing' },
+          { step: 2, trackId: 'academic_nawl', tag: 'Chắc nền học thuật', reason: 'Ôn chọn lọc 963 từ học thuật NAWL hay ra thi' },
+        ];
+      } else {
+        phases = [
+          { step: 1, trackId: 'academic_nawl', tag: 'Ưu tiên số 1', reason: 'Củng cố từ học thuật C1 cho Writing & Reading' },
+          { step: 2, trackId: 'ielts_topic', tag: 'Trọng tâm thi', reason: 'Luyện sâu 24 chủ đề hay gặp trong IELTS Speaking/Writing' },
+          ...(targetLevel === 'ielts_8_0'
+            ? [{ step: 3, trackId: 'essential_3000', tag: 'Lấp lỗ hổng 8.0+', reason: 'Rà soát triệt để các từ tần suất cao còn sót' }]
+            : []),
+        ];
+      }
     } else {
       phases = [
         { step: 1, trackId: 'essential_3000', tag: 'Ưu tiên số 1', reason: 'Chắc nền 3.000 từ cốt lõi để đạt ngưỡng 5.5–6.0' },
         { step: 2, trackId: 'academic_nawl', tag: 'Giai đoạn 2', reason: 'Nâng vốn từ học thuật lên band 6.5–7.5' },
-        { step: 3, trackId: 'ielts_topic', tag: 'Chuyên sâu', reason: 'Ghi điểm lexical resource với 24 chủ đề IELTS' },
+        ...(targetLevel !== 'ielts_6_0'
+          ? [{ step: 3, trackId: 'ielts_topic', tag: 'Chuyên sâu', reason: 'Ghi điểm lexical resource với 24 chủ đề IELTS' }]
+          : []),
       ];
     }
   } else if (goalId === 'toeic') {
@@ -150,19 +163,25 @@ export function buildLearningRoadmap(profile) {
       phases = [
         { step: 1, trackId: 'essential_1000', tag: 'Ưu tiên số 1', reason: 'Nắm chắc 1.000 từ cơ bản hay xuất hiện ở Part 1–4' },
         { step: 2, trackId: 'toeic_lesson', tag: 'Giai đoạn 2', reason: 'Học 50 bài chủ đề công sở dễ nhớ (12 từ/bài)' },
-        { step: 3, trackId: 'toeic_core', tag: 'Chạm đích', reason: 'Phủ trọn 1.200 từ lõi TSL cho Part 5–7' },
+        ...(targetLevel !== 'toeic_600'
+          ? [{ step: 3, trackId: 'toeic_core', tag: 'Chạm đích', reason: 'Phủ trọn 1.200 từ lõi TSL cho Part 5–7' }]
+          : []),
       ];
     } else if (currentLevel === 'toeic_650') {
       phases = [
-        { step: 1, trackId: 'toeic_core', tag: 'Ưu tiên số 1', reason: 'Tập trung 1.200 từ lõi TSL để bứt lên 800–900+' },
+        { step: 1, trackId: 'toeic_core', tag: 'Ưu tiên số 1', reason: 'Tập trung 1.200 từ lõi TSL để bứt điểm Part 5–7' },
         { step: 2, trackId: 'toeic_lesson', tag: 'Ôn theo tình huống', reason: 'Rà nhanh từ vựng hợp đồng, tài chính, quản trị' },
-        { step: 3, trackId: 'academic_nawl', tag: 'Mở rộng Reading', reason: 'Tăng tốc đọc hiểu bài báo & email dài Part 7' },
+        ...(targetLevel === 'toeic_900'
+          ? [{ step: 3, trackId: 'academic_nawl', tag: 'Bứt phá 900+', reason: 'Tăng tốc đọc hiểu bài báo & email dài Part 7' }]
+          : []),
       ];
     } else {
       phases = [
         { step: 1, trackId: 'toeic_lesson', tag: 'Ưu tiên số 1', reason: 'Học 50 bài TOEIC theo chủ đề công sở thực chiến' },
         { step: 2, trackId: 'toeic_core', tag: 'Giai đoạn 2', reason: 'Phủ 99% từ vựng đề thi với TOEIC Core (TSL)' },
-        { step: 3, trackId: 'essential_3000', tag: 'Củng cố nền', reason: 'Đảm bảo không hổng từ thông dụng khi nghe nhanh' },
+        ...(targetLevel === 'toeic_900'
+          ? [{ step: 3, trackId: 'essential_3000', tag: 'Củng cố 900+', reason: 'Đảm bảo không hổng từ thông dụng khi nghe nhanh' }]
+          : []),
       ];
     }
   } else {
@@ -170,12 +189,17 @@ export function buildLearningRoadmap(profile) {
       phases = [
         { step: 1, trackId: 'essential_3000', tag: 'Ưu tiên số 1', reason: 'Hoàn thiện 3.000 từ cốt lõi để giao tiếp & đọc tự tin' },
         { step: 2, trackId: 'toeic_lesson', tag: 'Ứng dụng công việc', reason: 'Bổ sung từ vựng văn phòng & hội thoại thực tế' },
-        { step: 3, trackId: 'ielts_topic', tag: 'Mở rộng chủ đề', reason: 'Nói sâu về công nghệ, sức khỏe, du lịch, xã hội' },
+        ...(targetLevel === 'general_c1'
+          ? [{ step: 3, trackId: 'ielts_topic', tag: 'Mở rộng C1', reason: 'Nói sâu về công nghệ, sức khỏe, du lịch, xã hội' }]
+          : []),
       ];
     } else {
       phases = [
         { step: 1, trackId: 'essential_1000', tag: 'Ưu tiên số 1', reason: 'Học 1.000 từ xuất hiện nhiều nhất mỗi ngày (25 từ/bộ)' },
         { step: 2, trackId: 'essential_3000', tag: 'Giai đoạn 2', reason: 'Nâng vốn từ lên 3.000 từ thiết yếu giao tiếp tự nhiên' },
+        ...(targetLevel === 'general_c1'
+          ? [{ step: 3, trackId: 'ielts_topic', tag: 'Mở rộng chủ đề', reason: 'Mở rộng vốn từ chuyên sâu theo 24 chủ đề' }]
+          : []),
       ];
     }
   }
@@ -207,18 +231,19 @@ export function pickRecommendedSets(roadmap, allCatalogSets = [], limit = 3) {
 
   for (const phase of roadmap.phases) {
     if (picked.length >= limit) break;
-    const trackSets = allCatalogSets.filter((s) => s && s.track === phase.trackId && !seenIds.has(s.id));
+    const trackSets = allCatalogSets.filter(
+      (s) => s && s.track === phase.trackId && !seenIds.has(s.id) && Number(s.lemmaCount || 0) > 0
+    );
     if (trackSets.length === 0) continue;
-    const nextUnfinished = trackSets.find((s) => Number(s.learnedCount || 0) < Number(s.lemmaCount || 1)) || trackSets[0];
-    if (nextUnfinished) {
-      seenIds.add(nextUnfinished.id);
-      picked.push({
-        ...nextUnfinished,
-        recommendTag: phase.tag,
-        recommendReason: phase.reason,
-        recommendStep: phase.step,
-      });
-    }
+    const nextUnfinished = trackSets.find((s) => Number(s.learnedCount || 0) < Number(s.lemmaCount || 0));
+    if (!nextUnfinished) continue; // Skip track if all non-empty sets are already mastered
+    seenIds.add(nextUnfinished.id);
+    picked.push({
+      ...nextUnfinished,
+      recommendTag: phase.tag,
+      recommendReason: phase.reason,
+      recommendStep: phase.step,
+    });
   }
 
   return picked;

@@ -6,8 +6,24 @@ const currentOwner = () => String(getCurrentUser()?.id ?? 'guest');
 const validLimit = value => Number.isInteger(value) && value >= 0 && value <= 200;
 const cacheKey = userId => `quizfast_daily_new_limit__${userId}`;
 const profileCacheKey = userId => `quizfast_learning_profile_v2__${userId}`;
+const profileDirtyKey = userId => `quizfast_learning_profile_dirty_v2__${userId}`;
 const sessionDismissKey = userId => `quizfast_onboarding_session_dismissed_v2__${userId}`;
 const saveVersions = new Map();
+
+function isProfileDirty(userId) {
+  try {
+    return localStorage.getItem(profileDirtyKey(userId)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setProfileDirty(userId, dirty) {
+  try {
+    if (dirty) localStorage.setItem(profileDirtyKey(userId), '1');
+    else localStorage.removeItem(profileDirtyKey(userId));
+  } catch {}
+}
 
 const DEFAULT_LEARNING_PROFILE = Object.freeze({
   learningGoal: null,
@@ -116,9 +132,16 @@ function cachePreferences(userId, dailyNewLimit, profileOverride = null) {
 export async function loadStudyPreferences(userId = currentOwner()) {
   const owner = String(userId);
   const token = getAuthToken();
-  const version = saveVersions.get(owner);
   const cached = () => ({ dailyNewLimit: getDailyNewLimit(owner) });
   if (owner === 'guest' || owner !== currentOwner() || !token) return cached();
+
+  // If a previous profile PUT failed offline/500, flush it first so server cannot overwrite newer local profile
+  if (isProfileDirty(owner)) {
+    const localProfile = getLearningProfile(owner);
+    await saveLearningProfile(localProfile, owner);
+  }
+
+  const version = saveVersions.get(owner);
   try {
     const response = await fetch('/api/study/preferences', {
       headers: { Authorization: `Bearer ${token}` },
@@ -132,7 +155,7 @@ export async function loadStudyPreferences(userId = currentOwner()) {
       'targetLevel' in data ||
       'onboardingGuideVersion' in data
     );
-    return cachePreferences(owner, data.dailyNewLimit, hasProfileFields ? data : null);
+    return cachePreferences(owner, data.dailyNewLimit, hasProfileFields && !isProfileDirty(owner) ? data : null);
   } catch {
     return cached();
   }
@@ -170,7 +193,8 @@ export async function saveLearningProfile(partial, userId = currentOwner()) {
   const next = normalizeLearningProfile({ ...prev, ...partial });
   const dailyNewLimit = getDailyNewLimit(owner);
 
-  saveVersions.set(owner, (saveVersions.get(owner) ?? 0) + 1);
+  const nextVersion = (saveVersions.get(owner) ?? 0) + 1;
+  saveVersions.set(owner, nextVersion);
   cacheLearningProfile(owner, next);
   notifyLearningProfile(owner, next);
 
@@ -194,14 +218,22 @@ export async function saveLearningProfile(partial, userId = currentOwner()) {
     });
     if (response.ok) {
       const data = await response.json();
-      if (owner === currentOwner()) {
+      // Guard against out-of-order responses: only apply if owner, token, and saveVersion still match
+      if (owner === currentOwner() && token === getAuthToken() && nextVersion === saveVersions.get(owner)) {
+        setProfileDirty(owner, false);
         const synced = cacheLearningProfile(owner, data);
         notifyLearningProfile(owner, synced);
         return synced;
       }
+      return getLearningProfile(owner);
+    }
+    if (owner === currentOwner() && nextVersion === saveVersions.get(owner)) {
+      setProfileDirty(owner, true);
     }
   } catch {
-    // Keep optimistic local cache if offline; will sync on next update
+    if (owner === currentOwner() && nextVersion === saveVersions.get(owner)) {
+      setProfileDirty(owner, true);
+    }
   }
   return next;
 }

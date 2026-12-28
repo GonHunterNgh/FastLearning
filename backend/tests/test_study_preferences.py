@@ -159,8 +159,32 @@ def test_learning_profile_sync_preserves_daily_limit_and_validates_goal(accounts
         # Invalid learningGoal rejected
         bad = client.put(URL, headers=headers, json={"learningGoal": "invalid_goal"})
         assert bad.status_code == 422
+        # Mismatched level for goal rejected
+        bad_lvl = client.put(URL, headers=headers, json={"learningGoal": "ielts", "currentLevel": "toeic_450"})
+        assert bad_lvl.status_code == 422
+        bad_tgt = client.put(URL, headers=headers, json={"learningGoal": "ielts", "targetLevel": "toeic_900"})
+        assert bad_tgt.status_code == 422
+        # Out-of-range onboardingGuideVersion rejected
+        bad_ver = client.put(URL, headers=headers, json={"onboardingGuideVersion": 100})
+        assert bad_ver.status_code == 422
+        # Monotonic: cannot downgrade onboardingGuideVersion from 2 to 0
+        downgrade = client.put(URL, headers=headers, json={"onboardingGuideVersion": 0})
+        assert downgrade.status_code == 200
+        assert downgrade.json()["onboardingGuideVersion"] == 2
+        # Clearing learningGoal clears levels while preserving dailyNewLimit and onboardingGuideVersion
+        cleared = client.put(URL, headers=headers, json={"learningGoal": None})
+        assert cleared.status_code == 200
+        assert cleared.json() == {
+            "dailyNewLimit": 40,
+            "learningGoal": None,
+            "currentLevel": None,
+            "targetLevel": None,
+            "onboardingGuideVersion": 2,
+        }
     with SessionLocal() as db:
         pref = db.get(models.StudyPreference, user_id)
         assert pref.daily_new_limit == 40
-        assert pref.learning_goal == "ielts"
+        assert pref.learning_goal is None
+        assert pref.current_level is None
+        assert pref.target_level is None
         assert pref.onboarding_guide_version == 2

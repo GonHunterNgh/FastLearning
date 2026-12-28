@@ -347,10 +347,10 @@ export default function App() {
     openModal(MODAL_IDS.ONBOARDING_GUIDE, { initialPhase });
   }, [showLibrary, openModal]);
 
-  const handleDismissOnboardingGuide = useCallback(({ permanent = false } = {}) => {
-    if (!permanent) {
-      dismissOnboardingForSession(learningOwner);
-    }
+  const [onboardingCheckedOwner, setOnboardingCheckedOwner] = useState(null);
+
+  const handleDismissOnboardingGuide = useCallback(() => {
+    dismissOnboardingForSession(learningOwner);
     closeModal(MODAL_IDS.ONBOARDING_GUIDE);
   }, [learningOwner, closeModal]);
 
@@ -2175,6 +2175,7 @@ export default function App() {
         if (cancelled) return;
         onboardingEvaluatedOwnerRef.current = learningOwner;
         setLearningProfile(getLearningProfile(learningOwner));
+        setOnboardingCheckedOwner(learningOwner);
         if (shouldShowOnboardingGuide(learningOwner)) {
           openModal(MODAL_IDS.ONBOARDING_GUIDE, { initialPhase: 'goal' });
         }
@@ -2182,6 +2183,7 @@ export default function App() {
       .catch(() => {
         if (cancelled) return;
         onboardingEvaluatedOwnerRef.current = learningOwner;
+        setOnboardingCheckedOwner(learningOwner);
         if (shouldShowOnboardingGuide(learningOwner)) {
           openModal(MODAL_IDS.ONBOARDING_GUIDE, { initialPhase: 'goal' });
         }
@@ -2194,6 +2196,7 @@ export default function App() {
 
   useEffect(() => {
     if (!currentUser || !isHydrated || startupGreetingEvaluatedRef.current) return;
+    if (showLibrary && onboardingCheckedOwner !== learningOwner) return;
     startupGreetingEvaluatedRef.current = true;
 
     if (extensionLaunch) return;
@@ -2220,7 +2223,7 @@ export default function App() {
     if (!voiceSelected && !isPushOnboardOpen) {
       openModal(MODAL_IDS.VOICE_ONBOARDING);
     }
-  }, [currentUser, isHydrated, extensionLaunch, dueSets.length, isVoiceOnboardOpen, isPushOnboardOpen, isOnboardingGuideOpen, learningOwner, openModal]);
+  }, [currentUser, isHydrated, showLibrary, onboardingCheckedOwner, extensionLaunch, dueSets.length, isVoiceOnboardOpen, isPushOnboardOpen, isOnboardingGuideOpen, learningOwner, openModal]);
 
   const handleCloseDailyGreeting = useCallback(() => {
     try {
