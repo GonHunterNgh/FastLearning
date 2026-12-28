@@ -61,6 +61,10 @@ class StudyPreference(Base):
 
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     daily_new_limit = Column(Integer, nullable=False, default=20)
+    learning_goal = Column(String(32), nullable=True)
+    current_level = Column(String(32), nullable=True)
+    target_level = Column(String(32), nullable=True)
+    onboarding_guide_version = Column(Integer, nullable=False, default=0)
 
     user = relationship("User", back_populates="study_preference")
 

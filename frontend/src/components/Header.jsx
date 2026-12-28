@@ -856,6 +856,7 @@ export default function Header({
 
               {/* Settings Button */}
               <button
+                data-tour="header-settings"
                 className="btn btn-icon mobile-visible-action"
                 onClick={onOpenSettings}
                 title="Cài đặt tùy chọn"
@@ -882,6 +883,7 @@ export default function Header({
               {/* Help / Onboarding Button */}
               <button
                 type="button"
+                data-tour="header-help"
                 className="btn btn-icon btn-ghost header-help-btn"
                 onClick={onOpenHelp}
                 title="Trợ giúp & Hướng dẫn"

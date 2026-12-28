@@ -16,8 +16,36 @@ router = APIRouter(prefix="/api", tags=["schedules"])
 VN_TZ = timezone(timedelta(hours=7))
 
 
+ALLOWED_LEARNING_GOALS = {"ielts", "toeic", "general"}
+ALLOWED_CURRENT_LEVELS = {
+    "ielts": {"ielts_starter", "ielts_4_5", "ielts_6_0"},
+    "toeic": {"toeic_starter", "toeic_450", "toeic_650"},
+    "general": {"general_a1", "general_b1"},
+}
+ALLOWED_TARGET_LEVELS = {
+    "ielts": {"ielts_6_0", "ielts_7_0", "ielts_8_0"},
+    "toeic": {"toeic_600", "toeic_750", "toeic_900"},
+    "general": {"general_b1", "general_b2", "general_c1"},
+}
+MAX_ONBOARDING_GUIDE_VERSION = 2
+
+
 class StudyPreferenceRequest(BaseModel):
-    dailyNewLimit: int = Field(strict=True, ge=0, le=200)
+    dailyNewLimit: int | None = Field(default=None, strict=True, ge=0, le=200)
+    learningGoal: str | None = Field(default=None, max_length=32)
+    currentLevel: str | None = Field(default=None, max_length=32)
+    targetLevel: str | None = Field(default=None, max_length=32)
+    onboardingGuideVersion: int | None = Field(default=None, strict=True, ge=0, le=MAX_ONBOARDING_GUIDE_VERSION)
+
+
+def _serialize_study_preference(preference: StudyPreference | None) -> dict:
+    return {
+        "dailyNewLimit": preference.daily_new_limit if preference else 20,
+        "learningGoal": preference.learning_goal if preference else None,
+        "currentLevel": preference.current_level if preference else None,
+        "targetLevel": preference.target_level if preference else None,
+        "onboardingGuideVersion": int(preference.onboarding_guide_version or 0) if preference else 0,
+    }
 
 
 @router.get("/study/preferences")
@@ -26,7 +54,7 @@ def get_study_preferences(
     current_user: User = Depends(get_current_approved_user),
 ):
     preference = db.get(StudyPreference, current_user.id)
-    return {"dailyNewLimit": preference.daily_new_limit if preference else 20}
+    return _serialize_study_preference(preference)
 
 
 @router.put("/study/preferences")
@@ -35,15 +63,64 @@ def save_study_preferences(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_approved_user),
 ):
+    fields = req.model_fields_set
+    if not fields:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Không có trường cài đặt nào để cập nhật.")
+    if "dailyNewLimit" in fields and req.dailyNewLimit is None:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="dailyNewLimit phải là số nguyên từ 0 đến 200.")
+    if "onboardingGuideVersion" in fields and req.onboardingGuideVersion is None:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="onboardingGuideVersion không hợp lệ.")
+    if "learningGoal" in fields and req.learningGoal is not None:
+        normalized_goal = req.learningGoal.strip().lower()
+        if normalized_goal and normalized_goal not in ALLOWED_LEARNING_GOALS:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="learningGoal chỉ chấp nhận ielts, toeic hoặc general.")
+    else:
+        normalized_goal = None
+
     # Lock the existing owner before reading, including concurrent first inserts.
     lock_library_user(db, current_user.id)
     preference = db.get(StudyPreference, current_user.id)
+
+    effective_goal = (
+        (normalized_goal or None)
+        if "learningGoal" in fields
+        else (preference.learning_goal if preference else None)
+    )
+    normalized_current = (req.currentLevel or "").strip() or None if "currentLevel" in fields else None
+    normalized_target = (req.targetLevel or "").strip() or None if "targetLevel" in fields else None
+
+    if "currentLevel" in fields and normalized_current is not None:
+        if not effective_goal or normalized_current not in ALLOWED_CURRENT_LEVELS.get(effective_goal, set()):
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="currentLevel không khớp với learningGoal.")
+    if "targetLevel" in fields and normalized_target is not None:
+        if not effective_goal or normalized_target not in ALLOWED_TARGET_LEVELS.get(effective_goal, set()):
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="targetLevel không khớp với learningGoal.")
+
     if preference is None:
-        preference = StudyPreference(user_id=current_user.id)
+        preference = StudyPreference(user_id=current_user.id, daily_new_limit=20, onboarding_guide_version=0)
         db.add(preference)
-    preference.daily_new_limit = req.dailyNewLimit
+    if "dailyNewLimit" in fields:
+        preference.daily_new_limit = req.dailyNewLimit
+    if "learningGoal" in fields:
+        next_goal = normalized_goal or None
+        if preference.learning_goal != next_goal:
+            if "currentLevel" not in fields:
+                preference.current_level = None
+            if "targetLevel" not in fields:
+                preference.target_level = None
+        preference.learning_goal = next_goal
+        if preference.learning_goal is None:
+            preference.current_level = None
+            preference.target_level = None
+    if "currentLevel" in fields:
+        preference.current_level = normalized_current
+    if "targetLevel" in fields:
+        preference.target_level = normalized_target
+    if "onboardingGuideVersion" in fields:
+        # Monotonic: never downgrade an already-completed onboarding version
+        preference.onboarding_guide_version = max(int(preference.onboarding_guide_version or 0), req.onboardingGuideVersion)
     db.commit()
-    return {"dailyNewLimit": req.dailyNewLimit}
+    return _serialize_study_preference(preference)
 
 
 class CreateScheduleRequest(BaseModel):
