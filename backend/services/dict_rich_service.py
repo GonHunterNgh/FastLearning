@@ -550,13 +550,12 @@ async def get_or_generate_rich_entry(
     if _is_in_failed_cooldown(word_norm):
         return None
 
-    if allow_generate_fn is not None:
-        allowed = await asyncio.to_thread(allow_generate_fn)
-        if not allowed:
-            return None
-
     task = _inflight_tasks.get(word_norm)
     if task is None or task.done():
+        if allow_generate_fn is not None:
+            allowed = await asyncio.to_thread(allow_generate_fn)
+            if not allowed:
+                return None
         task = asyncio.create_task(_generate_and_persist(word_norm, display_word, seed_entries, bind=bind))
         _inflight_tasks[word_norm] = task
 

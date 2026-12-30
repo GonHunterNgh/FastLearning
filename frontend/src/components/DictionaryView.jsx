@@ -19,6 +19,7 @@ import {
   fetchRandomDictionaryWords,
   playDictionaryAudio,
   isDuplicateDictionaryCard,
+  normalizePosTag,
 } from '../services/dictionaryApi';
 import {
   isUsUkVariant,
@@ -399,11 +400,13 @@ function DictionaryCard({
       const richWord = String(richEntry.word || primary?.word || '').trim();
       const richWordLower = richWord.toLowerCase();
       const entryByPos = new Map();
+      const sameWordEntries = [];
       const otherWordEntries = [];
       for (const e of result.entries) {
         const ew = String(e.word || '').trim().toLowerCase();
-        const ep = String(e.pos || '').trim().toLowerCase();
+        const ep = normalizePosTag(e.pos);
         if (ew === richWordLower) {
+          sameWordEntries.push(e);
           if (ep && !entryByPos.has(ep)) entryByPos.set(ep, e);
         } else {
           otherWordEntries.push(e);
@@ -411,15 +414,24 @@ function DictionaryCard({
       }
 
       const richGroups = richEntry.parts_of_speech.map((grp) => {
-        const posKey = String(grp.pos || '').trim().toLowerCase();
+        const posKey = normalizePosTag(grp.pos);
         return {
           word: richWord,
-          pos: grp.pos || '',
+          pos: posKey || grp.pos || '',
           matchedEntry: posKey ? entryByPos.get(posKey) || null : null,
           senses: Array.isArray(grp.senses) ? grp.senses : [],
         };
       });
-      return [...richGroups, ...otherWordEntries.map(toFallbackGroup)];
+      const coveredPos = new Set(richGroups.map((g) => normalizePosTag(g.pos)).filter(Boolean));
+      const missingSameWordEntries = sameWordEntries.filter((e) => {
+        const ep = normalizePosTag(e.pos);
+        return !ep || !coveredPos.has(ep);
+      });
+      return [
+        ...richGroups,
+        ...missingSameWordEntries.map(toFallbackGroup),
+        ...otherWordEntries.map(toFallbackGroup),
+      ];
     }
 
     return result.entries.map(toFallbackGroup);
@@ -849,58 +861,77 @@ function DictionaryCard({
                 </div>
 
                 {isExpanded && (
-                  <ol className="dict-sense-ol">
-                    {group.senses.map((sense, sIdx) => (
-                      <li key={sIdx} className="dict-sense-item">
-                        <span className="dict-sense-num" aria-hidden="true">{sIdx + 1}</span>
-                        <div className="dict-sense-body">
-                          {sense.meaning_vi && (
-                            <p className="dict-sense-vi">{sense.meaning_vi}</p>
-                          )}
-                          {sense.detail_vi && (
-                            <p className="dict-meaning-vi is-secondary">{sense.detail_vi}</p>
-                          )}
-                          {sense.gloss_en && (
-                            <p className="dict-meaning-en">{sense.gloss_en}</p>
-                          )}
-                          {sense.example_en && (
-                            <div className="dict-example-box">
-                              <div className="dict-example-en-row">
-                                <span>{renderHighlightedExample(sense.example_en, group.word || primary.word)}</span>
-                                <button
-                                  type="button"
-                                  className="dict-speak-btn small"
-                                  aria-label="Nghe câu ví dụ"
-                                  onClick={() => playDictionaryAudio(sense.example_en, { accent: 'us' })}
-                                >
-                                  <Volume2 size={14} />
-                                </button>
-                              </div>
-                              {sense.example_vi && <p className="dict-example-vi">{sense.example_vi}</p>}
-                            </div>
-                          )}
-                          {Array.isArray(sense.synonyms) && sense.synonyms.length > 0 && (
-                            <p className="dict-sense-syn">
-                              <strong>Đồng nghĩa:</strong>{' '}
-                              {sense.synonyms.map((syn, synIdx) => (
-                                <React.Fragment key={`${syn.word}-${synIdx}`}>
-                                  {synIdx > 0 && ', '}
+                  <>
+                    <ol className="dict-sense-ol">
+                      {group.senses.map((sense, sIdx) => (
+                        <li key={`${group.word}-${group.pos}-${sense.meaning_vi || sense.gloss_en || sIdx}`} className="dict-sense-item">
+                          <span className="dict-sense-num" aria-hidden="true">{sIdx + 1}</span>
+                          <div className="dict-sense-body">
+                            {sense.meaning_vi && (
+                              <p className="dict-sense-vi">{sense.meaning_vi}</p>
+                            )}
+                            {sense.detail_vi && (
+                              <p className="dict-meaning-vi is-secondary">{sense.detail_vi}</p>
+                            )}
+                            {sense.gloss_en && (
+                              <p className="dict-meaning-en">{sense.gloss_en}</p>
+                            )}
+                            {sense.example_en && (
+                              <div className="dict-example-box">
+                                <div className="dict-example-en-row">
+                                  <span>{renderHighlightedExample(sense.example_en, group.word || primary.word)}</span>
                                   <button
                                     type="button"
-                                    className="dict-syn-inline-btn"
-                                    onClick={() => onPickRelated(cleanRelatedTerm(syn.word))}
+                                    className="dict-speak-btn small"
+                                    aria-label="Nghe câu ví dụ"
+                                    onClick={() => playDictionaryAudio(sense.example_en, { accent: 'us' })}
                                   >
-                                    {syn.word}
+                                    <Volume2 size={14} />
                                   </button>
-                                  {syn.gloss_vi && <span className="dict-syn-gloss"> ({syn.gloss_vi})</span>}
-                                </React.Fragment>
-                              ))}
-                            </p>
-                          )}
-                        </div>
-                      </li>
-                    ))}
-                  </ol>
+                                </div>
+                                {sense.example_vi && <p className="dict-example-vi">{sense.example_vi}</p>}
+                              </div>
+                            )}
+                            {Array.isArray(sense.synonyms) && sense.synonyms.length > 0 && (
+                              <p className="dict-sense-syn">
+                                <strong>Đồng nghĩa:</strong>{' '}
+                                {sense.synonyms.map((syn, synIdx) => (
+                                  <React.Fragment key={`${syn.word}-${synIdx}`}>
+                                    {synIdx > 0 && ', '}
+                                    <button
+                                      type="button"
+                                      className="dict-syn-inline-btn"
+                                      onClick={() => onPickRelated(cleanRelatedTerm(syn.word))}
+                                    >
+                                      {syn.word}
+                                    </button>
+                                    {syn.gloss_vi && <span className="dict-syn-gloss"> ({syn.gloss_vi})</span>}
+                                  </React.Fragment>
+                                ))}
+                              </p>
+                            )}
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                    {Array.isArray(entry?.antonyms) && entry.antonyms.length > 0 && (
+                      <p className="dict-group-antonyms">
+                        <strong>Trái nghĩa:</strong>{' '}
+                        {entry.antonyms.map((ant, antIdx) => (
+                          <React.Fragment key={`ant-${ant}-${antIdx}`}>
+                            {antIdx > 0 && ', '}
+                            <button
+                              type="button"
+                              className="dict-syn-inline-btn"
+                              onClick={() => onPickRelated(cleanRelatedTerm(ant))}
+                            >
+                              {ant}
+                            </button>
+                          </React.Fragment>
+                        ))}
+                      </p>
+                    )}
+                  </>
                 )}
               </section>
             );
