@@ -20,7 +20,6 @@ import re
 import time
 from typing import Any
 
-import config
 from database import SessionLocal
 from models import DictRichCache, utcnow
 from sqlalchemy.exc import IntegrityError
@@ -285,7 +284,7 @@ def validate_and_normalize_rich_entry(
     primary_meaning_vi = _clean_str(raw.get("primary_meaning_vi"), 80)
     if not primary_meaning_vi or _contains_cjk(primary_meaning_vi):
         first_vi = pos_groups[0]["senses"][0]["meaning_vi"]
-        primary_meaning_vi = first_vi.split(",")[0].strip() or first_vi
+        primary_meaning_vi = _clean_str(first_vi.split(",")[0].strip() or first_vi, 80)
 
     # Word family with Vietnamese glosses
     word_family: list[dict[str, str]] = []
@@ -413,10 +412,20 @@ def get_cached_rich_entry_sync(db: Session, word_norm: str) -> dict[str, Any] | 
         return None
     try:
         parsed = json.loads(row.payload_json)
-        if isinstance(parsed, dict) and parsed.get("parts_of_speech"):
-            return parsed
-    except Exception:
+    except json.JSONDecodeError:
         logger.warning("Corrupt dict_rich_cache JSON for %r", word_norm)
+        return None
+    if not isinstance(parsed, dict):
+        logger.warning("Invalid dict_rich_cache root type for %r", word_norm)
+        return None
+    payload_word = parsed.get("word")
+    if isinstance(payload_word, str) and payload_word.strip() and payload_word.strip().lower() != word_norm:
+        logger.warning("dict_rich_cache word mismatch for %r (got %r)", word_norm, payload_word)
+        return None
+    validated = validate_and_normalize_rich_entry(parsed, word=payload_word or word_norm)
+    if validated is not None:
+        return validated
+    logger.warning("Invalid dict_rich_cache payload schema for %r", word_norm)
     return None
 
 
@@ -491,7 +500,8 @@ async def generate_rich_entry_from_llm(
     parsed = _extract_json_object(raw)
     normalized = validate_and_normalize_rich_entry(parsed, word=word)
     if normalized:
-        return normalized, getattr(config, "GROQ_MODEL", "llm_router")
+        # llm_router.generate_chat_completion returns str | None across failover providers
+        return normalized, "llm_router"
     return None, ""
 
 
@@ -502,12 +512,20 @@ async def _generate_and_persist(
     bind: Any = None,
 ) -> dict[str, Any] | None:
     sem = _get_llm_semaphore()
-    try:
+    acquired = False
+
+    async def _call_under_sem() -> tuple[dict[str, Any] | None, str]:
+        nonlocal acquired
         async with sem:
-            rich, model_used = await asyncio.wait_for(
-                generate_rich_entry_from_llm(display_word, seed_entries=seed_entries),
-                timeout=_LLM_HARD_TIMEOUT_SECONDS,
-            )
+            acquired = True
+            return await generate_rich_entry_from_llm(display_word, seed_entries=seed_entries)
+
+    try:
+        # Include semaphore queue wait in the hard timeout so bursts never hang past 15s
+        rich, model_used = await asyncio.wait_for(
+            _call_under_sem(),
+            timeout=_LLM_HARD_TIMEOUT_SECONDS,
+        )
         if rich is not None:
             _failed_cooldown.pop(word_norm, None)
             await asyncio.to_thread(_save_rich_entry_sync, word_norm, rich, model_used, bind)
@@ -515,8 +533,11 @@ async def _generate_and_persist(
             _mark_failed_cooldown(word_norm)
         return rich
     except TimeoutError:
-        _mark_failed_cooldown(word_norm)
-        logger.warning("Rich dict LLM hard timeout (%.1fs) for %r", _LLM_HARD_TIMEOUT_SECONDS, word_norm)
+        if acquired:
+            _mark_failed_cooldown(word_norm)
+            logger.warning("Rich dict LLM hard timeout (%.1fs) for %r", _LLM_HARD_TIMEOUT_SECONDS, word_norm)
+        else:
+            logger.warning("Rich dict semaphore queue timeout (%.1fs) for %r", _LLM_HARD_TIMEOUT_SECONDS, word_norm)
         return None
     except Exception as ex:
         _mark_failed_cooldown(word_norm)
