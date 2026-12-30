@@ -877,31 +877,36 @@ def test_lookup_rich_degraded_falls_back_to_include_senses(client):
     from services.dict_rich_service import clear_rich_runtime_state
 
     clear_rich_runtime_state()
-    mock_senses = [
-        {"pos": "n", "definition": "a written account of events or best achievement", "example": ""},
-        {"pos": "n", "definition": "a thin plastic disc on which music is stored", "example": "She bought a vinyl record."},
-    ]
-    with (
-        patch("services.dict_rich_service.generate_rich_entry_from_llm", new=AsyncMock(return_value=(None, ""))),
-        patch("routes.dictionary_routes.get_all_senses", new=AsyncMock(return_value=mock_senses)),
-    ):
-        r = client.get(
-            "/api/dict/lookup",
-            params={"term": "record", "include_rich": "1", "include_senses": "1"},
-        )
-    assert r.status_code == 200
-    body = r.json()
-    assert body.get("rich_degraded") is True
-    noun_entry = next(e for e in body["entries"] if e["lemma_id"] == "record__n")
-    senses = noun_entry.get("english_senses") or []
-    assert len(senses) == 2
-    assert "plastic disc" in senses[1]["definition"]
-    clear_rich_runtime_state()
+    try:
+        mock_senses = [
+            {"pos": "n", "definition": "a written account of events or best achievement", "example": ""},
+            {"pos": "n", "definition": "a thin plastic disc on which music is stored", "example": "She bought a vinyl record."},
+        ]
+        with (
+            patch("services.dict_rich_service.generate_rich_entry_from_llm", new=AsyncMock(return_value=(None, ""))),
+            patch("routes.dictionary_routes.get_all_senses", new=AsyncMock(return_value=mock_senses)),
+        ):
+            r = client.get(
+                "/api/dict/lookup",
+                params={"term": "record", "include_rich": "1", "include_senses": "1"},
+            )
+        assert r.status_code == 200
+        body = r.json()
+        assert body.get("rich_degraded") is True
+        noun_entry = next(e for e in body["entries"] if e["lemma_id"] == "record__n")
+        senses = noun_entry.get("english_senses") or []
+        assert len(senses) == 2
+        assert "plastic disc" in senses[1]["definition"]
+    finally:
+        clear_rich_runtime_state()
 
 
-def test_rich_cache_revalidates_corrupt_schema_and_pk_has_no_duplicate_index(dict_db):
+def test_rich_cache_revalidates_corrupt_schema_word_mismatch_and_idempotency(dict_db):
     from models import DictRichCache
-    from services.dict_rich_service import get_cached_rich_entry_sync
+    from services.dict_rich_service import (
+        get_cached_rich_entry_sync,
+        validate_and_normalize_rich_entry,
+    )
 
     # PK column must not declare a redundant standalone index
     assert not any(
@@ -918,8 +923,34 @@ def test_rich_cache_revalidates_corrupt_schema_and_pk_has_no_duplicate_index(dic
             model_used="llm_router",
         )
     )
+    # Valid schema but mismatched word identity must be rejected
+    dict_db.add(
+        DictRichCache(
+            word_norm="mismatchword",
+            schema_version=1,
+            payload_json=json.dumps({
+                "word": "banana",
+                "primary_meaning_vi": "quả chuối",
+                "overview_vi": "Quả chuối.",
+                "parts_of_speech": [{"pos": "n", "senses": [{"meaning_vi": "quả chuối", "gloss_en": "a yellow fruit"}]}],
+            }),
+            model_used="llm_router",
+        )
+    )
     dict_db.commit()
     assert get_cached_rich_entry_sync(dict_db, "corruptword") is None
+    assert get_cached_rich_entry_sync(dict_db, "mismatchword") is None
+
+    # Re-validation must be idempotent even when primary_meaning_vi falls back from a >80-char meaning_vi
+    long_meaning = "một định nghĩa tiếng Việt rất dài vượt quá tám mươi ký tự để kiểm tra tính ổn định khi đọc lại từ cache"
+    first_pass = validate_and_normalize_rich_entry(
+        {"parts_of_speech": [{"pos": "n", "senses": [{"meaning_vi": long_meaning, "gloss_en": "long sense"}]}]},
+        word="longword",
+    )
+    assert first_pass is not None
+    assert len(first_pass["primary_meaning_vi"]) <= 80
+    second_pass = validate_and_normalize_rich_entry(first_pass, word=first_pass["word"])
+    assert second_pass == first_pass
 
 
 def test_rich_semaphore_wait_respects_hard_timeout_and_single_flight(dict_db, monkeypatch):
@@ -928,89 +959,104 @@ def test_rich_semaphore_wait_respects_hard_timeout_and_single_flight(dict_db, mo
     import services.dict_rich_service as drs
 
     drs.clear_rich_runtime_state()
-    monkeypatch.setattr(drs, "_MAX_CONCURRENT_LLM", 1)
-    monkeypatch.setattr(drs, "_LLM_HARD_TIMEOUT_SECONDS", 0.08)
+    try:
+        monkeypatch.setattr(drs, "_MAX_CONCURRENT_LLM", 1)
+        monkeypatch.setattr(drs, "_LLM_HARD_TIMEOUT_SECONDS", 0.08)
 
-    sample_rich = {
-        "schema_version": 1,
-        "word": "alpha",
-        "primary_meaning_vi": "alpha",
-        "overview_vi": "test",
-        "parts_of_speech": [{"pos": "n", "senses": [{"meaning_vi": "alpha", "gloss_en": "first letter", "example_en": "", "example_vi": ""}]}],
-        "word_family": [],
-        "collocations": [],
-    }
+        sample_rich = {
+            "schema_version": 1,
+            "word": "beta",
+            "primary_meaning_vi": "beta",
+            "overview_vi": "test",
+            "parts_of_speech": [{"pos": "n", "senses": [{"meaning_vi": "beta", "gloss_en": "second letter", "example_en": "", "example_vi": ""}]}],
+            "word_family": [],
+            "collocations": [],
+        }
 
-    async def slow_llm(word, seed_entries=None):
-        await asyncio.sleep(0.35)
-        return sample_rich, "llm_router"
+        queue_llm_calls = 0
 
-    async def _run_semaphore_timeout():
-        # Hold the single semaphore slot directly for 0.30s so beta MUST time out waiting on semaphore
-        sem = drs._get_llm_semaphore()
-        async with sem:
-            t0 = time.monotonic()
-            res2 = await drs._generate_and_persist("beta", "beta", bind=dict_db.get_bind())
-            elapsed = time.monotonic() - t0
-        return res2, elapsed
+        async def fast_llm(word, seed_entries=None):
+            nonlocal queue_llm_calls
+            queue_llm_calls += 1
+            return {**sample_rich, "word": word}, "llm_router"
 
-    with patch("services.dict_rich_service.generate_rich_entry_from_llm", side_effect=slow_llm):
-        res2, elapsed = asyncio.run(_run_semaphore_timeout())
-    assert res2 is None
-    assert elapsed < 0.20, f"Semaphore wait bypassed hard timeout ({elapsed:.3f}s)"
+        async def _run_semaphore_timeout_then_retry():
+            # Hold the single semaphore slot directly so beta MUST time out waiting on semaphore
+            sem = drs._get_llm_semaphore()
+            async with sem:
+                t0 = time.monotonic()
+                res_timeout = await drs._generate_and_persist("beta", "beta", bind=dict_db.get_bind())
+                elapsed = time.monotonic() - t0
+            # Semaphore is now free: beta must NOT be blocked by 120s LLM failure cooldown
+            assert not drs._is_in_failed_cooldown("beta")
+            res_retry = await drs._generate_and_persist("beta", "beta", bind=dict_db.get_bind())
+            return res_timeout, elapsed, res_retry
 
-    # Single-flight: 2 concurrent requests for the same uncached word call LLM exactly once
-    drs.clear_rich_runtime_state()
-    monkeypatch.setattr(drs, "_LLM_HARD_TIMEOUT_SECONDS", 2.0)
-    call_count = 0
+        with patch("services.dict_rich_service.generate_rich_entry_from_llm", side_effect=fast_llm):
+            res_timeout, elapsed, res_retry = asyncio.run(_run_semaphore_timeout_then_retry())
+        assert res_timeout is None
+        assert elapsed < 0.20, f"Semaphore wait bypassed hard timeout ({elapsed:.3f}s)"
+        assert res_retry is not None and res_retry["word"] == "beta"
+        assert queue_llm_calls == 1
 
-    async def counted_llm(word, seed_entries=None):
-        nonlocal call_count
-        call_count += 1
-        await asyncio.sleep(0.03)
-        return sample_rich, "llm_router"
+        # Single-flight: 2 concurrent requests for the same uncached word call LLM exactly once
+        drs.clear_rich_runtime_state()
+        monkeypatch.setattr(drs, "_LLM_HARD_TIMEOUT_SECONDS", 2.0)
+        call_count = 0
 
-    async def _run_single_flight():
-        from sqlalchemy.orm import sessionmaker
+        async def counted_llm(word, seed_entries=None):
+            nonlocal call_count
+            call_count += 1
+            await asyncio.sleep(0.03)
+            return {**sample_rich, "word": word}, "llm_router"
 
-        factory = sessionmaker(autocommit=False, autoflush=False, bind=dict_db.get_bind())
-        s1, s2 = factory(), factory()
-        try:
-            return await asyncio.gather(
-                drs.get_or_generate_rich_entry(s1, "gamma"),
-                drs.get_or_generate_rich_entry(s2, "gamma"),
-            )
-        finally:
-            s1.close()
-            s2.close()
+        async def _run_single_flight():
+            from sqlalchemy.orm import sessionmaker
 
-    with patch("services.dict_rich_service.generate_rich_entry_from_llm", side_effect=counted_llm):
-        r_a, r_b = asyncio.run(_run_single_flight())
-    assert call_count == 1
-    assert r_a is not None and r_b is not None
-    drs.clear_rich_runtime_state()
+            factory = sessionmaker(autocommit=False, autoflush=False, bind=dict_db.get_bind())
+            s1, s2 = factory(), factory()
+            try:
+                return await asyncio.gather(
+                    drs.get_or_generate_rich_entry(s1, "gamma"),
+                    drs.get_or_generate_rich_entry(s2, "gamma"),
+                )
+            finally:
+                s1.close()
+                s2.close()
+
+        with patch("services.dict_rich_service.generate_rich_entry_from_llm", side_effect=counted_llm):
+            r_a, r_b = asyncio.run(_run_single_flight())
+        assert call_count == 1
+        assert r_a is not None and r_b is not None
+    finally:
+        drs.clear_rich_runtime_state()
 
 
 def test_rich_generation_rate_limit_caps_guest_user_and_admin():
-    from routes.dictionary_routes import _allow_rich_llm_generation
+    import uuid
+
+    from routes.dictionary_routes import (
+        _RICH_GEN_LIMITS_PER_MINUTE,
+        _allow_rich_llm_generation,
+    )
     from starlette.requests import Request
+
+    suffix = uuid.uuid4().hex[:8]
 
     def _make_req(ip: str = "10.99.0.99") -> Request:
         return Request({"type": "http", "headers": [], "client": (ip, 12345)})
 
-    # Guest capped at 8/min
+    guest_ip = f"10.99.{int(suffix[:2], 16)}.{int(suffix[2:4], 16)}"
     with patch("routes.dictionary_routes.get_authenticated_user_payload", return_value=None):
-        assert all(_allow_rich_llm_generation(_make_req("10.99.0.1")) for _ in range(8))
-        assert _allow_rich_llm_generation(_make_req("10.99.0.1")) is False
+        assert all(_allow_rich_llm_generation(_make_req(guest_ip)) for _ in range(_RICH_GEN_LIMITS_PER_MINUTE["guest"]))
+        assert _allow_rich_llm_generation(_make_req(guest_ip)) is False
 
-    # Regular user capped at 20/min
-    with patch("routes.dictionary_routes.get_authenticated_user_payload", return_value={"sub": "u-rich-rl-test", "role": "user"}):
-        assert all(_allow_rich_llm_generation(_make_req()) for _ in range(20))
+    with patch("routes.dictionary_routes.get_authenticated_user_payload", return_value={"sub": f"u-{suffix}", "role": "user"}):
+        assert all(_allow_rich_llm_generation(_make_req()) for _ in range(_RICH_GEN_LIMITS_PER_MINUTE["user"]))
         assert _allow_rich_llm_generation(_make_req()) is False
 
-    # Admin has a generous cap (120/min) instead of unbounded bypass
-    with patch("routes.dictionary_routes.get_authenticated_user_payload", return_value={"sub": "a-rich-rl-test", "role": "admin"}):
-        assert all(_allow_rich_llm_generation(_make_req()) for _ in range(120))
+    with patch("routes.dictionary_routes.get_authenticated_user_payload", return_value={"sub": f"a-{suffix}", "role": "admin"}):
+        assert all(_allow_rich_llm_generation(_make_req()) for _ in range(_RICH_GEN_LIMITS_PER_MINUTE["admin"]))
         assert _allow_rich_llm_generation(_make_req()) is False
 
 

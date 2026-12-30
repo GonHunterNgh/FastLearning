@@ -593,15 +593,31 @@ async def _enrich_hit_with_senses(hit: dict[str, Any], norm: str) -> None:
     _attach_distinct_english_senses(hit["entries"], raw_senses, target_word=target_word)
 
 
+_RICH_GEN_LIMITS_PER_MINUTE = {"admin": 120, "user": 20, "guest": 8}
+_RICH_GEN_WINDOW_SECONDS = 60
+
+
 def _allow_rich_llm_generation(request: Request) -> bool:
     """Strict rate limit for uncached LLM rich generation (cached DB hits remain unlimited)."""
     payload = get_authenticated_user_payload(request)
     if payload and payload.get("sub"):
         if payload.get("role") == "admin":
-            return not limiter.is_rate_limited(f"admin:{payload['sub']}:dict_rich_gen", 120, 60)
-        return not limiter.is_rate_limited(f"user:{payload['sub']}:dict_rich_gen", 20, 60)
+            return not limiter.is_rate_limited(
+                f"admin:{payload['sub']}:dict_rich_gen",
+                _RICH_GEN_LIMITS_PER_MINUTE["admin"],
+                _RICH_GEN_WINDOW_SECONDS,
+            )
+        return not limiter.is_rate_limited(
+            f"user:{payload['sub']}:dict_rich_gen",
+            _RICH_GEN_LIMITS_PER_MINUTE["user"],
+            _RICH_GEN_WINDOW_SECONDS,
+        )
     ip = resolve_client_ip(request)
-    return not limiter.is_rate_limited(f"guest:{ip}:dict_rich_gen", 8, 60)
+    return not limiter.is_rate_limited(
+        f"guest:{ip}:dict_rich_gen",
+        _RICH_GEN_LIMITS_PER_MINUTE["guest"],
+        _RICH_GEN_WINDOW_SECONDS,
+    )
 
 
 async def _attach_rich_entry(request: Request, db: Session, hit: dict[str, Any], norm: str) -> None:
@@ -629,11 +645,12 @@ async def _attach_optional_enrichments(
     norm: str,
     include_rich: bool,
     include_senses: bool,
+    allow_senses: bool = True,
 ) -> None:
     if include_rich:
         await _attach_rich_entry(request, db, hit, norm)
     # Honor include_senses both standalone and as fallback when include_rich degrades
-    if include_senses and (not include_rich or hit.get("rich_degraded")):
+    if allow_senses and include_senses and (not include_rich or hit.get("rich_degraded")):
         await _enrich_hit_with_senses(hit, norm)
 
 
@@ -656,7 +673,13 @@ async def dict_lookup(
         vi_hit = await asyncio.to_thread(_lookup_vietnamese_wordbank_sync, db, norm, raw_term)
         if vi_hit is not None:
             await _attach_optional_enrichments(
-                request, db, vi_hit, vi_hit.get("matched_word") or norm, include_rich, include_senses
+                request,
+                db,
+                vi_hit,
+                vi_hit.get("matched_word") or norm,
+                include_rich,
+                include_senses,
+                allow_senses=False,
             )
             return vi_hit
         return {"found": False, "term": raw_term, "primary_lemma_id": None, "entries": [], "source_kind": "none", "degraded": False, "reason": "not_found"}
@@ -689,7 +712,9 @@ async def dict_lookup(
                     "degraded": True,
                     "reason": "context_pos_fallback",
                 }
-                await _attach_optional_enrichments(request, db, res, norm, include_rich, include_senses)
+                await _attach_optional_enrichments(
+                    request, db, res, norm, include_rich, include_senses, allow_senses=False
+                )
                 return res
         await _attach_optional_enrichments(request, db, hit, norm, include_rich, include_senses)
         return hit
@@ -710,7 +735,9 @@ async def dict_lookup(
             "degraded": True,
             "reason": "fallback_live",
         }
-        await _attach_optional_enrichments(request, db, res, norm, include_rich, include_senses)
+        await _attach_optional_enrichments(
+            request, db, res, norm, include_rich, include_senses, allow_senses=False
+        )
         return res
 
     err_reason = (fallback.get("errorCode") if isinstance(fallback, dict) else None) or "not_found"
