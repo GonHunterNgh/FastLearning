@@ -55,16 +55,19 @@ test('DictionaryView.jsx: heteronym notice requires >1 distinct POS, register is
   const src = readFileSync(dictViewPath, 'utf8');
   // 1. Heteronym hint must only show when >1 distinct POS exists
   assert.match(src, /isHeteronym\(primary\.word\)\s*&&\s*new Set\(result\.entries\.map\(\(e\)\s*=>\s*e\.pos\)\.filter\(Boolean\)\)\.size\s*>\s*1/);
-  // 2. No dev/scary AI copy shown to regular learners
+  // 2. No dev/scary AI copy or redundant badges shown to regular learners
   assert.doesNotMatch(src, /AI \(chưa duyệt\)/);
   assert.doesNotMatch(src, /Nội dung AI chưa kiểm duyệt/);
   assert.doesNotMatch(src, /đã làm giàu ví dụ/);
+  assert.doesNotMatch(src, /Chuẩn từ điển/);
+  assert.doesNotMatch(src, /Họ từ \(Word Family\)/);
+  assert.doesNotMatch(src, /Cambridge ↗/);
   // 3. Register pill mapped to Vietnamese labels (including offensive/vulgar)
   assert.match(src, /REGISTER_LABELS/);
   assert.match(src, /Trang trọng/);
   assert.match(src, /Thô tục/);
   // 4. Example audio defaults to US accent, secondary UK IPA button stays UK
-  assert.match(src, /playDictionaryAudio\(entry\.example_en,\s*\{\s*accent:\s*'us'\s*\}\)/);
+  assert.match(src, /playDictionaryAudio\(sense\.example_en,\s*\{\s*accent:\s*'us'\s*\}\)/);
   assert.match(src, /playDictionaryAudio\(entry\.word,\s*\{\s*accent:\s*'uk',\s*lemmaId:\s*entry\.lemma_id/);
   // 5. Saved cards store clean headword AND share POS-aware dedup helper between single & batch save
   assert.doesNotMatch(src, /const termText = entry\.pos \? `\$\{entry\.word\} \(\$\{entry\.pos\}\)` : entry\.word;/);

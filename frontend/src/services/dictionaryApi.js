@@ -12,7 +12,7 @@ export async function lookupDictionaryWord(term, context = '') {
   const cached = lookupCache.get(key);
   if (cached) return cached;
 
-  const params = new URLSearchParams({ term: clean, include_senses: '1' });
+  const params = new URLSearchParams({ term: clean, include_rich: '1' });
   if (context && context.trim()) params.set('context', context.trim().slice(0, 400));
 
   const res = await fetch(`/api/dict/lookup?${params.toString()}`, {
@@ -21,7 +21,7 @@ export async function lookupDictionaryWord(term, context = '') {
   });
   if (!res.ok) throw new Error(`Dictionary lookup failed (${res.status})`);
   const data = await res.json();
-  if (data && data.found && !data.degraded && !data.senses_degraded) {
+  if (data && data.found && !data.degraded && !data.senses_degraded && !data.rich_degraded) {
     lookupCache.set(key, data);
   }
   return data;
