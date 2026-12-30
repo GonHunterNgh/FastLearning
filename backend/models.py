@@ -343,6 +343,17 @@ class DictMiss(Base):
     resolved_lemma_id = Column(String(120), nullable=True)
 
 
+class DictRichCache(Base):
+    """Permanent DB cache for AI-enriched multi-POS, per-sense bilingual dictionary entries."""
+    __tablename__ = "dict_rich_cache"
+
+    word_norm = Column(String(120), primary_key=True, index=True)
+    schema_version = Column(Integer, nullable=False, default=1)
+    payload_json = Column(Text, nullable=False)
+    model_used = Column(String(80), nullable=True, default="")
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+
+
 class LibrarySet(Base):
     """Curated built-in catalog set pointing to WordBankLemma via LibrarySetItem."""
     __tablename__ = "library_sets"

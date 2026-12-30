@@ -38,6 +38,7 @@ from services.context_lookup_service import (
     lookup_word_with_context,
 )
 from services.context_lookup_service import lemma_candidates as _shared_lemma_candidates
+from services.dict_rich_service import get_or_generate_rich_entry
 from services.dictionary_service import get_all_senses
 from services.human_audio_service import (
     UpstreamAudioError,
@@ -592,12 +593,42 @@ async def _enrich_hit_with_senses(hit: dict[str, Any], norm: str) -> None:
     _attach_distinct_english_senses(hit["entries"], raw_senses, target_word=target_word)
 
 
+def _allow_rich_llm_generation(request: Request) -> bool:
+    """Strict rate limit for uncached LLM rich generation (cached DB hits remain unlimited)."""
+    payload = get_authenticated_user_payload(request)
+    if payload and payload.get("sub"):
+        if payload.get("role") == "admin":
+            return True
+        return not limiter.is_rate_limited(f"user:{payload['sub']}:dict_rich_gen", 20, 60)
+    ip = resolve_client_ip(request)
+    return not limiter.is_rate_limited(f"guest:{ip}:dict_rich_gen", 8, 60)
+
+
+async def _attach_rich_entry(request: Request, db: Session, hit: dict[str, Any], norm: str) -> None:
+    if not hit.get("entries"):
+        return
+    target_word = (hit.get("matched_word") or norm or "").strip()
+    if not target_word:
+        return
+    rich = await get_or_generate_rich_entry(
+        db,
+        target_word,
+        seed_entries=hit.get("entries"),
+        allow_generate_fn=lambda: _allow_rich_llm_generation(request),
+    )
+    if rich is not None:
+        hit["rich_entry"] = rich
+    else:
+        hit["rich_degraded"] = True
+
+
 @router.get("/lookup")
 async def dict_lookup(
     request: Request,
     term: str = Query(..., min_length=1, max_length=120, description="Word or short phrase to look up"),
     context: str | None = Query(None, max_length=500, description="Optional surrounding sentence for POS/sense ranking"),
     include_senses: bool = Query(False, description="Include distinct secondary English senses from Wiktionary"),
+    include_rich: bool = Query(False, description="Include AI-enriched permanently cached multi-POS bilingual entry"),
     db: Session = Depends(get_db),
 ):
     await asyncio.to_thread(_check_dict_lookup_rate_limit, request)
@@ -609,6 +640,8 @@ async def dict_lookup(
     if _has_vietnamese_diacritics(norm):
         vi_hit = await asyncio.to_thread(_lookup_vietnamese_wordbank_sync, db, norm, raw_term)
         if vi_hit is not None:
+            if include_rich:
+                await _attach_rich_entry(request, db, vi_hit, vi_hit.get("matched_word") or norm)
             return vi_hit
         return {"found": False, "term": raw_term, "primary_lemma_id": None, "entries": [], "source_kind": "none", "degraded": False, "reason": "not_found"}
 
@@ -617,7 +650,9 @@ async def dict_lookup(
     if hit is not None:
         pos_mismatch = hit.pop("_pos_mismatch", False)
         if not pos_mismatch:
-            if include_senses:
+            if include_rich:
+                await _attach_rich_entry(request, db, hit, norm)
+            elif include_senses:
                 await _enrich_hit_with_senses(hit, norm)
             return hit
         # WordBank lacks the POS implied by context (e.g. "to book" when WordBank only has "book (n)"):
@@ -630,7 +665,7 @@ async def dict_lookup(
         if isinstance(ctx_fb, dict) and ctx_fb.get("ok") is True and (ctx_fb.get("meaningVi") or ctx_fb.get("definitionEn")):
             fb_entry = _build_fallback_entry(norm, ctx_fb)
             if fb_entry["pos"] and _norm_pos(fb_entry["pos"]) == _norm_pos(hit.get("inferred_pos")):
-                return {
+                res = {
                     "found": True,
                     "term": raw_term,
                     "matched_word": fb_entry["word"],
@@ -641,7 +676,12 @@ async def dict_lookup(
                     "degraded": True,
                     "reason": "context_pos_fallback",
                 }
-        if include_senses:
+                if include_rich:
+                    await _attach_rich_entry(request, db, res, norm)
+                return res
+        if include_rich:
+            await _attach_rich_entry(request, db, hit, norm)
+        elif include_senses:
             await _enrich_hit_with_senses(hit, norm)
         return hit
 
@@ -650,7 +690,7 @@ async def dict_lookup(
     fallback = await lookup_word_with_context(norm, context or "")
     if isinstance(fallback, dict) and fallback.get("ok") is True:
         fallback_entry = _build_fallback_entry(norm, fallback)
-        return {
+        res = {
             "found": True,
             "term": raw_term,
             "matched_word": fallback_entry["word"],
@@ -661,6 +701,9 @@ async def dict_lookup(
             "degraded": True,
             "reason": "fallback_live",
         }
+        if include_rich:
+            await _attach_rich_entry(request, db, res, norm)
+        return res
 
     err_reason = (fallback.get("errorCode") if isinstance(fallback, dict) else None) or "not_found"
     return {

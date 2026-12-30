@@ -255,10 +255,13 @@ test('Dictionary audio & IPA repair: zero forceAzure/speechSynthesis/bf_emma, sl
   assert.match(dictApiSrc, /audioEngine\.playHumanWordOrTTS\(/);
   assert.match(dictApiSrc, /audioEngine\.playStaticAudio\(/);
 
-  // DictionaryView shows syllable chip & Cambridge reference link without forceAzure
+  // DictionaryView shows syllable chip, compact bookmark & collapsible POS groups without Cambridge/source clutter
   const dictViewSrc = readFrontend('src/components/DictionaryView.jsx');
   assert.match(dictViewSrc, /dict-syllable-chip/);
-  assert.match(dictViewSrc, /dictionary\.cambridge\.org\/dictionary\/english\//);
+  assert.match(dictViewSrc, /dict-bookmark-btn/);
+  assert.match(dictViewSrc, /dict-pos-group/);
+  assert.doesNotMatch(dictViewSrc, /dictionary\.cambridge\.org\/dictionary\/english\//);
+  assert.doesNotMatch(dictViewSrc, /Chuẩn từ điển/);
 
   // extractDualIpa repairs unbalanced slashes and stressed single-schwa on "the"
   const theDual = extractDualIpa({ word: 'the', ipa: '/ðə', ipa_us: '/ˈðə/' });
