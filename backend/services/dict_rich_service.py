@@ -20,7 +20,6 @@ import re
 import time
 from typing import Any
 
-import config
 from database import SessionLocal
 from models import DictRichCache, utcnow
 from sqlalchemy.exc import IntegrityError
@@ -413,8 +412,11 @@ def get_cached_rich_entry_sync(db: Session, word_norm: str) -> dict[str, Any] | 
         return None
     try:
         parsed = json.loads(row.payload_json)
-        if isinstance(parsed, dict) and parsed.get("parts_of_speech"):
-            return parsed
+        if isinstance(parsed, dict):
+            validated = validate_and_normalize_rich_entry(parsed, word=parsed.get("word") or word_norm)
+            if validated is not None:
+                return validated
+        logger.warning("Invalid dict_rich_cache payload schema for %r", word_norm)
     except Exception:
         logger.warning("Corrupt dict_rich_cache JSON for %r", word_norm)
     return None
@@ -491,7 +493,7 @@ async def generate_rich_entry_from_llm(
     parsed = _extract_json_object(raw)
     normalized = validate_and_normalize_rich_entry(parsed, word=word)
     if normalized:
-        return normalized, getattr(config, "GROQ_MODEL", "llm_router")
+        return normalized, "llm_router"
     return None, ""
 
 
@@ -502,12 +504,17 @@ async def _generate_and_persist(
     bind: Any = None,
 ) -> dict[str, Any] | None:
     sem = _get_llm_semaphore()
-    try:
+
+    async def _call_under_sem() -> tuple[dict[str, Any] | None, str]:
         async with sem:
-            rich, model_used = await asyncio.wait_for(
-                generate_rich_entry_from_llm(display_word, seed_entries=seed_entries),
-                timeout=_LLM_HARD_TIMEOUT_SECONDS,
-            )
+            return await generate_rich_entry_from_llm(display_word, seed_entries=seed_entries)
+
+    try:
+        # Include semaphore queue wait in the hard timeout so bursts never hang past 15s
+        rich, model_used = await asyncio.wait_for(
+            _call_under_sem(),
+            timeout=_LLM_HARD_TIMEOUT_SECONDS,
+        )
         if rich is not None:
             _failed_cooldown.pop(word_norm, None)
             await asyncio.to_thread(_save_rich_entry_sync, word_norm, rich, model_used, bind)

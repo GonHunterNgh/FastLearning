@@ -598,7 +598,7 @@ def _allow_rich_llm_generation(request: Request) -> bool:
     payload = get_authenticated_user_payload(request)
     if payload and payload.get("sub"):
         if payload.get("role") == "admin":
-            return True
+            return not limiter.is_rate_limited(f"admin:{payload['sub']}:dict_rich_gen", 120, 60)
         return not limiter.is_rate_limited(f"user:{payload['sub']}:dict_rich_gen", 20, 60)
     ip = resolve_client_ip(request)
     return not limiter.is_rate_limited(f"guest:{ip}:dict_rich_gen", 8, 60)
@@ -622,6 +622,21 @@ async def _attach_rich_entry(request: Request, db: Session, hit: dict[str, Any],
         hit["rich_degraded"] = True
 
 
+async def _attach_optional_enrichments(
+    request: Request,
+    db: Session,
+    hit: dict[str, Any],
+    norm: str,
+    include_rich: bool,
+    include_senses: bool,
+) -> None:
+    if include_rich:
+        await _attach_rich_entry(request, db, hit, norm)
+    # Honor include_senses both standalone and as fallback when include_rich degrades
+    if include_senses and (not include_rich or hit.get("rich_degraded")):
+        await _enrich_hit_with_senses(hit, norm)
+
+
 @router.get("/lookup")
 async def dict_lookup(
     request: Request,
@@ -640,8 +655,9 @@ async def dict_lookup(
     if _has_vietnamese_diacritics(norm):
         vi_hit = await asyncio.to_thread(_lookup_vietnamese_wordbank_sync, db, norm, raw_term)
         if vi_hit is not None:
-            if include_rich:
-                await _attach_rich_entry(request, db, vi_hit, vi_hit.get("matched_word") or norm)
+            await _attach_optional_enrichments(
+                request, db, vi_hit, vi_hit.get("matched_word") or norm, include_rich, include_senses
+            )
             return vi_hit
         return {"found": False, "term": raw_term, "primary_lemma_id": None, "entries": [], "source_kind": "none", "degraded": False, "reason": "not_found"}
 
@@ -650,10 +666,7 @@ async def dict_lookup(
     if hit is not None:
         pos_mismatch = hit.pop("_pos_mismatch", False)
         if not pos_mismatch:
-            if include_rich:
-                await _attach_rich_entry(request, db, hit, norm)
-            elif include_senses:
-                await _enrich_hit_with_senses(hit, norm)
+            await _attach_optional_enrichments(request, db, hit, norm, include_rich, include_senses)
             return hit
         # WordBank lacks the POS implied by context (e.g. "to book" when WordBank only has "book (n)"):
         # run live context lookup and promote it ONLY if its POS matches inferred_pos.
@@ -676,13 +689,9 @@ async def dict_lookup(
                     "degraded": True,
                     "reason": "context_pos_fallback",
                 }
-                if include_rich:
-                    await _attach_rich_entry(request, db, res, norm)
+                await _attach_optional_enrichments(request, db, res, norm, include_rich, include_senses)
                 return res
-        if include_rich:
-            await _attach_rich_entry(request, db, hit, norm)
-        elif include_senses:
-            await _enrich_hit_with_senses(hit, norm)
+        await _attach_optional_enrichments(request, db, hit, norm, include_rich, include_senses)
         return hit
 
     # WordBank miss -> log to dict_misses & run deterministic zero-AI fallback
@@ -701,8 +710,7 @@ async def dict_lookup(
             "degraded": True,
             "reason": "fallback_live",
         }
-        if include_rich:
-            await _attach_rich_entry(request, db, res, norm)
+        await _attach_optional_enrichments(request, db, res, norm, include_rich, include_senses)
         return res
 
     err_reason = (fallback.get("errorCode") if isinstance(fallback, dict) else None) or "not_found"
