@@ -593,7 +593,18 @@ async def _enrich_hit_with_senses(hit: dict[str, Any], norm: str) -> None:
     _attach_distinct_english_senses(hit["entries"], raw_senses, target_word=target_word)
 
 
-async def _attach_rich_entry(db: Session, hit: dict[str, Any], norm: str) -> None:
+def _allow_rich_llm_generation(request: Request) -> bool:
+    """Strict rate limit for uncached LLM rich generation (cached DB hits remain unlimited)."""
+    payload = get_authenticated_user_payload(request)
+    if payload and payload.get("sub"):
+        if payload.get("role") == "admin":
+            return True
+        return not limiter.is_rate_limited(f"user:{payload['sub']}:dict_rich_gen", 20, 60)
+    ip = resolve_client_ip(request)
+    return not limiter.is_rate_limited(f"guest:{ip}:dict_rich_gen", 8, 60)
+
+
+async def _attach_rich_entry(request: Request, db: Session, hit: dict[str, Any], norm: str) -> None:
     if not hit.get("entries"):
         return
     target_word = (hit.get("matched_word") or norm or "").strip()
@@ -603,6 +614,7 @@ async def _attach_rich_entry(db: Session, hit: dict[str, Any], norm: str) -> Non
         db,
         target_word,
         seed_entries=hit.get("entries"),
+        allow_generate_fn=lambda: _allow_rich_llm_generation(request),
     )
     if rich is not None:
         hit["rich_entry"] = rich
@@ -629,7 +641,7 @@ async def dict_lookup(
         vi_hit = await asyncio.to_thread(_lookup_vietnamese_wordbank_sync, db, norm, raw_term)
         if vi_hit is not None:
             if include_rich:
-                await _attach_rich_entry(db, vi_hit, vi_hit.get("matched_word") or norm)
+                await _attach_rich_entry(request, db, vi_hit, vi_hit.get("matched_word") or norm)
             return vi_hit
         return {"found": False, "term": raw_term, "primary_lemma_id": None, "entries": [], "source_kind": "none", "degraded": False, "reason": "not_found"}
 
@@ -639,7 +651,7 @@ async def dict_lookup(
         pos_mismatch = hit.pop("_pos_mismatch", False)
         if not pos_mismatch:
             if include_rich:
-                await _attach_rich_entry(db, hit, norm)
+                await _attach_rich_entry(request, db, hit, norm)
             elif include_senses:
                 await _enrich_hit_with_senses(hit, norm)
             return hit
@@ -665,10 +677,10 @@ async def dict_lookup(
                     "reason": "context_pos_fallback",
                 }
                 if include_rich:
-                    await _attach_rich_entry(db, res, norm)
+                    await _attach_rich_entry(request, db, res, norm)
                 return res
         if include_rich:
-            await _attach_rich_entry(db, hit, norm)
+            await _attach_rich_entry(request, db, hit, norm)
         elif include_senses:
             await _enrich_hit_with_senses(hit, norm)
         return hit
@@ -690,7 +702,7 @@ async def dict_lookup(
             "reason": "fallback_live",
         }
         if include_rich:
-            await _attach_rich_entry(db, res, norm)
+            await _attach_rich_entry(request, db, res, norm)
         return res
 
     err_reason = (fallback.get("errorCode") if isinstance(fallback, dict) else None) or "not_found"

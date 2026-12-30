@@ -728,6 +728,12 @@ def test_rich_entry_validation_and_sanitization():
     }
     assert validate_and_normalize_rich_entry(cjk_payload, "bank") is None
 
+    # Rejects non-string meaning_vi (dict/list/int) instead of stringifying into cache
+    bad_type_payload = {
+        "parts_of_speech": [{"pos": "noun", "senses": [{"meaning_vi": {"vi": "ngân hàng"}, "gloss_en": "a bank"}]}]
+    }
+    assert validate_and_normalize_rich_entry(bad_type_payload, "bank") is None
+
     # Normalizes POS aliases, dedupes senses, strips headword from word_family, derives primary_meaning_vi
     valid_payload = {
         "overview_vi": '"Bank" là danh từ chỉ ngân hàng hoặc bờ sông.',
@@ -786,6 +792,9 @@ def test_rich_entry_validation_and_sanitization():
 
 def test_lookup_include_rich_caches_permanently_and_gracefully_falls_back(client, dict_db):
     from models import DictRichCache
+    from services.dict_rich_service import clear_rich_runtime_state
+
+    clear_rich_runtime_state()
 
     mock_rich = {
         "schema_version": 1,
@@ -845,6 +854,7 @@ def test_lookup_include_rich_caches_permanently_and_gracefully_falls_back(client
         assert gen_mock.await_count == 1
 
     # LLM failure on uncached word marks rich_degraded=True, preserves WordBank entries, does not cache failure
+    # and enters short negative cooldown so immediate retries do not hammer LLM
     fail_mock = AsyncMock(return_value=(None, ""))
     with patch("services.dict_rich_service.generate_rich_entry_from_llm", new=fail_mock):
         r_fail = client.get("/api/dict/lookup", params={"term": "acquire", "include_rich": "1"})
@@ -854,3 +864,10 @@ def test_lookup_include_rich_caches_permanently_and_gracefully_falls_back(client
         assert "rich_entry" not in bf
         assert len(bf["entries"]) >= 1
         assert dict_db.query(DictRichCache).filter(DictRichCache.word_norm == "acquire").first() is None
+        assert fail_mock.await_count == 1
+
+        r_cool = client.get("/api/dict/lookup", params={"term": "acquire", "include_rich": "1"})
+        assert r_cool.status_code == 200
+        assert r_cool.json().get("rich_degraded") is True
+        assert fail_mock.await_count == 1
+    clear_rich_runtime_state()

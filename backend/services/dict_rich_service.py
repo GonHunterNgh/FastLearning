@@ -17,6 +17,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 from typing import Any
 
 import config
@@ -77,6 +78,47 @@ _POS_ALIAS_MAP: dict[str, str] = {
 }
 
 _inflight_tasks: dict[str, asyncio.Task[dict[str, Any] | None]] = {}
+_llm_semaphore: asyncio.Semaphore | None = None
+_failed_cooldown: dict[str, float] = {}
+_FAILED_COOLDOWN_SECONDS = 120.0
+_FAILED_COOLDOWN_MAX = 500
+_MAX_CONCURRENT_LLM = 3
+_LLM_HARD_TIMEOUT_SECONDS = 15.0
+
+
+def _get_llm_semaphore() -> asyncio.Semaphore:
+    global _llm_semaphore
+    if _llm_semaphore is None:
+        _llm_semaphore = asyncio.Semaphore(_MAX_CONCURRENT_LLM)
+    return _llm_semaphore
+
+
+def _is_in_failed_cooldown(word_norm: str) -> bool:
+    exp = _failed_cooldown.get(word_norm)
+    if exp is None:
+        return False
+    if time.monotonic() < exp:
+        return True
+    _failed_cooldown.pop(word_norm, None)
+    return False
+
+
+def _mark_failed_cooldown(word_norm: str) -> None:
+    now = time.monotonic()
+    if len(_failed_cooldown) >= _FAILED_COOLDOWN_MAX:
+        expired = [k for k, v in _failed_cooldown.items() if v <= now]
+        for k in expired:
+            _failed_cooldown.pop(k, None)
+        if len(_failed_cooldown) >= _FAILED_COOLDOWN_MAX:
+            _failed_cooldown.pop(next(iter(_failed_cooldown)), None)
+    _failed_cooldown[word_norm] = now + _FAILED_COOLDOWN_SECONDS
+
+
+def clear_rich_runtime_state() -> None:
+    """Clear in-memory cooldowns and semaphore state (primarily for tests)."""
+    global _llm_semaphore
+    _failed_cooldown.clear()
+    _llm_semaphore = None
 
 
 def normalize_rich_pos(raw: Any) -> str:
@@ -85,7 +127,9 @@ def normalize_rich_pos(raw: Any) -> str:
 
 
 def _clean_str(val: Any, max_len: int = 400) -> str:
-    text = " ".join(str(val or "").split()).strip()
+    if not isinstance(val, str):
+        return ""
+    text = " ".join(val.split()).strip()
     if len(text) > max_len:
         text = text[:max_len].rstrip()
     return text
@@ -457,11 +501,27 @@ async def _generate_and_persist(
     seed_entries: list[dict[str, Any]] | None = None,
     bind: Any = None,
 ) -> dict[str, Any] | None:
+    sem = _get_llm_semaphore()
     try:
-        rich, model_used = await generate_rich_entry_from_llm(display_word, seed_entries=seed_entries)
+        async with sem:
+            rich, model_used = await asyncio.wait_for(
+                generate_rich_entry_from_llm(display_word, seed_entries=seed_entries),
+                timeout=_LLM_HARD_TIMEOUT_SECONDS,
+            )
         if rich is not None:
+            _failed_cooldown.pop(word_norm, None)
             await asyncio.to_thread(_save_rich_entry_sync, word_norm, rich, model_used, bind)
+        else:
+            _mark_failed_cooldown(word_norm)
         return rich
+    except TimeoutError:
+        _mark_failed_cooldown(word_norm)
+        logger.warning("Rich dict LLM hard timeout (%.1fs) for %r", _LLM_HARD_TIMEOUT_SECONDS, word_norm)
+        return None
+    except Exception as ex:
+        _mark_failed_cooldown(word_norm)
+        logger.warning("Rich dict generation error for %r: %s", word_norm, ex)
+        return None
     finally:
         _inflight_tasks.pop(word_norm, None)
 
@@ -471,6 +531,7 @@ async def get_or_generate_rich_entry(
     word: str,
     seed_entries: list[dict[str, Any]] | None = None,
     timeout: float = 12.0,
+    allow_generate_fn: Any = None,
 ) -> dict[str, Any] | None:
     """Return cached rich entry from DB (0ms), or generate once via single-flight LLM + cache."""
     display_word = _clean_str(word, 120)
@@ -479,10 +540,21 @@ async def get_or_generate_rich_entry(
         return None
 
     cached = await asyncio.to_thread(get_cached_rich_entry_sync, db, word_norm)
+    # Release read transaction immediately before any network I/O so PostgreSQL
+    # connections are never held IDLE IN TRANSACTION while awaiting LLM.
+    bind = db.get_bind()
+    await asyncio.to_thread(db.rollback)
     if cached is not None:
         return cached
 
-    bind = db.get_bind()
+    if _is_in_failed_cooldown(word_norm):
+        return None
+
+    if allow_generate_fn is not None:
+        allowed = await asyncio.to_thread(allow_generate_fn)
+        if not allowed:
+            return None
+
     task = _inflight_tasks.get(word_norm)
     if task is None or task.done():
         task = asyncio.create_task(_generate_and_persist(word_norm, display_word, seed_entries, bind=bind))

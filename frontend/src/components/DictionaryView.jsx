@@ -368,24 +368,8 @@ function DictionaryCard({
 
   const posGroups = useMemo(() => {
     if (!result?.entries?.length) return [];
-    const entryByPos = new Map();
-    for (const e of result.entries) {
-      const p = String(e.pos || '').trim().toLowerCase();
-      if (p && !entryByPos.has(p)) entryByPos.set(p, e);
-    }
 
-    if (richEntry?.parts_of_speech?.length > 0) {
-      return richEntry.parts_of_speech.map((grp) => {
-        const matched = entryByPos.get(String(grp.pos || '').toLowerCase()) || result.entries[0];
-        return {
-          pos: grp.pos || '',
-          matchedEntry: matched,
-          senses: Array.isArray(grp.senses) ? grp.senses : [],
-        };
-      });
-    }
-
-    return result.entries.map((entry) => {
+    const toFallbackGroup = (entry) => {
       const shortVi = String(entry.short_meaning_vi || '').trim();
       const fullVi = String(entry.meaning_vi || '').trim();
       const normShort = shortVi.toLowerCase().replace(/[.,;:!?]+$/g, '').trim();
@@ -395,6 +379,7 @@ function DictionaryCard({
         typeof s === 'string' ? { word: s, gloss_vi: '' } : s
       );
       return {
+        word: entry.word || primary?.word || '',
         pos: entry.pos || '',
         matchedEntry: entry,
         senses: [
@@ -408,8 +393,37 @@ function DictionaryCard({
           },
         ],
       };
-    });
-  }, [result, richEntry]);
+    };
+
+    if (richEntry?.parts_of_speech?.length > 0) {
+      const richWord = String(richEntry.word || primary?.word || '').trim();
+      const richWordLower = richWord.toLowerCase();
+      const entryByPos = new Map();
+      const otherWordEntries = [];
+      for (const e of result.entries) {
+        const ew = String(e.word || '').trim().toLowerCase();
+        const ep = String(e.pos || '').trim().toLowerCase();
+        if (ew === richWordLower) {
+          if (ep && !entryByPos.has(ep)) entryByPos.set(ep, e);
+        } else {
+          otherWordEntries.push(e);
+        }
+      }
+
+      const richGroups = richEntry.parts_of_speech.map((grp) => {
+        const posKey = String(grp.pos || '').trim().toLowerCase();
+        return {
+          word: richWord,
+          pos: grp.pos || '',
+          matchedEntry: posKey ? entryByPos.get(posKey) || null : null,
+          senses: Array.isArray(grp.senses) ? grp.senses : [],
+        };
+      });
+      return [...richGroups, ...otherWordEntries.map(toFallbackGroup)];
+    }
+
+    return result.entries.map(toFallbackGroup);
+  }, [result, richEntry, primary]);
 
   const wordFamilySections = useMemo(() => {
     if (!primary) return [];
@@ -499,23 +513,29 @@ function DictionaryCard({
   const targetSetId = selectedSetId || sets[0]?.id || '';
 
   const getSenseSaveKey = (entry, idx, targetId) =>
-    `${entry.lemma_id || `${entry.word}:${entry.pos || idx}`}:${targetId}`;
+    `${entry.lemma_id ? `${entry.lemma_id}:${entry.pos || ''}` : `${entry.word}:${entry.pos || idx}`}:${targetId}`;
 
   const buildSaveEntryForGroup = (group) => {
     const firstSense = group.senses[0] || {};
-    const base = group.matchedEntry || primary;
+    const matched = group.matchedEntry || null;
+    const groupWord = group.word || matched?.word || primary.word;
+    const sameWordAsPrimary = groupWord.toLowerCase() === String(primary.word || '').toLowerCase();
+    const allowPrimaryIpa = sameWordAsPrimary && !isHeteronym(groupWord);
     return {
-      ...base,
-      word: primary.word,
-      pos: group.pos || base.pos || '',
-      short_meaning_vi: firstSense.meaning_vi || base.short_meaning_vi || '',
-      meaning_vi: firstSense.meaning_vi || base.meaning_vi || '',
-      meaning_en: firstSense.gloss_en || base.meaning_en || '',
-      example_en: firstSense.example_en || base.example_en || '',
-      example_vi: firstSense.example_vi || base.example_vi || '',
-      collocations: collocationItems.map((c) => c.phrase).slice(0, 4),
-      ipa: base.ipa || primary.ipa || '',
-      ipa_us: base.ipa_us || primary.ipa_us || '',
+      ...(matched || {}),
+      lemma_id: matched?.lemma_id || null,
+      word: groupWord,
+      pos: group.pos || matched?.pos || '',
+      short_meaning_vi: firstSense.meaning_vi || matched?.short_meaning_vi || '',
+      meaning_vi: firstSense.detail_vi || firstSense.meaning_vi || matched?.meaning_vi || '',
+      meaning_en: firstSense.gloss_en || matched?.meaning_en || '',
+      example_en: firstSense.example_en || matched?.example_en || '',
+      example_vi: firstSense.example_vi || matched?.example_vi || '',
+      collocations: sameWordAsPrimary
+        ? collocationItems.map((c) => c.phrase).slice(0, 4)
+        : (Array.isArray(matched?.collocations) ? matched.collocations.slice(0, 4) : []),
+      ipa: matched?.ipa || (allowPrimaryIpa ? (primary.ipa || '') : ''),
+      ipa_us: matched?.ipa_us || (allowPrimaryIpa ? (primary.ipa_us || '') : ''),
     };
   };
 
@@ -630,16 +650,20 @@ function DictionaryCard({
                 </span>
               )}
               {primary.cefr && <span className="dict-cefr-pill">{primary.cefr}</span>}
-              {posGroups.map((grp, idx) => (
-                <button
-                  key={`head-pos-${grp.pos || idx}`}
-                  type="button"
-                  className={`dict-pos-pill is-head-pill ${POS_TONE_CLASS[grp.pos] || ''}`}
-                  onClick={() => openGroup(idx)}
-                >
-                  {POS_LABELS[grp.pos] || grp.pos || 'Từ vựng'}
-                </button>
-              ))}
+              {posGroups.map((grp, idx) => {
+                const isOtherWord = grp.word && grp.word.toLowerCase() !== String(primary.word || '').toLowerCase();
+                if (isOtherWord) return null;
+                return (
+                  <button
+                    key={`head-pos-${grp.word}-${grp.pos || idx}-${idx}`}
+                    type="button"
+                    className={`dict-pos-pill is-head-pill ${POS_TONE_CLASS[grp.pos] || ''}`}
+                    onClick={() => openGroup(idx)}
+                  >
+                    {POS_LABELS[grp.pos] || grp.pos || 'Từ vựng'}
+                  </button>
+                );
+              })}
               {primary.register && primary.register !== 'neutral' && (
                 <span className="dict-register-pill">
                   {formatRegisterLabel(primary.register)}
@@ -694,9 +718,11 @@ function DictionaryCard({
                         const saveEntry = buildSaveEntryForGroup(grp);
                         const isSaved = savedKeys.has(getSenseSaveKey(saveEntry, idx, targetSetId));
                         const posLabel = POS_LABELS[grp.pos] || grp.pos || 'Từ vựng';
+                        const isOtherWord = grp.word && grp.word.toLowerCase() !== String(primary.word || '').toLowerCase();
+                        const targetLabel = isOtherWord ? `${grp.word} · ${posLabel}` : posLabel;
                         return (
                           <button
-                            key={`save-${grp.pos || idx}`}
+                            key={`save-${grp.word}-${grp.pos || idx}-${idx}`}
                             type="button"
                             className={`btn btn-sm ${isSaved ? 'btn-secondary' : 'btn-primary'} dict-save-btn`}
                             onClick={() => handleSaveGroup(grp, idx)}
@@ -704,9 +730,9 @@ function DictionaryCard({
                             {isSaved ? <Check size={14} /> : <Bookmark size={14} />}
                             <span>
                               {isSaved
-                                ? `Đã lưu (${posLabel})`
+                                ? `Đã lưu (${targetLabel})`
                                 : posGroups.length > 1
-                                  ? `Lưu (${posLabel})`
+                                  ? `Lưu (${targetLabel})`
                                   : 'Lưu vào bộ từ'}
                             </span>
                           </button>
@@ -776,8 +802,14 @@ function DictionaryCard({
         <div className="dict-pos-groups">
           {posGroups.map((group, idx) => {
             const isExpanded = expandedGroups.has(idx);
-            const entry = group.matchedEntry || primary;
+            const entry = group.matchedEntry || null;
             const posLabel = POS_LABELS[group.pos] || group.pos || 'Từ vựng';
+            const isOtherWord = Boolean(
+              group.word && group.word.toLowerCase() !== String(primary.word || '').toLowerCase()
+            );
+            const showGroupIpa = Boolean(
+              entry?.ipa && (entry.ipa !== primary.ipa || isOtherWord)
+            );
             const previewVi = group.senses
               .map((s) => String(s.meaning_vi || '').trim())
               .filter(Boolean)
@@ -785,7 +817,7 @@ function DictionaryCard({
 
             return (
               <section
-                key={`pos-group-${group.pos || idx}`}
+                key={`pos-group-${group.word}-${group.pos || idx}-${idx}`}
                 className={`dict-pos-group ${isExpanded ? 'is-expanded' : 'is-collapsed'}`}
               >
                 <div className="dict-pos-group-bar">
@@ -795,6 +827,7 @@ function DictionaryCard({
                     aria-expanded={isExpanded}
                     onClick={() => toggleGroup(idx)}
                   >
+                    {isOtherWord && <strong className="dict-pos-group-word">{group.word}</strong>}
                     <span className={`dict-pos-pill ${POS_TONE_CLASS[group.pos] || ''}`}>{posLabel}</span>
                     <span className="dict-pos-count">{group.senses.length} nghĩa</span>
                     {!isExpanded && previewVi && (
@@ -804,7 +837,7 @@ function DictionaryCard({
                       {isExpanded ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
                     </span>
                   </button>
-                  {idx > 0 && entry?.ipa && entry.ipa !== primary.ipa && (
+                  {showGroupIpa && (
                     <button
                       type="button"
                       className="dict-sense-speak-mini"
@@ -833,7 +866,7 @@ function DictionaryCard({
                           {sense.example_en && (
                             <div className="dict-example-box">
                               <div className="dict-example-en-row">
-                                <span>{renderHighlightedExample(sense.example_en, primary.word)}</span>
+                                <span>{renderHighlightedExample(sense.example_en, group.word || primary.word)}</span>
                                 <button
                                   type="button"
                                   className="dict-speak-btn small"

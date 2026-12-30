@@ -360,6 +360,7 @@ html.dark .dict-pos-pill.is-pos-adv { background: rgba(139, 92, 246, 0.2); color
   padding: 0.65rem 0.9rem; display: flex; align-items: center; gap: 0.55rem;
   cursor: pointer; text-align: left; font-family: inherit;
 }
+.dict-pos-group-word { font-size: 0.9rem; font-weight: 800; color: var(--text-primary, #0f172a); white-space: nowrap; }
 .dict-pos-count { font-size: 0.81rem; font-weight: 600; color: var(--text-secondary, #64748b); white-space: nowrap; }
 .dict-pos-preview {
   flex: 1; min-width: 0; font-size: 0.83rem; color: var(--text-secondary, #64748b);
@@ -401,7 +402,7 @@ html.dark .dict-pos-pill.is-pos-adv { background: rgba(139, 92, 246, 0.2); color
 .dict-side-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--brand-primary, var(--accent-blue)); flex-shrink: 0; }
 .dict-wf-sections { display: flex; flex-direction: column; gap: 0.75rem; }
 .dict-wf-group { display: flex; flex-direction: column; gap: 0.35rem; }
-.dict-wf-pos-label { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted, #8a94a6); }
+.dict-wf-pos-label { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary, #5b6474); }
 .dict-wf-list { display: flex; flex-direction: column; gap: 0.2rem; }
 .dict-wf-row {
   display: grid; grid-template-columns: minmax(76px, auto) minmax(0, 1fr); gap: 0.65rem;
@@ -618,6 +619,12 @@ html.dark .dict-pos-pill.is-pos-adv { background: rgba(139, 92, 246, 0.2); color
   }
   .dict-headword {
     font-size: 1.55rem;
+  }
+  .dict-pos-pill.is-head-pill {
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+    padding: 0.35rem 0.75rem;
   }
   .dict-ipa-bar {
     grid-template-columns: 1fr;
