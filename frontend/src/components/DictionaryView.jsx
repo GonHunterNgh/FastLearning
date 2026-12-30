@@ -1,10 +1,14 @@
-import React, { useState, useEffect, useRef, useCallback, useId } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useId, useMemo } from 'react';
 import {
   Search,
   Volume2,
   GitCompareArrows,
   Shuffle,
-  BookmarkPlus,
+  Bookmark,
+  BookmarkCheck,
+  ChevronDown,
+  ChevronUp,
+  ChevronRight,
   Check,
   X,
   AlertCircle,
@@ -32,22 +36,12 @@ const DICT_SUBTABS = [
 ];
 
 const WORD_FAMILY_GROUPS = [
-  { key: 'noun', badge: 'N' },
-  { key: 'verb', badge: 'V' },
-  { key: 'adj', badge: 'ADJ' },
-  { key: 'adv', badge: 'ADV' },
-  { key: 'other', badge: 'KHÁC' },
+  { key: 'noun', pos: 'n', label: 'Danh từ' },
+  { key: 'verb', pos: 'v', label: 'Động từ' },
+  { key: 'adj', pos: 'adj', label: 'Tính từ' },
+  { key: 'adv', pos: 'adv', label: 'Trạng từ' },
+  { key: 'other', pos: 'other', label: 'Khác' },
 ];
-
-const SOURCE_BADGES = {
-  curated: { label: 'Chuẩn từ điển', cls: 'dict-badge-curated', title: 'Mục từ đã biên soạn và kiểm duyệt.' },
-  base_ai_verified: { label: 'Chuẩn từ điển', cls: 'dict-badge-verified', title: 'Mục từ đã kiểm tra đầy đủ nghĩa và ví dụ.' },
-  ai_verified: { label: 'Đã kiểm tra', cls: 'dict-badge-verified', title: 'Mục từ đã kiểm tra nghĩa và ví dụ.' },
-  base_ai: { label: 'Từ điển QuizFast', cls: 'dict-badge-base', title: 'Mục từ kèm ví dụ và cụm từ gợi ý.' },
-  base: { label: 'Từ điển QuizFast', cls: 'dict-badge-base', title: 'Dữ liệu từ kho từ điển QuizFast.' },
-  ai: { label: 'Gợi ý mở rộng', cls: 'dict-badge-ai', title: 'Mục từ bổ sung tham khảo.' },
-  fallback: { label: 'Tra trực tuyến', cls: 'dict-badge-fallback', title: 'Dữ liệu tra trực tuyến ngoài kho chính.' },
-};
 
 const REGISTER_LABELS = {
   formal: 'Trang trọng',
@@ -88,6 +82,33 @@ const POS_LABELS = {
   interj: 'Thán từ',
   phrase: 'Cụm từ',
 };
+
+const POS_TONE_CLASS = {
+  n: 'is-pos-n',
+  v: 'is-pos-v',
+  adj: 'is-pos-adj',
+  adv: 'is-pos-adv',
+};
+
+function escapeRegExp(str) {
+  return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function renderHighlightedExample(sentence, headword) {
+  const text = String(sentence || '');
+  const cleanWord = String(headword || '').trim();
+  if (!text || !cleanWord || cleanWord.length < 2) return text;
+  const stem = cleanWord.length > 4 && cleanWord.endsWith('e') ? cleanWord.slice(0, -1) : cleanWord;
+  const pattern = cleanWord.includes(' ')
+    ? `\\b${escapeRegExp(cleanWord)}\\b`
+    : `\\b(?:${escapeRegExp(cleanWord)}|${escapeRegExp(stem)}(?:s|es|ed|ing|er|est|ies|ied)?)\\b`;
+  const re = new RegExp(`(${pattern})`, 'gi');
+  const parts = text.split(re);
+  if (parts.length === 1) return text;
+  return parts.map((part, i) =>
+    i % 2 === 1 ? <strong key={i} className="dict-ex-highlight">{part}</strong> : part
+  );
+}
 
 const TRAILING_POS_PAREN_RE = /\s*\(\s*(?:n|v|adj|adv|prep|conj|pron|det|art|interj|phr\s*v|phrase|idiom|noun|verb|adjective|adverb|preposition)\.?[^)]*\)\s*$/i;
 
@@ -307,6 +328,9 @@ function DictionaryCard({
 }) {
   const [selectedSetId, setSelectedSetId] = useState(sets[0]?.id || '');
   const [savedKeys, setSavedKeys] = useState(() => new Set());
+  const [expandedGroups, setExpandedGroups] = useState(() => new Set([0]));
+  const [bookmarkOpen, setBookmarkOpen] = useState(false);
+  const bookmarkRef = useRef(null);
   const setSelectId = useId();
 
   useEffect(() => {
@@ -315,6 +339,118 @@ function DictionaryCard({
       setSelectedSetId(sets[0].id);
     }
   }, [sets, selectedSetId]);
+
+  useEffect(() => {
+    setExpandedGroups(new Set([0]));
+    setBookmarkOpen(false);
+  }, [result?.matched_word, result?.term]);
+
+  useEffect(() => {
+    if (!bookmarkOpen) return;
+    const handleOutside = (e) => {
+      if (bookmarkRef.current && !bookmarkRef.current.contains(e.target)) {
+        setBookmarkOpen(false);
+      }
+    };
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') setBookmarkOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [bookmarkOpen]);
+
+  const primary = result?.entries?.[0] || null;
+  const richEntry = result?.rich_entry || null;
+
+  const posGroups = useMemo(() => {
+    if (!result?.entries?.length) return [];
+    const entryByPos = new Map();
+    for (const e of result.entries) {
+      const p = String(e.pos || '').trim().toLowerCase();
+      if (p && !entryByPos.has(p)) entryByPos.set(p, e);
+    }
+
+    if (richEntry?.parts_of_speech?.length > 0) {
+      return richEntry.parts_of_speech.map((grp) => {
+        const matched = entryByPos.get(String(grp.pos || '').toLowerCase()) || result.entries[0];
+        return {
+          pos: grp.pos || '',
+          matchedEntry: matched,
+          senses: Array.isArray(grp.senses) ? grp.senses : [],
+        };
+      });
+    }
+
+    return result.entries.map((entry) => {
+      const shortVi = String(entry.short_meaning_vi || '').trim();
+      const fullVi = String(entry.meaning_vi || '').trim();
+      const normShort = shortVi.toLowerCase().replace(/[.,;:!?]+$/g, '').trim();
+      const normFull = fullVi.toLowerCase().replace(/[.,;:!?]+$/g, '').trim();
+      const detailVi = fullVi && (!shortVi || normFull !== normShort) ? fullVi : '';
+      const synItems = (entry.synonyms || []).map((s) =>
+        typeof s === 'string' ? { word: s, gloss_vi: '' } : s
+      );
+      return {
+        pos: entry.pos || '',
+        matchedEntry: entry,
+        senses: [
+          {
+            meaning_vi: shortVi || fullVi || entry.meaning_en || '',
+            detail_vi: detailVi,
+            gloss_en: entry.meaning_en || '',
+            example_en: entry.example_en || '',
+            example_vi: entry.example_vi || '',
+            synonyms: synItems,
+          },
+        ],
+      };
+    });
+  }, [result, richEntry]);
+
+  const wordFamilySections = useMemo(() => {
+    if (!primary) return [];
+    if (Array.isArray(richEntry?.word_family) && richEntry.word_family.length > 0) {
+      const buckets = new Map();
+      for (const item of richEntry.word_family) {
+        const p = String(item.pos || 'n').toLowerCase();
+        const label = POS_LABELS[p] || 'Khác';
+        if (!buckets.has(label)) buckets.set(label, []);
+        buckets.get(label).push({
+          word: item.word,
+          gloss_vi: item.gloss_vi || '',
+        });
+      }
+      return Array.from(buckets.entries()).map(([label, items]) => ({ label, items }));
+    }
+
+    const family = extractWordFamily(primary);
+    if (!family.total) return [];
+    return WORD_FAMILY_GROUPS.map(({ key, label }) => {
+      const words = family[key];
+      if (!words || !words.length) return null;
+      return {
+        label,
+        items: words.map((w) => ({ word: cleanRelatedTerm(w), gloss_vi: '' })),
+      };
+    }).filter(Boolean);
+  }, [primary, richEntry]);
+
+  const collocationItems = useMemo(() => {
+    if (!primary) return [];
+    if (Array.isArray(richEntry?.collocations) && richEntry.collocations.length > 0) {
+      return richEntry.collocations
+        .filter((c) => c && c.phrase)
+        .map((c) => ({ phrase: c.phrase, meaning_vi: c.meaning_vi || '' }));
+    }
+    const raw = Array.isArray(primary.collocations) ? primary.collocations : [];
+    return raw
+      .filter((c) => typeof c === 'string' && c.trim())
+      .map((c) => ({ phrase: c.trim(), meaning_vi: '' }));
+  }, [primary, richEntry]);
 
   if (loading) {
     return (
@@ -337,7 +473,7 @@ function DictionaryCard({
 
   if (!result) return null;
 
-  if (!result.found || !result.entries?.length) {
+  if (!result.found || !result.entries?.length || !primary) {
     return (
       <div className="dict-card dict-card-empty">
         <p>Không tìm thấy định nghĩa cho <strong>“{result.term}”</strong>.</p>
@@ -345,8 +481,6 @@ function DictionaryCard({
     );
   }
 
-  const primary = result.entries[0];
-  const badge = SOURCE_BADGES[result.source_kind] || SOURCE_BADGES.base;
   const variantHint = isUsUkVariant(result.term, primary.word)
     ? `“${result.term}” là biến thể chính tả Anh–Mỹ của “${primary.word}”.`
     : '';
@@ -356,19 +490,45 @@ function DictionaryCard({
       : null;
   const dualIpa = extractDualIpa(primary, result.term);
 
+  const primaryMeaningVi =
+    String(richEntry?.primary_meaning_vi || '').trim() ||
+    String(primary.short_meaning_vi || '').split(',')[0].trim() ||
+    String(primary.meaning_vi || '').trim();
+  const overviewVi = String(richEntry?.overview_vi || '').trim();
+  const hasSidebar = !compact && (wordFamilySections.length > 0 || collocationItems.length > 0);
+  const targetSetId = selectedSetId || sets[0]?.id || '';
+
   const getSenseSaveKey = (entry, idx, targetId) =>
     `${entry.lemma_id || `${entry.word}:${entry.pos || idx}`}:${targetId}`;
 
-  const handleSave = (entry, idx) => {
+  const buildSaveEntryForGroup = (group) => {
+    const firstSense = group.senses[0] || {};
+    const base = group.matchedEntry || primary;
+    return {
+      ...base,
+      word: primary.word,
+      pos: group.pos || base.pos || '',
+      short_meaning_vi: firstSense.meaning_vi || base.short_meaning_vi || '',
+      meaning_vi: firstSense.meaning_vi || base.meaning_vi || '',
+      meaning_en: firstSense.gloss_en || base.meaning_en || '',
+      example_en: firstSense.example_en || base.example_en || '',
+      example_vi: firstSense.example_vi || base.example_vi || '',
+      collocations: collocationItems.map((c) => c.phrase).slice(0, 4),
+      ipa: base.ipa || primary.ipa || '',
+      ipa_us: base.ipa_us || primary.ipa_us || '',
+    };
+  };
+
+  const handleSaveGroup = (group, idx) => {
     if (!onSaveWordToSet) return;
-    const targetId = selectedSetId || sets[0]?.id;
-    if (!targetId) {
+    if (!targetSetId) {
       toast('Bạn chưa có bộ từ cá nhân nào để lưu. Hãy tạo một bộ từ trước nhé.', { type: 'info' });
       return;
     }
-    const didSave = onSaveWordToSet(targetId, entry);
+    const saveEntry = buildSaveEntryForGroup(group);
+    const didSave = onSaveWordToSet(targetSetId, saveEntry);
     if (didSave) {
-      const key = getSenseSaveKey(entry, idx, targetId);
+      const key = getSenseSaveKey(saveEntry, idx, targetSetId);
       setSavedKeys((prev) => {
         const next = new Set(prev);
         next.add(key);
@@ -377,271 +537,372 @@ function DictionaryCard({
     }
   };
 
-  return (
-    <article className={`dict-card ${compact ? 'is-compact' : ''}`}>
-      <header className="dict-card-header">
-        <div className="dict-headword-row">
-          <h2 className="dict-headword">{primary.word}</h2>
-          {primary.syllables && primary.syllables.includes('·') && (
-            <span className="dict-syllable-chip" title="Tách âm tiết">
-              {primary.syllables}
-              {primary.syllable_count > 1 ? ` · ${primary.syllable_count} âm tiết` : ''}
-            </span>
-          )}
-          {primary.cefr && <span className="dict-cefr-pill">{primary.cefr}</span>}
-          {primary.register && primary.register !== 'neutral' && (
-            <span className="dict-register-pill">
-              {formatRegisterLabel(primary.register)}
-            </span>
-          )}
-          <span className={`dict-source-badge ${badge.cls}`} title={badge.title}>
-            {badge.label}
-          </span>
-          <a
-            className="dict-cambridge-link"
-            href={`https://dictionary.cambridge.org/dictionary/english/${encodeURIComponent(String(primary.word || '').trim().toLowerCase())}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            title="Đối chiếu trên Cambridge Dictionary"
-          >
-            Cambridge ↗
-          </a>
-        </div>
+  const anyGroupSaved = posGroups.some((grp, idx) =>
+    savedKeys.has(getSenseSaveKey(buildSaveEntryForGroup(grp), idx, targetSetId))
+  );
 
-        {variantHint && <p className="dict-hint-line">{variantHint}</p>}
-        {inflectedIpa && (
-          <p className="dict-hint-line">
-            Biến hình <strong>{result.term}</strong>: <span className="dict-ipa-inline">{inflectedIpa}</span>
-          </p>
-        )}
-        {isHeteronym(primary.word) && new Set(result.entries.map((e) => e.pos).filter(Boolean)).size > 1 && (
-          <p className="dict-hint-line">
-            Từ đồng tự dị âm: mỗi từ loại bên dưới có phiên âm và giọng đọc riêng.
-          </p>
-        )}
+  const toggleGroup = (idx) => {
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(idx)) next.delete(idx);
+      else next.add(idx);
+      return next;
+    });
+  };
 
-        <div className="dict-ipa-bar">
-          <div className="dict-ipa-item">
-            <span className="dict-accent-tag">🇬🇧 UK</span>
-            <span className="dict-ipa-text">{dualIpa.uk || '—'}</span>
-            <button
-              type="button"
-              className="dict-speak-btn"
-              aria-label={`Nghe giọng Anh-Anh của ${primary.word}`}
-              onClick={() => playDictionaryAudio(primary.word, { accent: 'uk', lemmaId: primary.lemma_id, pos: primary.pos, ipa: dualIpa.uk })}
-            >
-              <Volume2 size={16} />
-            </button>
-          </div>
-          <div className="dict-ipa-item">
-            <span className="dict-accent-tag">🇺🇸 US</span>
-            <span className="dict-ipa-text">{dualIpa.us || '—'}</span>
-            <button
-              type="button"
-              className="dict-speak-btn"
-              aria-label={`Nghe giọng Anh-Mỹ của ${primary.word}`}
-              onClick={() => playDictionaryAudio(primary.word, { accent: 'us', lemmaId: primary.lemma_id, pos: primary.pos, ipa: dualIpa.us })}
-            >
-              <Volume2 size={16} />
-            </button>
-          </div>
-        </div>
-        {dualIpa.contrastNoteVi && (
-          <p className="dict-hint-line dict-ipa-contrast">{dualIpa.contrastNoteVi}</p>
-        )}
-        {onSaveWordToSet && sets.length > 1 && (
-          <div className="dict-save-target-bar">
-            <label htmlFor={setSelectId} className="dict-save-target-label">
-              Lưu từ vào bộ:
-            </label>
-            <select
-              id={setSelectId}
-              className="dict-set-select"
-              value={selectedSetId}
-              onChange={(e) => setSelectedSetId(e.target.value)}
-            >
-              {sets.map((s) => (
-                <option key={s.id} value={s.id}>{s.title}</option>
-              ))}
-            </select>
-          </div>
-        )}
-      </header>
+  const openGroup = (idx) => {
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      next.add(idx);
+      return next;
+    });
+  };
 
-      <div className="dict-senses-list">
-        {result.entries.map((entry, idx) => {
-          const targetId = selectedSetId || sets[0]?.id || '';
-          const isSaved = savedKeys.has(getSenseSaveKey(entry, idx, targetId));
-          return (
-            <section key={entry.lemma_id || `${entry.word}-${idx}`} className="dict-sense-block">
-              <div className="dict-sense-top">
-                <span className="dict-pos-pill">{POS_LABELS[entry.pos] || entry.pos || 'Từ vựng'}</span>
-                {idx > 0 && entry.ipa && (
-                  <button
-                    type="button"
-                    className="dict-sense-speak-mini"
-                    onClick={() => playDictionaryAudio(entry.word, { accent: 'uk', lemmaId: entry.lemma_id, pos: entry.pos, ipa: entry.ipa })}
-                  >
-                    <Volume2 size={14} /> {entry.ipa}
-                  </button>
-                )}
-                {onSaveWordToSet && sets.length > 0 && (
-                  <div className="dict-save-inline">
+  const renderSidebarBlocks = () => (
+    <>
+      {wordFamilySections.length > 0 && (
+        <section className={compact ? 'dict-meta-group' : 'dict-card dict-side-card'}>
+          <h3 className="dict-meta-heading">
+            <span className="dict-side-dot" aria-hidden="true" />
+            <span>Họ từ</span>
+          </h3>
+          <div className="dict-wf-sections">
+            {wordFamilySections.map((sec) => (
+              <div key={sec.label} className="dict-wf-group">
+                <span className="dict-wf-pos-label">{sec.label}</span>
+                <div className="dict-wf-list">
+                  {sec.items.map((item) => (
                     <button
+                      key={`${sec.label}-${item.word}`}
                       type="button"
-                      className={`btn btn-sm ${isSaved ? 'btn-secondary' : 'btn-ghost'} dict-save-btn`}
-                      onClick={() => handleSave(entry, idx)}
+                      className="dict-wf-row"
+                      onClick={() => onPickRelated(cleanRelatedTerm(item.word))}
                     >
-                      {isSaved ? <Check size={14} /> : <BookmarkPlus size={14} />}
-                      <span>{isSaved ? 'Đã lưu' : 'Lưu vào bộ từ'}</span>
+                      <span className="dict-wf-word">{item.word}</span>
+                      {item.gloss_vi && <span className="dict-wf-gloss">{item.gloss_vi}</span>}
                     </button>
-                  </div>
-                )}
-              </div>
-
-              {(() => {
-                const shortVi = String(entry.short_meaning_vi || '').trim();
-                const fullVi = String(entry.meaning_vi || '').trim();
-                const normShort = shortVi.toLowerCase().replace(/[.,;:!?]+$/g, '').trim();
-                const normFull = fullVi.toLowerCase().replace(/[.,;:!?]+$/g, '').trim();
-                const showDetailVi = Boolean(fullVi && (!shortVi || normFull !== normShort));
-                return (
-                  <>
-                    {shortVi && <p className="dict-meaning-short-vi">{shortVi}</p>}
-                    {showDetailVi && (
-                      <p className={`dict-meaning-vi ${shortVi ? 'is-secondary' : ''}`}>{fullVi}</p>
-                    )}
-                  </>
-                );
-              })()}
-              {Array.isArray(entry.english_senses) && entry.english_senses.length > 1 ? (
-                <ol className="dict-meaning-en-list">
-                  {entry.english_senses.map((sense, sIdx) => (
-                    <li key={sIdx} className="dict-meaning-en-item">
-                      <span className="dict-meaning-en-text">{sense.definition}</span>
-                      {sIdx > 0 && sense.example && (
-                        <span className="dict-meaning-en-subex">“{sense.example}”</span>
-                      )}
-                    </li>
                   ))}
-                </ol>
-              ) : (
-                entry.meaning_en && <p className="dict-meaning-en">{entry.meaning_en}</p>
-              )}
-
-              {entry.example_en && (
-                <div className="dict-example-box">
-                  <div className="dict-example-en-row">
-                    <span>{entry.example_en}</span>
-                    <button
-                      type="button"
-                      className="dict-speak-btn small"
-                      aria-label="Nghe câu ví dụ"
-                      onClick={() => playDictionaryAudio(entry.example_en, { accent: 'us' })}
-                    >
-                      <Volume2 size={14} />
-                    </button>
-                  </div>
-                  {entry.example_vi && <p className="dict-example-vi">{entry.example_vi}</p>}
                 </div>
-              )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
-              {entry.collocations?.length > 0 && (
-                <div className="dict-meta-group">
-                  <h3 className="dict-meta-heading">Cụm từ kết hợp</h3>
-                  <div className="dict-chip-list">
-                    {entry.collocations.map((c) => (
-                      <span key={c} className="dict-chip">{c}</span>
-                    ))}
-                  </div>
-                </div>
-              )}
+      {collocationItems.length > 0 && (
+        <section className={compact ? 'dict-meta-group' : 'dict-card dict-side-card'}>
+          <h3 className="dict-meta-heading">
+            <span className="dict-side-dot" aria-hidden="true" />
+            <span>Cụm từ kết hợp</span>
+          </h3>
+          <div className="dict-colloc-list">
+            {collocationItems.map((item) => (
+              <button
+                key={item.phrase}
+                type="button"
+                className="dict-colloc-item"
+                onClick={() => onPickRelated(item.phrase)}
+              >
+                <span className="dict-colloc-copy">
+                  <span className="dict-colloc-phrase">{item.phrase}</span>
+                  {item.meaning_vi && <span className="dict-colloc-vi">{item.meaning_vi}</span>}
+                </span>
+                <ChevronRight size={15} className="dict-colloc-arrow" aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+    </>
+  );
 
-              {(() => {
-                const family = extractWordFamily(entry);
-                if (!family.total) return null;
-                return (
-                  <div className="dict-meta-group">
-                    <h3 className="dict-meta-heading">Họ từ (Word Family)</h3>
-                    <div className="dict-family-groups">
-                      {WORD_FAMILY_GROUPS.map(({ key, badge: posBadge }) => {
-                        const words = family[key];
-                        if (!words || !words.length) return null;
+  return (
+    <div className={`dict-entry-grid ${hasSidebar ? 'has-sidebar' : ''} ${compact ? 'is-compact' : ''}`}>
+      <article className={`dict-card dict-main-card ${compact ? 'is-compact' : ''}`}>
+        <header className="dict-card-header">
+          <div className="dict-headword-row">
+            <div className="dict-headword-main">
+              <h2 className="dict-headword">{primary.word}</h2>
+              {primary.syllables && primary.syllables.includes('·') && (
+                <span className="dict-syllable-chip" title="Tách âm tiết">
+                  {primary.syllables}
+                  {primary.syllable_count > 1 ? ` · ${primary.syllable_count} âm tiết` : ''}
+                </span>
+              )}
+              {primary.cefr && <span className="dict-cefr-pill">{primary.cefr}</span>}
+              {posGroups.map((grp, idx) => (
+                <button
+                  key={`head-pos-${grp.pos || idx}`}
+                  type="button"
+                  className={`dict-pos-pill is-head-pill ${POS_TONE_CLASS[grp.pos] || ''}`}
+                  onClick={() => openGroup(idx)}
+                >
+                  {POS_LABELS[grp.pos] || grp.pos || 'Từ vựng'}
+                </button>
+              ))}
+              {primary.register && primary.register !== 'neutral' && (
+                <span className="dict-register-pill">
+                  {formatRegisterLabel(primary.register)}
+                </span>
+              )}
+            </div>
+
+            {onSaveWordToSet && (
+              <div className="dict-bookmark-wrap" ref={bookmarkRef}>
+                <button
+                  type="button"
+                  className={`dict-bookmark-btn ${anyGroupSaved ? 'is-saved' : ''}`}
+                  aria-label="Lưu vào bộ từ"
+                  aria-expanded={bookmarkOpen}
+                  title="Lưu vào bộ từ"
+                  onClick={() => {
+                    if (sets.length === 0) {
+                      toast('Bạn chưa có bộ từ cá nhân nào để lưu. Hãy tạo một bộ từ trước nhé.', { type: 'info' });
+                      return;
+                    }
+                    if (sets.length === 1 && posGroups.length === 1) {
+                      handleSaveGroup(posGroups[0], 0);
+                      return;
+                    }
+                    setBookmarkOpen((v) => !v);
+                  }}
+                >
+                  {anyGroupSaved ? <BookmarkCheck size={18} /> : <Bookmark size={18} />}
+                </button>
+
+                {bookmarkOpen && (
+                  <div className="dict-bookmark-popover" role="dialog" aria-label="Lưu từ vào bộ thẻ">
+                    {sets.length > 1 && (
+                      <div className="dict-bookmark-field">
+                        <label htmlFor={setSelectId} className="dict-save-target-label">
+                          Chọn bộ từ
+                        </label>
+                        <select
+                          id={setSelectId}
+                          className="dict-set-select"
+                          value={selectedSetId}
+                          onChange={(e) => setSelectedSetId(e.target.value)}
+                        >
+                          {sets.map((s) => (
+                            <option key={s.id} value={s.id}>{s.title}</option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                    <div className="dict-bookmark-actions">
+                      {posGroups.map((grp, idx) => {
+                        const saveEntry = buildSaveEntryForGroup(grp);
+                        const isSaved = savedKeys.has(getSenseSaveKey(saveEntry, idx, targetSetId));
+                        const posLabel = POS_LABELS[grp.pos] || grp.pos || 'Từ vựng';
                         return (
-                          <div key={key} className="dict-family-row">
-                            <span className="dict-family-pos">{posBadge}</span>
-                            <div className="dict-chip-list">
-                              {words.map((w) => (
-                                <button
-                                  key={`${key}-${w}`}
-                                  type="button"
-                                  className="dict-chip is-clickable"
-                                  onClick={() => onPickRelated(cleanRelatedTerm(w))}
-                                >
-                                  {w}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
+                          <button
+                            key={`save-${grp.pos || idx}`}
+                            type="button"
+                            className={`btn btn-sm ${isSaved ? 'btn-secondary' : 'btn-primary'} dict-save-btn`}
+                            onClick={() => handleSaveGroup(grp, idx)}
+                          >
+                            {isSaved ? <Check size={14} /> : <Bookmark size={14} />}
+                            <span>
+                              {isSaved
+                                ? `Đã lưu (${posLabel})`
+                                : posGroups.length > 1
+                                  ? `Lưu (${posLabel})`
+                                  : 'Lưu vào bộ từ'}
+                            </span>
+                          </button>
                         );
                       })}
                     </div>
                   </div>
-                );
-              })()}
+                )}
+              </div>
+            )}
+          </div>
 
-              {(entry.synonyms?.length > 0 || entry.antonyms?.length > 0) && (
-                <div className="dict-meta-group">
-                  <h3 className="dict-meta-heading">Đồng nghĩa &amp; Trái nghĩa</h3>
-                  <div className="dict-chip-list">
-                    {(entry.synonyms || []).map((s) => (
-                      <button
-                        key={`syn-${s}`}
-                        type="button"
-                        className="dict-chip is-syn is-clickable"
-                        onClick={() => onPickRelated(s)}
-                      >
-                        = {s}
-                      </button>
-                    ))}
-                    {(entry.antonyms || []).map((a) => (
-                      <button
-                        key={`ant-${a}`}
-                        type="button"
-                        className="dict-chip is-ant is-clickable"
-                        onClick={() => onPickRelated(a)}
-                      >
-                        ≠ {a}
-                      </button>
-                    ))}
-                  </div>
+          {variantHint && <p className="dict-hint-line">{variantHint}</p>}
+          {inflectedIpa && (
+            <p className="dict-hint-line">
+              Biến hình <strong>{result.term}</strong>: <span className="dict-ipa-inline">{inflectedIpa}</span>
+            </p>
+          )}
+          {isHeteronym(primary.word) && new Set(result.entries.map((e) => e.pos).filter(Boolean)).size > 1 && (
+            <p className="dict-hint-line">
+              Từ đồng tự dị âm: mỗi từ loại bên dưới có phiên âm và giọng đọc riêng.
+            </p>
+          )}
+
+          <div className="dict-ipa-bar">
+            <div className="dict-ipa-item">
+              <span className="dict-ipa-left">
+                <span className="dict-accent-tag">US</span>
+                <span className="dict-ipa-text">{dualIpa.us || '—'}</span>
+              </span>
+              <button
+                type="button"
+                className="dict-speak-btn"
+                aria-label={`Nghe giọng Anh-Mỹ của ${primary.word}`}
+                onClick={() => playDictionaryAudio(primary.word, { accent: 'us', lemmaId: primary.lemma_id, pos: primary.pos, ipa: dualIpa.us })}
+              >
+                <Volume2 size={16} />
+              </button>
+            </div>
+            <div className="dict-ipa-item">
+              <span className="dict-ipa-left">
+                <span className="dict-accent-tag">UK</span>
+                <span className="dict-ipa-text">{dualIpa.uk || '—'}</span>
+              </span>
+              <button
+                type="button"
+                className="dict-speak-btn"
+                aria-label={`Nghe giọng Anh-Anh của ${primary.word}`}
+                onClick={() => playDictionaryAudio(primary.word, { accent: 'uk', lemmaId: primary.lemma_id, pos: primary.pos, ipa: dualIpa.uk })}
+              >
+                <Volume2 size={16} />
+              </button>
+            </div>
+          </div>
+          {dualIpa.contrastNoteVi && (
+            <p className="dict-hint-line dict-ipa-contrast">{dualIpa.contrastNoteVi}</p>
+          )}
+        </header>
+
+        {(primaryMeaningVi || overviewVi) && (
+          <div className="dict-summary-block">
+            {primaryMeaningVi && <p className="dict-meaning-short-vi">{primaryMeaningVi}</p>}
+            {overviewVi && <p className="dict-overview-vi">{overviewVi}</p>}
+          </div>
+        )}
+
+        <div className="dict-pos-groups">
+          {posGroups.map((group, idx) => {
+            const isExpanded = expandedGroups.has(idx);
+            const entry = group.matchedEntry || primary;
+            const posLabel = POS_LABELS[group.pos] || group.pos || 'Từ vựng';
+            const previewVi = group.senses
+              .map((s) => String(s.meaning_vi || '').trim())
+              .filter(Boolean)
+              .join('; ');
+
+            return (
+              <section
+                key={`pos-group-${group.pos || idx}`}
+                className={`dict-pos-group ${isExpanded ? 'is-expanded' : 'is-collapsed'}`}
+              >
+                <div className="dict-pos-group-bar">
+                  <button
+                    type="button"
+                    className="dict-pos-group-toggle"
+                    aria-expanded={isExpanded}
+                    onClick={() => toggleGroup(idx)}
+                  >
+                    <span className={`dict-pos-pill ${POS_TONE_CLASS[group.pos] || ''}`}>{posLabel}</span>
+                    <span className="dict-pos-count">{group.senses.length} nghĩa</span>
+                    {!isExpanded && previewVi && (
+                      <span className="dict-pos-preview">{previewVi}</span>
+                    )}
+                    <span className="dict-pos-chevron" aria-hidden="true">
+                      {isExpanded ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
+                    </span>
+                  </button>
+                  {idx > 0 && entry?.ipa && entry.ipa !== primary.ipa && (
+                    <button
+                      type="button"
+                      className="dict-sense-speak-mini"
+                      onClick={() => playDictionaryAudio(entry.word, { accent: 'uk', lemmaId: entry.lemma_id, pos: entry.pos, ipa: entry.ipa })}
+                    >
+                      <Volume2 size={14} /> {entry.ipa}
+                    </button>
+                  )}
                 </div>
-              )}
 
-              {entry.confusables?.length > 0 && (
-                <div className="dict-meta-group">
-                  <h3 className="dict-meta-heading">Từ dễ nhầm lẫn</h3>
-                  <ul className="dict-confusable-list">
-                    {entry.confusables.map((cf, i) => (
-                      <li key={`${cf.word}-${i}`}>
-                        <button
-                          type="button"
-                          className="dict-confusable-link"
-                          onClick={() => onPickRelated(cleanRelatedTerm(cf.word))}
-                        >
-                          {cf.word}
-                        </button>
-                        <span>: {cf.note_vi}</span>
+                {isExpanded && (
+                  <ol className="dict-sense-ol">
+                    {group.senses.map((sense, sIdx) => (
+                      <li key={sIdx} className="dict-sense-item">
+                        <span className="dict-sense-num" aria-hidden="true">{sIdx + 1}</span>
+                        <div className="dict-sense-body">
+                          {sense.meaning_vi && (
+                            <p className="dict-sense-vi">{sense.meaning_vi}</p>
+                          )}
+                          {sense.detail_vi && (
+                            <p className="dict-meaning-vi is-secondary">{sense.detail_vi}</p>
+                          )}
+                          {sense.gloss_en && (
+                            <p className="dict-meaning-en">{sense.gloss_en}</p>
+                          )}
+                          {sense.example_en && (
+                            <div className="dict-example-box">
+                              <div className="dict-example-en-row">
+                                <span>{renderHighlightedExample(sense.example_en, primary.word)}</span>
+                                <button
+                                  type="button"
+                                  className="dict-speak-btn small"
+                                  aria-label="Nghe câu ví dụ"
+                                  onClick={() => playDictionaryAudio(sense.example_en, { accent: 'us' })}
+                                >
+                                  <Volume2 size={14} />
+                                </button>
+                              </div>
+                              {sense.example_vi && <p className="dict-example-vi">{sense.example_vi}</p>}
+                            </div>
+                          )}
+                          {Array.isArray(sense.synonyms) && sense.synonyms.length > 0 && (
+                            <p className="dict-sense-syn">
+                              <strong>Đồng nghĩa:</strong>{' '}
+                              {sense.synonyms.map((syn, synIdx) => (
+                                <React.Fragment key={`${syn.word}-${synIdx}`}>
+                                  {synIdx > 0 && ', '}
+                                  <button
+                                    type="button"
+                                    className="dict-syn-inline-btn"
+                                    onClick={() => onPickRelated(cleanRelatedTerm(syn.word))}
+                                  >
+                                    {syn.word}
+                                  </button>
+                                  {syn.gloss_vi && <span className="dict-syn-gloss"> ({syn.gloss_vi})</span>}
+                                </React.Fragment>
+                              ))}
+                            </p>
+                          )}
+                        </div>
                       </li>
                     ))}
-                  </ul>
-                </div>
-              )}
-            </section>
-          );
-        })}
-      </div>
-    </article>
+                  </ol>
+                )}
+              </section>
+            );
+          })}
+        </div>
+
+        {compact && renderSidebarBlocks()}
+
+        {primary.confusables?.length > 0 && (
+          <div className="dict-meta-group">
+            <h3 className="dict-meta-heading">Từ dễ nhầm lẫn</h3>
+            <ul className="dict-confusable-list">
+              {primary.confusables.map((cf, i) => (
+                <li key={`${cf.word}-${i}`}>
+                  <button
+                    type="button"
+                    className="dict-confusable-link"
+                    onClick={() => onPickRelated(cleanRelatedTerm(cf.word))}
+                  >
+                    {cf.word}
+                  </button>
+                  <span>: {cf.note_vi}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </article>
+
+      {hasSidebar && (
+        <aside className="dict-sidebar" aria-label="Từ liên quan và cụm từ kết hợp">
+          {renderSidebarBlocks()}
+        </aside>
+      )}
+    </div>
   );
 }
 

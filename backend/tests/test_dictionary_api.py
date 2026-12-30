@@ -710,3 +710,147 @@ def test_lookup_include_senses_splits_distinct_english_meanings(client):
     assert r_deg.status_code == 200
     assert r_deg.json().get("senses_degraded") is True
     assert len(r_deg.json()["entries"]) >= 1
+
+
+def test_rich_entry_validation_and_sanitization():
+    from services.dict_rich_service import (
+        _extract_json_object,
+        validate_and_normalize_rich_entry,
+    )
+
+    # Strips <think> reasoning blocks and fenced JSON
+    raw_with_think = '<think>reasoning...</think>\n```json\n{"primary_meaning_vi": "ngân hàng", "parts_of_speech": []}\n```'
+    assert _extract_json_object(raw_with_think)["primary_meaning_vi"] == "ngân hàng"
+
+    # Rejects CJK pollution
+    cjk_payload = {
+        "parts_of_speech": [{"pos": "noun", "senses": [{"meaning_vi": "ngân hàng 银行", "gloss_en": "a bank"}]}]
+    }
+    assert validate_and_normalize_rich_entry(cjk_payload, "bank") is None
+
+    # Normalizes POS aliases, dedupes senses, strips headword from word_family, derives primary_meaning_vi
+    valid_payload = {
+        "overview_vi": '"Bank" là danh từ chỉ ngân hàng hoặc bờ sông.',
+        "parts_of_speech": [
+            {
+                "pos": "noun",
+                "senses": [
+                    {
+                        "meaning_vi": "ngân hàng",
+                        "gloss_en": "a financial institution",
+                        "example_en": "I went to the bank.",
+                        "example_vi": "Tôi đến ngân hàng.",
+                        "synonyms": [{"word": "bank", "gloss_vi": "self"}, {"word": "lender", "gloss_vi": "bên cho vay"}],
+                    },
+                    {
+                        "meaning_vi": "ngân hàng",
+                        "gloss_en": "duplicate vi",
+                    },
+                    {
+                        "meaning_vi": "bờ sông",
+                        "gloss_en": "land beside a river",
+                        "example_en": "We sat on the river bank.",
+                        "example_vi": "Chúng tôi ngồi trên bờ sông.",
+                    },
+                ],
+            },
+            {
+                "pos": "verb",
+                "senses": [
+                    {
+                        "meaning_vi": "gửi tiền vào ngân hàng",
+                        "gloss_en": "to deposit money",
+                        "example_en": "She banks her wages.",
+                        "example_vi": "Cô ấy gửi tiền lương vào ngân hàng.",
+                    }
+                ],
+            },
+        ],
+        "word_family": [
+            {"word": "bank", "pos": "n", "gloss_vi": "self should be filtered"},
+            {"word": "banker", "pos": "noun", "gloss_vi": "chủ ngân hàng"},
+        ],
+        "collocations": [
+            {"phrase": "bank account", "meaning_vi": "tài khoản ngân hàng"},
+        ],
+    }
+    norm = validate_and_normalize_rich_entry(valid_payload, "bank")
+    assert norm is not None
+    assert norm["primary_meaning_vi"] == "ngân hàng"
+    assert [g["pos"] for g in norm["parts_of_speech"]] == ["n", "v"]
+    assert len(norm["parts_of_speech"][0]["senses"]) == 2
+    assert norm["parts_of_speech"][0]["senses"][0]["synonyms"] == [{"word": "lender", "gloss_vi": "bên cho vay"}]
+    assert norm["word_family"] == [{"word": "banker", "pos": "n", "gloss_vi": "chủ ngân hàng"}]
+    assert norm["collocations"] == [{"phrase": "bank account", "meaning_vi": "tài khoản ngân hàng"}]
+
+
+def test_lookup_include_rich_caches_permanently_and_gracefully_falls_back(client, dict_db):
+    from models import DictRichCache
+
+    mock_rich = {
+        "schema_version": 1,
+        "word": "record",
+        "primary_meaning_vi": "kỷ lục",
+        "overview_vi": '"Record" là danh từ chỉ kỷ lục hoặc bản ghi, còn động từ nghĩa là ghi âm, ghi hình.',
+        "parts_of_speech": [
+            {
+                "pos": "n",
+                "senses": [
+                    {
+                        "meaning_vi": "kỷ lục",
+                        "gloss_en": "the best achievement ever reached",
+                        "example_en": "She broke the world record.",
+                        "example_vi": "Cô ấy phá kỷ lục thế giới.",
+                    }
+                ],
+            },
+            {
+                "pos": "v",
+                "senses": [
+                    {
+                        "meaning_vi": "ghi âm, ghi hình",
+                        "gloss_en": "to capture sound or video",
+                        "example_en": "They recorded a new album.",
+                        "example_vi": "Họ đã thu âm một album mới.",
+                    }
+                ],
+            },
+        ],
+        "word_family": [{"word": "recording", "pos": "n", "gloss_vi": "bản thu âm"}],
+        "collocations": [{"phrase": "break a record", "meaning_vi": "phá kỷ lục"}],
+    }
+
+    gen_mock = AsyncMock(return_value=(mock_rich, "test-model"))
+    with patch("services.dict_rich_service.generate_rich_entry_from_llm", new=gen_mock):
+        # Default lookup (extension path) must NEVER trigger LLM
+        r0 = client.get("/api/dict/lookup", params={"term": "record"})
+        assert r0.status_code == 200
+        assert "rich_entry" not in r0.json()
+        assert gen_mock.await_count == 0
+
+        # First rich lookup triggers LLM once and persists to dict_rich_cache
+        r1 = client.get("/api/dict/lookup", params={"term": "record", "include_rich": "1"})
+        assert r1.status_code == 200
+        b1 = r1.json()
+        assert b1["rich_entry"]["primary_meaning_vi"] == "kỷ lục"
+        assert len(b1["rich_entry"]["parts_of_speech"]) == 2
+        assert not b1.get("rich_degraded")
+        assert gen_mock.await_count == 1
+        assert dict_db.query(DictRichCache).filter(DictRichCache.word_norm == "record").first() is not None
+
+        # Second rich lookup serves from DB cache with 0 LLM calls
+        r2 = client.get("/api/dict/lookup", params={"term": "record", "include_rich": "1"})
+        assert r2.status_code == 200
+        assert r2.json()["rich_entry"]["primary_meaning_vi"] == "kỷ lục"
+        assert gen_mock.await_count == 1
+
+    # LLM failure on uncached word marks rich_degraded=True, preserves WordBank entries, does not cache failure
+    fail_mock = AsyncMock(return_value=(None, ""))
+    with patch("services.dict_rich_service.generate_rich_entry_from_llm", new=fail_mock):
+        r_fail = client.get("/api/dict/lookup", params={"term": "acquire", "include_rich": "1"})
+        assert r_fail.status_code == 200
+        bf = r_fail.json()
+        assert bf.get("rich_degraded") is True
+        assert "rich_entry" not in bf
+        assert len(bf["entries"]) >= 1
+        assert dict_db.query(DictRichCache).filter(DictRichCache.word_norm == "acquire").first() is None
