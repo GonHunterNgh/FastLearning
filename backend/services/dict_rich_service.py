@@ -22,9 +22,10 @@ from typing import Any
 import config
 from database import SessionLocal
 from models import DictRichCache, utcnow
-from services.llm_router import llm_router
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
+
+from services.llm_router import llm_router
 
 logger = logging.getLogger("quizfast.dict_rich")
 
@@ -489,7 +490,7 @@ async def get_or_generate_rich_entry(
 
     try:
         return await asyncio.wait_for(asyncio.shield(task), timeout=timeout)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         logger.warning("Rich dict lookup timed out after %.1fs for %r", timeout, word_norm)
         return None
     except Exception as ex:
