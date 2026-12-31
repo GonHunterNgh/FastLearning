@@ -17,7 +17,8 @@ client = TestClient(app)
 class TestDeepSecurityAudit:
     """Kiểm thử bảo mật chuyên sâu (Pen-testing edge cases)"""
 
-    def test_ssrf_edge_cases(self):
+    def test_ssrf_edge_cases(self, monkeypatch):
+        monkeypatch.setenv("ENABLE_SERVER_QUIZLET_SCRAPER", "1")
         token = create_access_token({"sub": "1", "username": "admin", "role": "admin"})
         headers = {"Authorization": f"Bearer {token}"}
         # Biến thể URL tấn công SSRF nâng cao

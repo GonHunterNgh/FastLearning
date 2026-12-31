@@ -940,3 +940,72 @@ test('useBackgroundImportQueue: owner-change clears UI cleanly and cancel after 
     globalThis.fetch = origFetch;
   }
 });
+
+test('useBackgroundImportQueue: reuses existing saved sets into folder without Extension and only fails new unscraped links', async () => {
+  const origFetch = globalThis.fetch;
+  env.localStorage.clear();
+  env.localStorage.setItem('quizfast_token_v1', 'tok-reuse');
+  env.localStorage.setItem('quizfast_user_v1', JSON.stringify({ id: 905, username: 'u905' }));
+
+  const scrapeRequests = [];
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('/api/scrape-quizlet') || String(url).includes('/api/import-quizlet')) {
+      scrapeRequests.push(url);
+    }
+    return { ok: true, status: 200, json: async () => ({ success: true }) };
+  };
+
+  try {
+    let batchState = null;
+    const savedSet = {
+      id: 'set-saved-999',
+      title: 'Saved IELTS Set',
+      quizletId: '999888',
+      quizletUrl: 'https://quizlet.com/999888/saved-ielts-set/',
+      cards: [{ id: 'c1', term: 'persist', definition: 'kiên trì' }],
+    };
+    const setsRef = { current: [savedSet] };
+    const foldersRef = { current: [{ id: 'f-target', name: 'Target', setIds: [] }] };
+    const currentUserRef = { current: { id: 905, username: 'u905' } };
+
+    const mounted = mountHook(modBgImport.useBackgroundImportQueue, {
+      activeImportJob: null,
+      setActiveImportJob: () => {},
+      setActiveBatchJob: (v) => {
+        batchState = typeof v === 'function' ? v(batchState) : v;
+      },
+      batchAbortControllerRef: { current: null },
+      setsRef,
+      foldersRef,
+      setSets: (s) => { setsRef.current = s; },
+      setFolders: (f) => { foldersRef.current = f; },
+      setActiveId: () => {},
+      setActiveFolderId: () => {},
+      currentUserRef,
+      setIsDailyGreetingOpen: () => {},
+      setActiveMode: () => {},
+      setShowLibrary: () => {},
+      handleImportSet: () => {},
+      handleSelectSet: () => {},
+      greetingDismissedKey: (id) => `k_${id}`,
+    });
+
+    // No Extension installed -> existing saved set must still be assigned to f-target; new URL fails gracefully without VPS scrape
+    await mounted.result.handleStartBatchImport({
+      items: [
+        { quizletUrl: 'https://quizlet.com/999888/saved-ielts-set/', title: 'Saved IELTS Set' },
+        { quizletUrl: 'https://quizlet.com/777666/brand-new-set/', title: 'Brand New Set' },
+      ],
+      selectedFolderId: 'f-target',
+      autoGenerateIpa: false,
+    });
+
+    assert.equal(scrapeRequests.length, 0, 'Must never call VPS scrape endpoints');
+    assert.ok(foldersRef.current[0].setIds.includes('set-saved-999'), 'Existing set must still be assigned to target folder without Extension');
+    assert.equal(batchState?.status, 'completed');
+    assert.equal(batchState?.completedSets?.length, 1);
+    assert.equal(batchState?.failedSets?.length, 1);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

@@ -33,9 +33,9 @@ const FALLBACK_SOURCES = [
   {
     name: 'Wikimedia Commons & English Wiktionary Audio',
     authors: 'Wikimedia Commons & Wiktionary Contributors (incl. Peter Isotalo, Lingua Libre)',
-    license: 'CC BY-SA 3.0 / 4.0',
+    license: 'CC BY-SA 3.0 / 4.0, CC0 & Public domain (tùy tệp)',
     url: 'https://commons.wikimedia.org/',
-    usage: 'Bản ghi âm phát âm giọng người bản xứ cho từ đơn (UK/US) và 44 âm vị IPA trong phòng luyện phát âm.',
+    usage: 'Bản ghi âm phát âm giọng người bản xứ cho từ đơn (UK/US) và 44 âm vị IPA (giấy phép tùy từng tệp, xem chi tiết tại /audio/ipa/ATTRIBUTION.md).',
   },
 ];
 

@@ -244,8 +244,8 @@
             </tr>
             <tr>
               <td><strong>Dữ liệu từ Extension QuizFast</strong></td>
-              <td>Chỉ đọc đoạn từ vựng bạn chủ động bôi đen và nhấn phím tắt để tra/lưu, hoặc thẻ học trên trang bạn chủ động bấm nút nhập.</td>
-              <td>Tra IPA/nghĩa và lưu vào tài khoản QuizFast của bạn. Quyền <code>&lt;all_urls&gt;</code> chỉ dùng để hiện khung tra từ theo thao tác chủ động; <strong>không</strong> thu thập lịch sử duyệt web, mật khẩu hay cookie của trang khác.</td>
+              <td>Từ/cụm từ bạn chủ động bôi đen cùng đoạn ngữ cảnh ngắn xung quanh (tối đa khoảng 300 ký tự trong đoạn văn/ô nhập liệu chứa từ đó) khi bạn nhấn phím tắt tra từ; hoặc danh sách thẻ học trên trang Quizlet khi chính bạn bấm nút nhập.</td>
+              <td>Gửi tạm tới <code>/api/dict/lookup</code> để nhận diện đúng loại từ/nghĩa theo ngữ cảnh và lưu thẻ vào tài khoản QuizFast của bạn (không lưu ngữ cảnh thành lịch sử duyệt web). Quyền <code>&lt;all_urls&gt;</code> chỉ dùng để hiện khung tra từ theo thao tác chủ động; <strong>không</strong> đọc thụ động trang bạn không thao tác, không thu thập lịch sử duyệt web, mật khẩu hay cookie trang khác.</td>
             </tr>
           </tbody>
         </table>
@@ -282,7 +282,12 @@
       <h2>6. Quyền của bạn &amp; Thời hạn xử lý (Điều 4 Luật 91/2025 &amp; Điều 5 NĐ 356/2025)</h2>
       <p>Bạn có đầy đủ các quyền của chủ thể dữ liệu: <strong>quyền được biết, quyền đồng ý/rút lại sự đồng ý, quyền xem, chỉnh sửa, yêu cầu cung cấp (xuất dữ liệu), yêu cầu xóa, hạn chế/phản đối xử lý dữ liệu và quyền khiếu nại</strong>.</p>
       <ul>
-        <li><strong>Tự thực hiện ngay trong ứng dụng:</strong> Bạn có thể <strong>Xuất toàn bộ bộ từ (JSON / CSV / Anki TSV)</strong> hoặc <strong>Xóa vĩnh viễn tài khoản và toàn bộ dữ liệu cá nhân</strong> ngay lập tức tại mục <em>Cài đặt → 6. Tài khoản &amp; Dữ liệu cá nhân</em>.</li>
+        <li><strong>Tự thực hiện ngay trong ứng dụng:</strong>
+          <ul>
+            <li><strong>Xuất dữ liệu học tập</strong> tại mục <em>Cài đặt → 3. Xuất &amp; Sao lưu</em>: định dạng <strong>JSON</strong> xuất toàn bộ bản sao lưu thư viện của bạn; định dạng <strong>CSV</strong> và <strong>Anki TSV</strong> xuất học phần đang chọn.</li>
+            <li><strong>Xóa vĩnh viễn tài khoản và toàn bộ dữ liệu cá nhân</strong> ngay lập tức tại mục <em>Cài đặt → 6. Tài khoản &amp; Dữ liệu cá nhân</em>.</li>
+          </ul>
+        </li>
         <li><strong>Rút lại sự đồng ý (Điều 10 Luật 91/2025/QH15):</strong> Bạn có thể rút lại sự đồng ý bất cứ lúc nào bằng cách xóa tài khoản trong Cài đặt, tắt quyền micro/thông báo trên trình duyệt, gỡ Extension, hoặc gửi yêu cầu qua email <a href="mailto:nguyenthoai.tech@gmail.com">nguyenthoai.tech@gmail.com</a>. Việc rút đồng ý với dữ liệu cốt lõi có thể khiến tài khoản không thể tiếp tục đồng bộ đám mây.</li>
         <li><strong>Cam kết thời hạn xử lý khi liên hệ qua email (Điều 5 Nghị định 356/2025/NĐ-CP):</strong>
           <ul>

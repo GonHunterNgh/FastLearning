@@ -178,7 +178,8 @@ def test_tts_guest_global_daily_cap(tmp_path, monkeypatch):
 # 3. Import Queue Isolation & Job Ownership
 # ----------------------------------------------------
 @pytest.mark.asyncio
-async def test_import_job_isolation_and_ownership(users_fixture):
+async def test_import_job_isolation_and_ownership(users_fixture, monkeypatch):
+    monkeypatch.setenv("ENABLE_SERVER_QUIZLET_SCRAPER", "1")
     token_a = users_fixture["token_a"]
     token_b = users_fixture["token_b"]
     token_admin = users_fixture["token_admin"]

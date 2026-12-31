@@ -256,11 +256,7 @@ export function useBackgroundImportQueue({
     }
     if (!isRunAlive()) return;
     const useExtension = Boolean(ext && ext.available);
-    if (!useExtension) {
-      setActiveBatchJob(null);
-      toast('⚠️ Nhập hàng loạt từ link Quizlet chỉ chạy qua Extension QuizFast trên trình duyệt của bạn. Hãy cài Extension hoặc dùng tab Dán danh sách từ.', { type: 'error', duration: 6000 });
-      return;
-    }
+    let notifiedMissingExtension = false;
 
     for (let i = 0; i < total; i++) {
       if (!isRunAlive()) break;
@@ -316,6 +312,22 @@ export function useBackgroundImportQueue({
         } catch (err) {
           if (!isRunAlive()) break;
           failed.push({ title: item.title || existingSet.title || `Bộ từ #${i + 1}`, url: item.quizletUrl || '', error: err?.message || 'Lỗi lưu bộ từ' });
+        }
+        continue;
+      }
+
+      if (!useExtension) {
+        const missingExtMsg = 'Nhập bộ mới từ link Quizlet yêu cầu Extension QuizFast trên trình duyệt của bạn (máy chủ không quét link hộ).';
+        failed.push({ title: item.title || `Bộ từ #${i + 1}`, url: item.quizletUrl || '', error: missingExtMsg });
+        if (canUpdateUi() && !notifiedMissingExtension) {
+          notifiedMissingExtension = true;
+          toast(`⚠️ ${missingExtMsg}`, { type: 'error', duration: 6000 });
+        }
+        const endPercent = Math.round(((i + 1) / total) * 100);
+        if (canUpdateUi()) {
+          setActiveBatchJob((prev) => (prev && isRunAlive()
+            ? { ...prev, current: i + 1, percent: endPercent, completedSets: [...completed], failedSets: [...failed] }
+            : prev));
         }
         continue;
       }
