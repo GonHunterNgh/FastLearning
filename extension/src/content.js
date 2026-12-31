@@ -12,7 +12,28 @@
 (() => {
   'use strict';
 
-  const EXTENSION_VERSION = '1.7.2';
+  const EXTENSION_VERSION = '1.8.0';
+  const UI = globalThis.QuizFastUI || {
+    DEFAULT_FOLDER_NAME: 'Sổ tay Extension',
+    DEFAULT_SET_TITLE: 'Từ lưu nhanh',
+    ICONS: {
+      speaker: '<svg class="qf-ico-speaker" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg><svg class="qf-ico-wave" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line class="qf-wave-bar" x1="7" y1="9" x2="7" y2="15"/><line class="qf-wave-bar" x1="12" y1="5" x2="12" y2="19"/><line class="qf-wave-bar" x1="17" y1="9" x2="17" y2="15"/></svg>',
+      folder: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>',
+      chevronDown: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>',
+      close: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+    },
+    resolveTheme: (p) => (p === 'dark' ? 'dark' : 'light'),
+    formatDestinationParts: (t) => ({ folderName: t?.folderName || 'Sổ tay Extension', setTitle: t?.setTitle || 'Từ lưu nhanh' }),
+    mountDestinationPicker: null,
+  };
+  let activeThemePref = 'light';
+  let activePickerOpen = false;
+  let activePickerClose = null;
+  try {
+    chrome.storage?.local?.get?.('qfTheme', (st) => {
+      if (st && st.qfTheme) activeThemePref = st.qfTheme;
+    });
+  } catch (_) {}
   const isProdQuizFast = location.origin === 'https://quizfast.nntz.tech';
   const isTopFrame = (!window.top || window === window.top);
   const isQuizFastBridgeOrigin = (
@@ -385,6 +406,13 @@
   const request = msg => new Promise(resolve => send(msg, resolve));
 
   chrome.storage.onChanged?.addListener((changes, area) => {
+    if (area === 'local' && changes.qfTheme) {
+      activeThemePref = changes.qfTheme.newValue || 'light';
+      const card = shadow?.querySelector?.('.qf-card');
+      if (card && typeof card.setAttribute === 'function') {
+        card.setAttribute('data-theme', UI.resolveTheme(activeThemePref));
+      }
+    }
     if (area === 'local' && (changes.qfToken || changes.qfAccountIdentity || changes.qfTargetSetId)) {
       cachedSetsData = null;
       if (changes.qfAccountIdentity?.oldValue && changes.qfAccountIdentity.oldValue !== changes.qfAccountIdentity.newValue) closePopup();
@@ -491,67 +519,189 @@
     }
   }, true);
 
-  // ---------- Popup (Shadow DOM) ----------
+  // ---------- Popup (Shadow DOM — synced with QuizFast Light/Dark Theme) ----------
   const CSS = `
     :host { all: initial; }
-    .qf-card {
-      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-      background: #141a2e; color: #eef1ff; border-radius: 14px;
-      box-shadow: 0 12px 40px rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.08);
-      width: 330px; max-width: calc(100vw - 24px); padding: 14px 16px; box-sizing: border-box;
-      font-size: 13.5px; line-height: 1.5; max-height:calc(100vh - 24px);overflow:auto;overscroll-behavior:contain;
-      overflow-wrap:anywhere;
+    *, *::before, *::after { box-sizing: border-box; }
+    .qf-card, .qf-card[data-theme="light"] {
+      --qf-bg: #f6f7f9;
+      --qf-surface: #ffffff;
+      --qf-surface-hover: #fafbfc;
+      --qf-surface-subtle: #eef0f4;
+      --qf-accent: #c0392b;
+      --qf-accent-hover: #96281b;
+      --qf-accent-soft: rgba(192, 57, 43, 0.08);
+      --qf-accent-soft-strong: rgba(192, 57, 43, 0.14);
+      --qf-accent-border: rgba(192, 57, 43, 0.28);
+      --qf-text: #1a2a3a;
+      --qf-text-secondary: #5b6474;
+      --qf-text-muted: #8a94a6;
+      --qf-border: #e3e6ea;
+      --qf-border-strong: #cbd0d7;
+      --qf-ok: #1e8449;
+      --qf-err: #c0392b;
+      --qf-shadow-pop: 0 12px 34px rgba(26, 42, 58, 0.16), 0 2px 8px rgba(26, 42, 58, 0.08);
+      --qf-radius-sm: 8px;
+      --qf-radius-md: 12px;
+      font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--qf-surface);
+      color: var(--qf-text);
+      border-radius: 14px;
+      box-shadow: var(--qf-shadow-pop);
+      border: 1px solid var(--qf-border);
+      width: 356px;
+      max-width: calc(100vw - 24px);
+      padding: 14px 16px;
+      font-size: 13.5px;
+      line-height: 1.5;
+      max-height: calc(100vh - 24px);
+      overflow: auto;
+      overscroll-behavior: contain;
+      overflow-wrap: anywhere;
+      -webkit-font-smoothing: antialiased;
     }
-    button:focus-visible, select:focus-visible, input:focus-visible { outline:2px solid #f49b94;outline-offset:2px; }
-    button { min-height:36px; }
-    .qf-muted {font-size:12px;color:#b8c2df;margin:8px 0;}
-    .qf-link {background:none;border:0;color:#ffc0b9;cursor:pointer;padding:5px 0;}
-    .qf-actions { display:flex;gap:12px;flex-wrap:wrap;
+    .qf-card[data-theme="dark"] {
+      --qf-bg: #0a092d;
+      --qf-surface: #131738;
+      --qf-surface-hover: #1d234a;
+      --qf-surface-subtle: #1b203c;
+      --qf-accent: #4255ff;
+      --qf-accent-hover: #3142e6;
+      --qf-accent-soft: rgba(66, 85, 255, 0.16);
+      --qf-accent-soft-strong: rgba(66, 85, 255, 0.28);
+      --qf-accent-border: rgba(168, 188, 255, 0.35);
+      --qf-text: #ffffff;
+      --qf-text-secondary: #a6afcc;
+      --qf-text-muted: #7b84a4;
+      --qf-border: #2e3856;
+      --qf-border-strong: #435078;
+      --qf-ok: #23b26d;
+      --qf-err: #ff6b7a;
+      --qf-shadow-pop: 0 14px 40px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.08);
     }
-    .qf-head { display:flex; align-items:center; gap:8px; }
-    .qf-term { font-size: 19px; font-weight: 700; flex:1; word-break: break-word; }
-    .qf-speak { background:none;border:none;cursor:pointer;font-size:16px;padding:2px 4px;color:#cdd6ff;transition:transform .15s, color .15s; }
-    .qf-speak:hover { transform: scale(1.15); color: #fff; }
-    .qf-speak.playing { color: #38bdf8; transform: scale(1.2); }
-    .qf-close { background:none;border:none;cursor:pointer;color:#9aa3c7;font-size:15px;padding:2px 4px; }
-    .qf-close:hover { color:#fff; }
-    .qf-ipa { color:#9aa3c7; margin-top: 2px; font-size: 12.5px; }
-    .qf-lemma { color:#ffb3ab; font-size: 11.5px; margin-top: 2px; }
-    .qf-posrow { display:flex; align-items:center; gap:8px; margin-top: 8px; }
-    .qf-pos { background:#2a3358; color:#cdd6ff; border-radius: 6px; padding: 1px 7px; font-size: 11.5px; font-weight: 600; }
-    .qf-meaning { font-weight: 600; font-size: 14px; color:#ffffff; }
-    .qf-orig { color:#c6cdea; font-size: 12.5px; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
-    .qf-trans { margin-top: 8px; font-size: 14.5px; font-weight: 500; }
-    .qf-foot { display:flex; align-items:center; gap:8px; margin-top: 12px; }
-    .qf-disable { display:flex; align-items:center; gap:5px; color:#9aa3c7; font-size:11.5px; flex:1; cursor:pointer; }
-    .qf-save-btn { background:#e63329; color:#fff; border:none; border-radius: 8px; padding: 7px 12px;
-      font-weight: 600; cursor: pointer; font-size: 12.5px; transition: background .15s; }
-    .qf-save-btn:hover { background:#d42c22; }
-    .qf-save-btn:disabled { opacity:.65; cursor: default; }
+    [hidden] { display: none !important; }
+    button, input { font-family: inherit; }
+    button:focus-visible, input:focus-visible { outline: 2px solid var(--qf-accent); outline-offset: 2px; }
+    .qf-head { display: flex; align-items: flex-start; gap: 8px; }
+    .qf-term { font-size: 20px; font-weight: 700; flex: 1; line-height: 1.25; letter-spacing: -0.01em; word-break: break-word; color: var(--qf-text); }
+    .qf-audio-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 34px; height: 34px; min-width: 34px; padding: 0; border-radius: 50%;
+      border: 1px solid var(--qf-border); background: var(--qf-surface-subtle);
+      color: var(--qf-text-secondary); cursor: pointer; flex-shrink: 0;
+      transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 120ms ease;
+    }
+    .qf-audio-btn:hover { background: var(--qf-accent-soft); border-color: var(--qf-accent-border); color: var(--qf-accent); }
+    .qf-audio-btn:active { transform: scale(0.94); }
+    .qf-audio-btn .qf-ico-wave { display: none; }
+    .qf-audio-btn.playing, .qf-audio-btn.is-playing {
+      background: var(--qf-accent-soft-strong); border-color: var(--qf-accent); color: var(--qf-accent);
+    }
+    .qf-audio-btn.playing .qf-ico-speaker, .qf-audio-btn.is-playing .qf-ico-speaker { display: none; }
+    .qf-audio-btn.playing .qf-ico-wave, .qf-audio-btn.is-playing .qf-ico-wave { display: block; }
+    .qf-audio-btn.playing .qf-wave-bar, .qf-audio-btn.is-playing .qf-wave-bar {
+      transform-box: fill-box; transform-origin: center; animation: qf-wave-pulse 0.85s ease-in-out infinite;
+    }
+    .qf-audio-btn.playing .qf-wave-bar:nth-child(2), .qf-audio-btn.is-playing .qf-wave-bar:nth-child(2) { animation-delay: 0.15s; }
+    .qf-audio-btn.playing .qf-wave-bar:nth-child(3), .qf-audio-btn.is-playing .qf-wave-bar:nth-child(3) { animation-delay: 0.3s; }
+    @keyframes qf-wave-pulse { 0%, 100% { transform: scaleY(0.55); opacity: 0.7; } 50% { transform: scaleY(1.15); opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { .qf-audio-btn .qf-wave-bar { animation: none !important; } }
+    .qf-close {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 28px; height: 28px; border: 0; border-radius: 7px;
+      background: transparent; color: var(--qf-text-muted); cursor: pointer; padding: 0; flex-shrink: 0;
+    }
+    .qf-close:hover { background: var(--qf-surface-subtle); color: var(--qf-text); }
+    .qf-ipa { color: var(--qf-text-secondary); margin-top: 2px; font-size: 12.5px; }
+    .qf-lemma { color: var(--qf-accent); font-size: 11.5px; margin-top: 2px; font-weight: 500; }
+    .qf-posrow { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .qf-pos {
+      background: var(--qf-accent-soft); color: var(--qf-accent);
+      border: 1px solid var(--qf-accent-border); border-radius: 999px;
+      padding: 1px 8px; font-size: 11.5px; font-weight: 600;
+    }
+    .qf-meaning { font-weight: 600; font-size: 14.5px; color: var(--qf-text); }
+    .qf-orig { color: var(--qf-text-secondary); font-size: 12.5px; margin-top: 6px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+    .qf-trans { margin-top: 8px; font-size: 14.5px; font-weight: 500; color: var(--qf-text); }
+    .qf-save-zone { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .qf-dest-pill {
+      display: flex; align-items: center; gap: 7px; width: 100%; min-height: 36px;
+      padding: 6px 10px; border: 1px solid var(--qf-border-strong); border-radius: 8px;
+      background: var(--qf-bg); color: var(--qf-text); font-size: 12.5px; font-weight: 500;
+      cursor: pointer; text-align: left;
+    }
+    .qf-dest-pill:hover { border-color: var(--qf-accent-border); }
+    .qf-dest-pill[aria-expanded="true"] { border-color: var(--qf-accent); box-shadow: 0 0 0 2px var(--qf-accent-soft); }
+    .qf-dest-pill__ico { color: var(--qf-accent); display: inline-flex; flex-shrink: 0; }
+    .qf-dest-pill__text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .qf-dest-pill__folder { color: var(--qf-text-secondary); }
+    .qf-dest-pill__sep { color: var(--qf-text-muted); margin: 0 4px; }
+    .qf-dest-pill__set { color: var(--qf-text); font-weight: 600; }
+    .qf-dest-pill__chev { color: var(--qf-text-muted); display: inline-flex; flex-shrink: 0; transition: transform 150ms ease; }
+    .qf-dest-pill[aria-expanded="true"] .qf-dest-pill__chev { transform: rotate(180deg); }
+    .qf-save-btn, .qf-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      width: 100%; min-height: 38px; padding: 0 14px; border: 0; border-radius: 8px;
+      background: var(--qf-accent); color: #fff; font-weight: 600; font-size: 13.5px;
+      cursor: pointer; transition: background-color 140ms ease, transform 120ms ease;
+    }
+    .qf-save-btn:hover:not(:disabled), .qf-btn:hover:not(:disabled) { background: var(--qf-accent-hover); }
+    .qf-save-btn:active:not(:disabled), .qf-btn:active:not(:disabled) { transform: scale(0.97); }
+    .qf-save-btn:disabled, .qf-btn:disabled { opacity: 0.55; cursor: default; }
+    .qf-btn--sm { min-height: 32px; padding: 0 10px; font-size: 12px; width: auto; }
+    .qf-btn--ghost { background: var(--qf-surface-subtle); color: var(--qf-text); }
+    .qf-btn--ghost:hover:not(:disabled) { background: var(--qf-border); }
+    .qf-link { background: none; border: 0; color: var(--qf-accent); cursor: pointer; padding: 4px 0; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
+    .qf-link:hover { text-decoration: underline; }
+    .qf-link--muted { color: var(--qf-text-secondary); font-weight: 500; }
+    .qf-actions { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 4px; }
+    .qf-muted { font-size: 11.5px; color: var(--qf-text-secondary); margin-top: 6px; font-variant-numeric: tabular-nums; }
+    .qf-status { font-size: 12px; margin-top: 4px; color: var(--qf-ok); font-weight: 500; }
+    .qf-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--qf-border); }
+    .qf-disable { display: flex; align-items: center; gap: 6px; color: var(--qf-text-muted); font-size: 11.5px; cursor: pointer; }
+    .qf-loading, .qf-error { color: var(--qf-text-secondary); padding: 4px 0; font-size: 13px; }
+    .qf-error { color: var(--qf-err); }
+    .qf-raw-input, .qf-input {
+      width: 100%; min-height: 36px; padding: 7px 10px; border: 1px solid var(--qf-border-strong);
+      border-radius: 8px; background: var(--qf-bg); color: var(--qf-text); font-size: 12.5px; margin-top: 8px;
+    }
+    .qf-raw-input:focus, .qf-input:focus { outline: none; border-color: var(--qf-accent); background: var(--qf-surface); }
 
-    /* Form lưu chi tiết (Step 2) */
-    .qf-save-panel { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.1); }
-    .qf-ex-box { background: rgba(255,255,255,.05); border-left: 3px solid #e63329; padding: 6px 9px;
-      border-radius: 4px; font-size: 12px; color: #d0d7ee; margin-bottom: 9px; line-height: 1.4; }
-    .qf-label { font-size: 11.5px; font-weight: 600; color: #a5b0d6; margin-bottom: 3px; display: block; }
-    .qf-select { width: 100%; box-sizing: border-box; background: #202844; color: #eef1ff; border: 1px solid #3d4a75;
-      border-radius: 7px; padding: 6px 8px; font-size: 12.5px; margin-bottom: 8px; outline: none; }
-    .qf-btn-row { display: flex; gap: 8px; margin-top: 4px; }
-    .qf-btn-cancel { flex: 1; background: #2a3358; color: #cdd6ff; border: none; border-radius: 8px;
-      padding: 7px; font-weight: 600; font-size: 12px; cursor: pointer; }
-    .qf-btn-confirm { flex: 2; background: #e63329; color: #fff; border: none; border-radius: 8px;
-      padding: 7px; font-weight: 600; font-size: 12px; cursor: pointer; }
-    .qf-btn-confirm:disabled { opacity: .65; cursor: default; }
-    .qf-status { font-size: 12px; margin-top: 6px; text-align: center; }
-    .qf-status.ok { color: #4ade80; }
-    .qf-status.warn { color: #facc15; }
-    .qf-status.err { color: #f87171; }
-
-    .qf-loading, .qf-error { color:#c6cdea; padding: 6px 0; font-size: 13px; }
-    .qf-error { color:#ffb3ab; }
-    .qf-raw-input { width: 100%; box-sizing: border-box; background: #202844; color: #eef1ff; border: 1px solid #3d4a75;
-      border-radius: 7px; padding: 6px 8px; font-size: 12.5px; margin: 6px 0 8px; outline: none; }
-    .qf-raw-input:focus { border-color: #e63329; }
+    /* Embedded Folder-First Picker */
+    .qf-picker { background: var(--qf-surface); border: 1px solid var(--qf-border); border-radius: 10px; overflow: hidden; }
+    .qf-picker__search-wrap { position: relative; padding: 7px; border-bottom: 1px solid var(--qf-border); }
+    .qf-picker__search-ico { position: absolute; left: 15px; top: 50%; transform: translateY(-50%); color: var(--qf-text-muted); pointer-events: none; display: inline-flex; }
+    .qf-picker__search { width: 100%; min-height: 30px; padding: 4px 9px 4px 28px; border: 1px solid var(--qf-border); border-radius: 7px; background: var(--qf-bg); color: var(--qf-text); font-size: 12px; }
+    .qf-picker__search:focus { outline: none; border-color: var(--qf-accent); background: var(--qf-surface); }
+    .qf-picker__recent { display: flex; align-items: center; gap: 5px; padding: 5px 7px; border-bottom: 1px solid var(--qf-border); overflow-x: auto; scrollbar-width: none; }
+    .qf-picker__recent::-webkit-scrollbar { display: none; }
+    .qf-picker__recent-lbl { font-size: 10.5px; font-weight: 600; color: var(--qf-text-muted); white-space: nowrap; }
+    .qf-picker__chip { padding: 2px 8px; border: 1px solid var(--qf-border); border-radius: 999px; background: var(--qf-bg); color: var(--qf-text); font-size: 11px; white-space: nowrap; cursor: pointer; flex-shrink: 0; }
+    .qf-picker__chip:hover, .qf-picker__chip.is-selected { border-color: var(--qf-accent-border); background: var(--qf-accent-soft); color: var(--qf-accent); font-weight: 600; }
+    .qf-picker__crumb { display: flex; align-items: center; gap: 5px; padding: 6px 8px; border-bottom: 1px solid var(--qf-border); background: var(--qf-surface-hover); }
+    .qf-picker__back { display: inline-flex; align-items: center; gap: 3px; border: 0; background: transparent; color: var(--qf-text-secondary); font-size: 11.5px; font-weight: 600; padding: 2px 4px; border-radius: 5px; cursor: pointer; }
+    .qf-picker__back:hover { color: var(--qf-accent); background: var(--qf-accent-soft); }
+    .qf-picker__crumb-sep { color: var(--qf-text-muted); font-size: 11.5px; }
+    .qf-picker__crumb-cur { font-size: 12px; font-weight: 700; color: var(--qf-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .qf-picker__list { max-height: 190px; overflow-y: auto; overscroll-behavior: contain; padding: 4px; }
+    .qf-picker__row { display: flex; align-items: center; gap: 7px; width: 100%; padding: 6px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--qf-text); font-size: 12px; cursor: pointer; text-align: left; }
+    .qf-picker__row:hover, .qf-picker__row.is-active { background: var(--qf-surface-hover); }
+    .qf-picker__row.is-selected { background: var(--qf-accent-soft); }
+    .qf-picker__row-ico { display: inline-flex; align-items: center; justify-content: center; width: 16px; color: var(--qf-text-secondary); flex-shrink: 0; }
+    .qf-picker__row.is-selected .qf-picker__row-ico, .qf-picker__row.has-selected .qf-picker__row-ico { color: var(--qf-accent); }
+    .qf-picker__row-main { flex: 1; min-width: 0; }
+    .qf-picker__row-title { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .qf-picker__row.is-selected .qf-picker__row-title { color: var(--qf-accent); font-weight: 600; }
+    .qf-picker__row-sub { display: block; font-size: 10.5px; color: var(--qf-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .qf-picker__count { font-size: 10.5px; font-weight: 500; color: var(--qf-text-secondary); background: var(--qf-surface-subtle); padding: 1px 6px; border-radius: 999px; white-space: nowrap; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+    .qf-picker__row.is-selected .qf-picker__count { background: var(--qf-accent-soft-strong); color: var(--qf-accent); }
+    .qf-picker__chev { color: var(--qf-text-muted); display: inline-flex; flex-shrink: 0; }
+    .qf-picker__empty { padding: 14px 8px; text-align: center; font-size: 11.5px; color: var(--qf-text-muted); }
+    .qf-picker__footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px; border-top: 1px solid var(--qf-border); background: var(--qf-surface-hover); }
+    .qf-picker__create-form { padding: 7px; border-top: 1px solid var(--qf-border); background: var(--qf-bg); display: flex; flex-direction: column; gap: 6px; }
+    .qf-picker__create-form .qf-input { margin-top: 0; min-height: 32px; }
+    .qf-picker__create-actions { display: flex; gap: 6px; }
+    .qf-picker__create-actions .qf-btn { flex: 1; }
   `;
 
   function getAudioContext() {
@@ -814,7 +964,15 @@
     document.addEventListener('mousedown', (e) => {
       if (hostEl && hostEl.style.display !== 'none' && e.composedPath && !e.composedPath().includes(hostEl)) closePopup();
     }, true);
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePopup(); }, true);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (activePickerOpen && typeof activePickerClose === 'function') {
+          activePickerClose();
+          return;
+        }
+        closePopup();
+      }
+    }, true);
     const reposition = () => {
       if (!anchor || layoutPending || hostEl.style.display === 'none') return;
       layoutPending = true;
@@ -833,6 +991,8 @@
   function closePopup() {
     lookupSeq++;
     lastSelection = null;
+    activePickerOpen = false;
+    activePickerClose = null;
     stopAudio();
     if (hostEl) hostEl.style.display = 'none';
   }
@@ -840,7 +1000,7 @@
   function positionPopup(rect) {
     if (anchor) rect = {left:anchor.left-window.scrollX,top:anchor.top-window.scrollY,bottom:anchor.bottom-window.scrollY};
     const margin = 8;
-    const w = Math.min(330, window.innerWidth - 24);
+    const w = Math.min(356, window.innerWidth - 24);
     let left = Math.min(Math.max(rect.left, margin), window.innerWidth - w - margin);
     hostEl.style.left = left + 'px';
     hostEl.style.top = '0px';
@@ -852,7 +1012,8 @@
   }
 
   function render(html) {
-    shadow.innerHTML = `<style>${CSS}</style><div class="qf-card">${html}</div>`;
+    const theme = UI.resolveTheme(activeThemePref);
+    shadow.innerHTML = `<style>${CSS}</style><div class="qf-card" data-theme="${theme}">${html}</div>`;
   }
 
   function escapeHtml(s) {
@@ -915,16 +1076,16 @@
     });
   }
 
-  // Bước 1: Quick Peek (Chỉ hiện Từ + 🔊 + IPA + Nghĩa Việt + Nút Thêm)
+  // Bước 1: Quick Peek (Từ + SVG loa + IPA + POS pill + Nghĩa Việt + Destination Pill + nút Lưu)
   function wordHtml(d, warningText = '') {
     const lemma = d.lemma && d.lemma.toLowerCase() !== (d.term || '').toLowerCase()
       ? `<div class="qf-lemma">Từ gốc: ${escapeHtml(d.lemma)}</div>` : '';
     const isRawWord = Boolean(d.canSaveRaw || !(d.meaningVi || d.definitionEn));
     const meaningText = d.meaningVi || d.definitionEn || '';
-    const saveLabel = isRawWord ? 'Lưu thô vào import' : 'Lưu vào import';
+    const saveLabel = isRawWord ? 'Lưu thô' : 'Lưu';
     return `<div class="qf-head"><div class="qf-term">${escapeHtml(d.term)}</div>
-        <button class="qf-speak" data-act="speak" title="Nghe phát âm chuẩn (🔊)">🔊</button>
-        <button class="qf-close" data-act="close">✕</button></div>
+        <button class="qf-audio-btn qf-speak" data-act="speak" aria-label="Nghe phát âm" title="Nghe phát âm">${UI.ICONS.speaker}</button>
+        <button class="qf-close" data-act="close" aria-label="Đóng">${UI.ICONS.close}</button></div>
       ${warningText ? `<div class="qf-error">${escapeHtml(warningText)}</div>` : ''}
       ${d.ipa ? `<div class="qf-ipa">${escapeHtml(d.ipa)}</div>` : ''}
       ${lemma}
@@ -933,10 +1094,15 @@
         ${meaningText ? `<span class="qf-meaning">${escapeHtml(meaningText)}</span>` : ''}
       </div>
       ${isRawWord ? `<input class="qf-raw-input" id="qf-raw-meaning" type="text" placeholder="Nhập nghĩa hoặc bấm Lưu thô…" maxlength="500">` : ''}
-      <div class="qf-muted" id="qf-destination">import từ extension / import</div>
-      <div class="qf-actions"><button class="qf-save-btn" data-act="save">${saveLabel}</button>
-      <button class="qf-link" data-act="choose">Đổi nơi lưu</button></div>
-      <div id="qf-save-container"></div>
+      <div class="qf-save-zone">
+        <button type="button" class="qf-dest-pill" id="qf-destination-pill" data-act="choose" aria-expanded="false">
+          <span class="qf-dest-pill__ico">${UI.ICONS.folder}</span>
+          <span class="qf-dest-pill__text" id="qf-destination"><span class="qf-dest-pill__folder">${UI.DEFAULT_FOLDER_NAME}</span><span class="qf-dest-pill__sep">·</span><span class="qf-dest-pill__set">${UI.DEFAULT_SET_TITLE}</span></span>
+          <span class="qf-dest-pill__chev">${UI.ICONS.chevronDown}</span>
+        </button>
+        <div id="qf-save-container" hidden></div>
+        <button class="qf-save-btn" data-act="save">${saveLabel}</button>
+      </div>
       <div class="qf-status" id="qf-save-status" role="status" aria-live="polite"></div>
       <div class="qf-muted" id="qf-stats" title="Số liệu bắt đầu từ phiên bản 1.6"></div>
       <div class="qf-actions"><button class="qf-link" data-act="study" hidden>Ôn bộ vừa lưu</button>
@@ -944,12 +1110,12 @@
       <div class="qf-foot"><label class="qf-disable"><input type="checkbox" data-act="disable"> Tắt trên trang này</label></div>`;
   }
 
-  // Tra câu dài: Bản dịch + Nút 🔊 đọc câu bằng đa tầng Audio
+  // Tra câu dài: Bản dịch + Nút SVG loa đọc câu bằng đa tầng Audio
   function phraseHtml(d) {
     return `<div class="qf-head">
         <div class="qf-term" style="font-size:15px">Bản dịch</div>
-        <button class="qf-speak" data-act="speak-phrase" title="Nghe đọc toàn bộ câu">🔊</button>
-        <button class="qf-close" data-act="close">✕</button>
+        <button class="qf-audio-btn qf-speak" data-act="speak-phrase" aria-label="Nghe đọc toàn bộ câu" title="Nghe đọc toàn bộ câu">${UI.ICONS.speaker}</button>
+        <button class="qf-close" data-act="close" aria-label="Đóng">${UI.ICONS.close}</button>
       </div>
       <div class="qf-orig">${escapeHtml(d.original || '')}</div>
       <div class="qf-trans">${escapeHtml(d.translation || '')}</div>
@@ -961,33 +1127,61 @@
   function wireButtons(data, sel) {
     if (!shadow) return;
     const seq = lookupSeq;
-    let destination = { setId: '', setTitle: 'import' };
+    let destination = { setId: '', setTitle: UI.DEFAULT_SET_TITLE, folderName: '' };
+    let recentIds = [];
     let lastSavedId = null;
+    let pickerCtrl = null;
+    activePickerOpen = false;
     const current = () => seq === lookupSeq;
     const status = message => { if (current()) { const el = shadow.getElementById('qf-save-status'); if (el) el.textContent = message; } };
     const stats = value => { const el = shadow.getElementById('qf-stats'); if (el && value) el.textContent = `Hôm nay thêm ${value.todayAdded} từ · Đang lưu ${value.retained} từ`; };
+    const closeInlinePicker = () => {
+      activePickerOpen = false;
+      const container = shadow.getElementById('qf-save-container');
+      const pill = shadow.getElementById('qf-destination-pill');
+      if (container) container.hidden = true;
+      if (pill && typeof pill.setAttribute === 'function') pill.setAttribute('aria-expanded', 'false');
+    };
+    activePickerClose = closeInlinePicker;
     const updateDestination = () => {
       const el = shadow.getElementById('qf-destination');
       const button = shadow.querySelector('[data-act="save"]');
       const customMeaning = (shadow.getElementById('qf-raw-meaning')?.value || '').trim();
       const isRawBlank = Boolean((data?.canSaveRaw || !(data?.meaningVi || data?.definitionEn)) && !customMeaning);
-      if (button) button.textContent = `${isRawBlank ? 'Lưu thô vào' : 'Lưu vào'} ${destination.setTitle || 'import'}`;
-      if (el) el.textContent = destination.setId ? destination.setTitle : 'import từ extension / import';
+      if (button) button.textContent = isRawBlank ? 'Lưu thô' : 'Lưu';
+      if (el) {
+        const parts = UI.formatDestinationParts(
+          destination,
+          cachedSetsData?.sets || [],
+          cachedSetsData?.folders || [],
+          cachedSetsData?.defaultTarget || null
+        );
+        if (parts.folderName) {
+          el.innerHTML = `<span class="qf-dest-pill__folder">${escapeHtml(parts.folderName)}</span><span class="qf-dest-pill__sep">·</span><span class="qf-dest-pill__set">${escapeHtml(parts.setTitle)}</span>`;
+        } else {
+          el.textContent = parts.setTitle;
+        }
+      }
     };
     const rawInputEl = shadow.getElementById('qf-raw-meaning');
     if (rawInputEl) rawInputEl.addEventListener('input', updateDestination);
     if (data?.mode === 'word' || data?.canSaveRaw) {
-      const example=sel.context || data.example;
-      if (example && !data.exampleVi) request({type:'TRANSLATE_EXAMPLE',text:example}).then(res=>{
-        if (current() && res?.ok) data.exampleVi=res.translation;
+      const example = sel.context || data.example;
+      if (example && !data.exampleVi) request({ type: 'TRANSLATE_EXAMPLE', text: example }).then(res => {
+        if (current() && res?.ok) data.exampleVi = res.translation;
       });
       request({ type: 'TARGET_GET' }).then(target => {
         if (!current() || !target?.ok) return;
-        destination = target;
+        destination = {
+          setId: target.setId || '',
+          setTitle: target.setTitle || UI.DEFAULT_SET_TITLE,
+          folderName: target.folderName || '',
+        };
+        if (Array.isArray(target.recentIds)) recentIds = target.recentIds;
         updateDestination();
       });
-      request({type:'SETS_LIST'}).then(library=>{
-        if (current() && library?.ok) { cachedSetsData=library;stats(library.stats); }
+      request({ type: 'SETS_LIST' }).then(library => {
+        if (current() && library?.ok) { cachedSetsData = library; stats(library.stats); updateDestination(); }
       });
     }
     shadow.querySelectorAll('[data-act]').forEach((el) => {
@@ -1062,35 +1256,73 @@
       });
       if (act === 'choose') el.addEventListener('click', async () => {
         const container = shadow.getElementById('qf-save-container');
-        container.innerHTML = '<div class="qf-muted">Đang tải thư viện…</div>';
-        const res = await request({type:'SETS_LIST'});
+        const pill = shadow.getElementById('qf-destination-pill');
+        if (!container) return;
+        if (activePickerOpen) {
+          closeInlinePicker();
+          return;
+        }
+        activePickerOpen = true;
+        container.hidden = false;
+        if (pill && typeof pill.setAttribute === 'function') pill.setAttribute('aria-expanded', 'true');
+        container.innerHTML = '<div class="qf-muted" style="padding:8px">Đang tải thư viện…</div>';
+        const res = await request({ type: 'SETS_LIST' });
         if (!current()) return;
-        if (!res?.ok) { container.textContent = res?.error || 'Chưa tải được thư viện. Bấm Đổi nơi lưu để thử lại.'; return; }
+        if (!res?.ok) {
+          container.innerHTML = `<div class="qf-error" style="padding:6px 2px">${escapeHtml(res?.error || 'Chưa tải được thư viện.')}</div>`;
+          return;
+        }
         cachedSetsData = res;
         stats(res.stats);
-        container.innerHTML = '<label class="qf-label" for="qf-search">Tìm bộ từ</label><input class="qf-select" id="qf-search" type="search" placeholder="Tên bộ từ"><select class="qf-select" id="qf-target" aria-label="Nơi lưu"></select>';
-        const select = shadow.getElementById('qf-target');
-        const search = shadow.getElementById('qf-search');
-        const fill = () => {
-          const sets = res.sets.filter(s => s.title.toLocaleLowerCase().includes(search.value.toLocaleLowerCase()));
-          const grouped = new Set();
-          let html = '<option value="">import từ extension / import (mặc định)</option>';
-          for (const folder of res.folders || []) {
-            const members = sets.filter(s => s.folderIds.includes(folder.id));
-            if (!members.length) continue;
-            html += `<optgroup label="${escapeHtml(folder.name)}">${members.map(s => { grouped.add(s.id); return `<option value="${escapeHtml(s.id)}">${escapeHtml(s.title)} (${s.cards} từ)</option>`; }).join('')}</optgroup>`;
-          }
-          html += sets.filter(s => !grouped.has(s.id)).map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.title)} (${s.cards} từ)</option>`).join('');
-          select.innerHTML = html;
-          select.value = destination.setId || '';
-        };
-        fill(); search.oninput = fill;
-        select.onchange = async () => {
-          const set = res.sets.find(s => s.id === select.value);
-          destination = { setId: set?.id || '', setTitle: set?.title || 'import' };
-          const saved = await request({ type:'SET_TARGET', ...destination });
-          if (current() && saved?.ok) { updateDestination(); container.innerHTML = ''; }
-        };
+        if (typeof UI.mountDestinationPicker === 'function') {
+          pickerCtrl = UI.mountDestinationPicker({
+            container,
+            sets: res.sets || [],
+            folders: res.folders || [],
+            recentIds,
+            selectedId: destination.setId || '',
+            defaultTarget: res.defaultTarget || null,
+            onSelect: async (choice) => {
+              destination = {
+                setId: choice.setId || '',
+                setTitle: choice.setTitle || UI.DEFAULT_SET_TITLE,
+                folderName: choice.folderName || '',
+              };
+              const saved = await request({ type: 'SET_TARGET', ...destination });
+              if (!current()) return;
+              if (saved?.ok) {
+                if (Array.isArray(saved.recentIds)) recentIds = saved.recentIds;
+                updateDestination();
+                closeInlinePicker();
+              }
+            },
+            onCreateSet: async ({ title, folderId }) => {
+              const created = await request({ type: 'SET_CREATE', title, folderId: folderId || null });
+              if (!current()) return { ok: false };
+              if (created?.ok && created.set) {
+                const folder = (res.folders || []).find((f) => (created.set.folderIds || []).includes(f.id));
+                destination = { setId: created.set.id, setTitle: created.set.title, folderName: folder?.name || '' };
+                const saved = await request({ type: 'SET_TARGET', ...destination });
+                if (Array.isArray(saved?.recentIds)) recentIds = saved.recentIds;
+                cachedSetsData = null;
+                updateDestination();
+                closeInlinePicker();
+                return { ok: true };
+              }
+              return { ok: false, error: created?.error || 'Chưa tạo được bộ từ.' };
+            },
+            onRefresh: async () => {
+              const fresh = await request({ type: 'SETS_LIST' });
+              if (current() && fresh?.ok && pickerCtrl) {
+                cachedSetsData = fresh;
+                pickerCtrl.update({ sets: fresh.sets || [], folders: fresh.folders || [], defaultTarget: fresh.defaultTarget || null });
+              }
+            },
+            onClose: closeInlinePicker,
+          });
+          pickerCtrl.focusSearch();
+          positionPopup(sel.rect);
+        }
       });
 
       if (act === 'disable') el.addEventListener('change', () => {

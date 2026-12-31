@@ -35,6 +35,8 @@ from pydantic import BaseModel, Field
 from routes.sync_routes import _enqueue_set_words
 from services.context_lookup_service import clean_lookup_term, lookup_word_with_context
 from services.default_library import (
+    DEFAULT_EXT_FOLDER_NAME,
+    DEFAULT_EXT_SET_TITLE,
     _target_id,
     default_import_target,
     ensure_default_library,
@@ -263,9 +265,9 @@ def list_extension_sets(
     target_set, target_folder = default_import_target(db, current_user.id)
     default_target = {
         "setId": target_set.id if target_set else None,
-        "setTitle": target_set.title if target_set else 'import',
+        "setTitle": target_set.title if target_set else DEFAULT_EXT_SET_TITLE,
         "folderId": target_folder.id if target_folder else None,
-        "folderName": target_folder.name if target_folder else 'import từ extension',
+        "folderName": target_folder.name if target_folder else DEFAULT_EXT_FOLDER_NAME,
     }
     cards_by_set: dict[str, list[Any]] = {}
     set_out = []
@@ -338,7 +340,7 @@ def create_extension_set(
     if folder is None:
         folder_id, folder = _target_id(db, current_user.id, 'folder')
         if folder is None:
-            folder = Folder(id=folder_id, user_id=current_user.id, name='import từ extension', color='#c0392b', set_ids='[]')
+            folder = Folder(id=folder_id, user_id=current_user.id, name=DEFAULT_EXT_FOLDER_NAME, color='#c0392b', set_ids='[]')
             db.add(folder)
     rand_suffix = secrets.token_hex(4)
     new_set = StudySet(
@@ -394,7 +396,7 @@ def import_extension_set(
             folder = Folder(
                 id=folder_id,
                 user_id=current_user.id,
-                name="import từ extension",
+                name=DEFAULT_EXT_FOLDER_NAME,
                 color="#c0392b",
                 set_ids="[]",
             )

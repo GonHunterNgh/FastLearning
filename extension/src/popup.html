@@ -1,55 +1,248 @@
 <!doctype html>
-<html lang="vi">
+<html lang="vi" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>QuizFast — Tra và lưu từ</title>
+<link rel="stylesheet" href="theme.css">
 <style>
-*{box-sizing:border-box} :root{color-scheme:light;--accent:#b9362a;--text:#202534;--muted:#626979;--line:#e3e5eb}
-html{width:360px;overflow:hidden}body{width:360px;max-height:600px;overflow-y:auto;margin:0;padding:18px;color:var(--text);background:#fafbfc;font:14px/1.5 system-ui,-apple-system,sans-serif}
-[hidden]{display:none!important}h1{font-size:18px;margin:0}header{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}.ver{font-size:11px;color:var(--muted)}
-p{margin:6px 0}.muted{color:var(--muted);font-size:12px}.row{display:flex;gap:8px;align-items:center}.row input{min-width:0;flex:1}.section{border-top:1px solid var(--line);padding-top:14px;margin-top:14px}
-button{min-height:40px;border:0;border-radius:8px;background:var(--accent);color:white;font:600 13px system-ui;cursor:pointer;padding:8px 12px}button:hover{filter:brightness(.95)}button:disabled{opacity:.55;cursor:default}button.ghost{background:#eceef2;color:var(--text)}button.link{background:transparent;color:var(--accent);padding-left:0;padding-right:0;text-align:left}button.icon{background:#eceef2;color:var(--text);min-width:40px;font-size:18px}
-button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}input,select{width:100%;min-height:40px;border:1px solid #c9ced8;border-radius:8px;background:white;color:var(--text);padding:8px 10px;font:inherit}label{display:block;font-size:12px;font-weight:600;margin:8px 0 5px}.msg{font-size:12px;overflow-wrap:anywhere}.msg:not(:empty){margin-top:8px}.err{color:#a72c23}.ok{color:#256849}
-#quick-result{padding-top:14px;margin-top:14px;border-top:1px solid var(--line)}#res-term{font-size:24px;font-weight:700;overflow-wrap:anywhere;flex:1}#res-pos,#res-ipa{font-size:12px;color:var(--muted)}#res-meaning{font-size:16px;font-weight:600;margin:10px 0;overflow-wrap:anywhere}#res-def{color:var(--muted);font-size:12px;overflow-wrap:anywhere}#res-example-box{border-left:2px solid var(--accent);padding:6px 10px;margin-top:12px;background:#f1f2f5;overflow-wrap:anywhere}#res-example-vi{font-size:12px;color:var(--muted)}#destination-label{font-size:12px;color:var(--muted);margin:12px 0 8px}#btn-res-save{width:100%}#stats{font-size:12px;font-weight:600;margin-bottom:4px}.study-actions{display:flex;gap:16px;flex-wrap:wrap}#new-set-form input{margin-bottom:8px}ul{padding:0;list-style:none}li{overflow-wrap:anywhere}a{color:var(--accent)}
+  html { width: 380px; overflow: hidden; }
+  body {
+    width: 380px;
+    max-height: 600px;
+    overflow-y: auto;
+    padding: 16px;
+  }
+  .popup-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .brand-mark {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    background: var(--qf-accent);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .brand h1 { font-size: 16px; font-weight: 700; margin: 0; letter-spacing: -0.01em; }
+  .ver-pill {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--qf-text-muted);
+    background: var(--qf-surface-subtle);
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-variant-numeric: tabular-nums;
+  }
+  .acct-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--qf-text-secondary);
+    background: var(--qf-surface);
+    border: 1px solid var(--qf-border);
+    border-radius: 999px;
+    padding: 3px 9px;
+    max-width: 150px;
+  }
+  .acct-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+    color: var(--qf-text);
+  }
+  .acct-out {
+    border: 0;
+    background: transparent;
+    color: var(--qf-text-muted);
+    font-size: 11px;
+    cursor: pointer;
+    padding: 0;
+  }
+  .acct-out:hover { color: var(--qf-err); }
+  .connect-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: var(--qf-surface);
+    border: 1px solid var(--qf-border);
+    border-radius: var(--qf-radius-md);
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    font-size: 12.5px;
+    color: var(--qf-text-secondary);
+  }
+  .search-row { display: flex; gap: 8px; align-items: center; }
+  .search-row .qf-input { flex: 1; min-width: 0; }
+  .msg { font-size: 12px; overflow-wrap: anywhere; }
+  .msg:not(:empty) { margin-top: 7px; }
+  .err { color: var(--qf-err); }
+  .ok { color: var(--qf-ok); font-weight: 500; }
+
+  .result-card {
+    margin-top: 12px;
+    padding: 14px;
+    background: var(--qf-surface);
+    border: 1px solid var(--qf-border);
+    border-radius: var(--qf-radius-md);
+    box-shadow: var(--qf-shadow-card);
+  }
+  .result-head { display: flex; align-items: flex-start; gap: 10px; }
+  #res-term {
+    font-size: 21px;
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+    flex: 1;
+    overflow-wrap: anywhere;
+  }
+  .meta-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+  #res-pos:empty { display: none; }
+  #res-ipa { font-size: 12.5px; color: var(--qf-text-secondary); }
+  #res-meaning { font-size: 15px; font-weight: 600; margin-top: 10px; line-height: 1.45; overflow-wrap: anywhere; }
+  #res-def { font-size: 12px; color: var(--qf-text-secondary); margin-top: 4px; overflow-wrap: anywhere; }
+  #res-raw-box { margin-top: 10px; }
+  #res-raw-box label { display: block; font-size: 11.5px; font-weight: 600; color: var(--qf-text-secondary); margin-bottom: 4px; }
+  #res-example-box {
+    margin-top: 12px;
+    padding: 8px 10px;
+    border-left: 2.5px solid var(--qf-accent);
+    border-radius: 0 var(--qf-radius-sm) var(--qf-radius-sm) 0;
+    background: var(--qf-bg);
+    overflow-wrap: anywhere;
+  }
+  .ex-row { display: flex; align-items: flex-start; gap: 8px; }
+  #res-example { flex: 1; font-size: 12.5px; line-height: 1.45; color: var(--qf-text); }
+  #res-example-vi { font-size: 12px; color: var(--qf-text-secondary); margin-top: 4px; }
+
+  .save-zone { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .footer-section {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--qf-border);
+  }
+  #stats {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--qf-text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+  .study-actions { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 4px; }
+  .hint-row {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--qf-border);
+    font-size: 11.5px;
+    color: var(--qf-text-muted);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  #disabled-sites-box { margin-top: 8px; font-size: 12px; color: var(--qf-text-secondary); }
+  #disabled-sites-list { margin: 0; padding: 0; list-style: none; }
+  #disabled-sites-list li { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
 </style>
 </head>
 <body>
-<header><h1>QuizFast</h1><span class="ver" id="ext-ver">1.6.5</span></header>
-<div id="view-connect" class="muted">
-  <p>Tra từ ngay. Kết nối tài khoản để lưu và ôn tập.</p>
-  <button class="link" id="btn-connect">Kết nối QuizFast</button>
-  <div id="connect-msg" class="msg" role="status"></div>
+<header class="popup-header">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">Q</span>
+    <h1>QuizFast</h1>
+    <span class="ver-pill" id="ext-ver">1.8.0</span>
+  </div>
+  <div id="view-account" class="acct-chip" hidden>
+    <span id="who" class="acct-name"></span>
+    <button class="acct-out" id="btn-disconnect" title="Ngắt kết nối">Thoát</button>
+  </div>
+</header>
+
+<div id="view-connect" class="connect-banner">
+  <div>
+    <div>Tra từ ngay. Kết nối để lưu &amp; ôn tập.</div>
+    <div id="connect-msg" class="msg" role="status"></div>
+  </div>
+  <button class="qf-btn qf-btn--sm" id="btn-connect">Kết nối</button>
 </div>
-<div id="view-account" class="row" hidden><span id="who" class="muted" style="flex:1"></span><button class="link" id="btn-disconnect">Ngắt kết nối</button></div>
+
 <div id="view-main">
-<label for="quick-input">Từ hoặc câu tiếng Anh</label>
-<div class="row"><input id="quick-input" type="search" placeholder="Nhập từ cần tra" autocomplete="off" maxlength="500"><button id="btn-quick-lookup">Tra</button></div>
-<div id="quick-error-msg" class="msg err" role="status" aria-live="polite"></div>
-<div id="quick-result" hidden>
-  <div class="row"><span id="res-term"></span><button id="btn-res-audio" class="icon" aria-label="Nghe phát âm">♪</button></div>
-  <div class="row"><span id="res-pos"></span><span id="res-ipa"></span></div>
-  <div id="res-meaning"></div><div id="res-def"></div>
-  <div id="res-raw-box" hidden><label for="res-raw-meaning">Nghĩa tự nhập (để trống sẽ lưu thô)</label><input id="res-raw-meaning" type="text" placeholder="Nhập nghĩa hoặc bấm Lưu thô…" maxlength="500"></div>
-  <div id="res-example-box" hidden><div class="row"><span id="res-example" style="flex:1"></span><button id="btn-res-example-audio" class="icon" aria-label="Nghe câu ví dụ">♪</button></div><div id="res-example-vi"></div></div>
-  <div id="destination-label">import từ extension / import</div>
-  <button id="btn-res-save">Lưu vào import</button>
-  <div id="quick-save-msg" class="msg" role="status" aria-live="polite"></div>
+  <div class="search-row">
+    <input class="qf-input" id="quick-input" type="search" placeholder="Nhập từ hoặc câu tiếng Anh…" autocomplete="off" maxlength="500" aria-label="Từ hoặc câu tiếng Anh">
+    <button class="qf-btn" id="btn-quick-lookup">Tra</button>
+  </div>
+  <div id="quick-error-msg" class="msg err" role="status" aria-live="polite"></div>
+
+  <div id="quick-result" class="result-card" hidden>
+    <div class="result-head">
+      <span id="res-term"></span>
+      <button id="btn-res-audio" class="qf-audio-btn" type="button" aria-label="Nghe phát âm" aria-pressed="false"></button>
+    </div>
+    <div class="meta-row">
+      <span id="res-pos" class="qf-pos-pill"></span>
+      <span id="res-ipa"></span>
+    </div>
+    <div id="res-meaning"></div>
+    <div id="res-def"></div>
+    <div id="res-raw-box" hidden>
+      <label for="res-raw-meaning">Nghĩa tự nhập (để trống sẽ lưu thô)</label>
+      <input class="qf-input" id="res-raw-meaning" type="text" placeholder="Nhập nghĩa hoặc bấm Lưu thô…" maxlength="500">
+    </div>
+    <div id="res-example-box" hidden>
+      <div class="ex-row">
+        <span id="res-example"></span>
+        <button id="btn-res-example-audio" class="qf-audio-btn qf-audio-btn--sm" type="button" aria-label="Nghe câu ví dụ" aria-pressed="false"></button>
+      </div>
+      <div id="res-example-vi"></div>
+    </div>
+  </div>
+
+  <div class="save-zone" id="save-zone">
+    <button type="button" id="destination-pill" class="qf-dest-pill" aria-expanded="false" aria-controls="destination-picker-host">
+      <span class="qf-dest-pill__ico" id="dest-pill-ico"></span>
+      <span class="qf-dest-pill__text" id="destination-label">Sổ tay Extension · Từ lưu nhanh</span>
+      <span class="qf-dest-pill__chev" id="dest-pill-chev"></span>
+    </button>
+    <div id="destination-picker-host" hidden></div>
+    <div id="set-msg" class="msg err" role="status"></div>
+    <button class="qf-btn qf-btn--full" id="btn-res-save" hidden>Lưu</button>
+    <div id="quick-save-msg" class="msg" role="status" aria-live="polite"></div>
+  </div>
+
+  <div class="footer-section">
+    <div id="stats" title="Thống kê các thẻ lưu qua extension từ phiên bản 1.6.">Kết nối để xem số từ đã lưu</div>
+    <div class="study-actions">
+      <button id="btn-review" class="qf-link" hidden>Ôn bộ vừa lưu</button>
+      <button id="btn-today" class="qf-link">Hôm nay ôn gì?</button>
+    </div>
+    <div class="hint-row">
+      <span>Bôi đen trên web + bấm <b>Ctrl / Cmd</b></span>
+      <button class="qf-link qf-link--muted" id="btn-toggle-sites">Trang đã tắt</button>
+    </div>
+    <div id="disabled-sites-box" hidden>
+      <ul id="disabled-sites-list"></ul>
+      <p id="disabled-sites-empty" style="margin:4px 0">Chưa tắt trang nào.</p>
+    </div>
+  </div>
 </div>
-<div class="section">
-<div id="stats" title="Thống kê các thẻ lưu qua extension từ phiên bản 1.6. Không ước tính dữ liệu cũ.">Kết nối để xem số từ đã lưu</div>
-<div class="study-actions"><button id="btn-review" class="link" hidden>Ôn bộ vừa lưu</button><button id="btn-today" class="link">Hôm nay ôn gì?</button></div>
-<button id="btn-change-target" class="link">Đổi nơi lưu</button>
-<div id="target-controls" hidden>
-<label for="set-search">Tìm bộ từ</label><input id="set-search" type="search" placeholder="Tên bộ từ">
-<label for="set-select">Nơi lưu</label><select id="set-select"><option value="">import từ extension / import (mặc định)</option></select>
-<div id="set-msg" class="msg" role="status"></div>
-<div class="row"><button class="link" id="btn-refresh-sets">Tải lại danh sách</button><button class="link" id="btn-new-set">Tạo bộ mới</button></div>
-<div id="new-set-form" hidden><label for="new-set-title">Tên bộ từ</label><input id="new-set-title" maxlength="255"><label for="new-set-folder">Thư mục</label><select id="new-set-folder"></select><button id="btn-create-set">Tạo và chọn</button></div>
-</div>
-</div>
-<div class="section muted"><p>Trên trang web: bôi đen từ rồi bấm Ctrl hoặc Cmd.</p><button class="link" id="btn-toggle-sites">Trang đã tắt tra từ</button><div id="disabled-sites-box" hidden><ul id="disabled-sites-list"></ul><p id="disabled-sites-empty">Chưa tắt trang nào.</p></div></div>
-</div>
+<script src="ui-shared.js"></script>
 <script src="popup.js"></script>
 </body>
 </html>

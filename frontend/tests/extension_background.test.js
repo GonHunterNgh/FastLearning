@@ -271,3 +271,24 @@ test('B11: SYNC_QUIZFAST_ACCOUNT with token does not persist full web token to s
   // Tuyệt đối không lưu vào storage.local dưới dạng qfDetectedWebToken
   assert.equal(store.has('qfDetectedWebToken'), false, 'Không bao giờ persist qfDetectedWebToken vào storage.local');
 });
+
+test('TARGET_GET defaults to Từ lưu nhanh and SET_TARGET tracks top 3 recentIds per account', async () => {
+  resetChromeSources();
+  store.clear();
+  const initial = await send({ type: 'TARGET_GET' });
+  assert.equal(initial.setTitle, 'Từ lưu nhanh');
+  assert.deepEqual(initial.recentIds, []);
+
+  seed({ qfToken: 'acc-recent', qfApiBase: 'https://quizfast.nntz.tech' });
+  await send({ type: 'SET_TARGET', setId: 's1', setTitle: 'Buổi 1', folderName: 'Ielts' });
+  await send({ type: 'SET_TARGET', setId: 's2', setTitle: 'Buổi 2', folderName: 'Ielts' });
+  await send({ type: 'SET_TARGET', setId: 's3', setTitle: 'Buổi 3', folderName: 'Ielts' });
+  await send({ type: 'SET_TARGET', setId: 's4', setTitle: 'Buổi 4', folderName: 'Ielts' });
+  const target = await send({ type: 'TARGET_GET' });
+  assert.equal(target.setId, 's4');
+  assert.equal(target.folderName, 'Ielts');
+  assert.deepEqual(target.recentIds, ['s4', 's3', 's2']);
+
+  await send({ type: 'LOGOUT' });
+  assert.equal(store.has('qfRecentTargets'), false);
+});

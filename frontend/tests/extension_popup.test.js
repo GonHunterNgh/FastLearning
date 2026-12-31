@@ -12,6 +12,8 @@ const popupSource = readFileSync(popupPath, 'utf8');
 const flush = () => new Promise((r) => setTimeout(r, 40));
 
 function makeEl(id) {
+  const classes = new Set();
+  const attrs = new Map();
   return {
     id,
     hidden: false,
@@ -23,6 +25,17 @@ function makeEl(id) {
     style: {},
     children: [],
     handlers: {},
+    classList: {
+      add: (c) => classes.add(c),
+      remove: (c) => classes.delete(c),
+      contains: (c) => classes.has(c),
+      toggle: (c, force) => {
+        if (force === undefined) { if (classes.has(c)) classes.delete(c); else classes.add(c); }
+        else if (force) classes.add(c); else classes.delete(c);
+      },
+    },
+    setAttribute: (k, v) => attrs.set(k, String(v)),
+    getAttribute: (k) => attrs.get(k) ?? null,
     addEventListener(type, fn) { (this.handlers[type] ||= []).push(fn); },
     dispatch(type, ev) { (this.handlers[type] || []).forEach((fn) => fn(ev || {})); },
     appendChild(c) { this.children.push(c); return c; },
@@ -36,6 +49,7 @@ function loadPopup({ router, audioBehavior = () => 'resolve' }) {
   const docHandlers = {};
   const sent = [];
   const audioInstances = [];
+  let pickerHooks = null;
   const speech = { speaking: false, count: 0, cancel() {}, getVoices: () => [], speak() { this.count += 1; } };
 
   class FakeAudio {
@@ -53,7 +67,21 @@ function loadPopup({ router, audioBehavior = () => 'resolve' }) {
     console,
     setTimeout,
     clearTimeout,
+    globalThis: {},
+    QuizFastUI: {
+      DEFAULT_FOLDER_NAME: 'Sổ tay Extension',
+      DEFAULT_SET_TITLE: 'Từ lưu nhanh',
+      ICONS: { speaker: '<svg></svg>', speakerSm: '<svg></svg>', folder: '<svg></svg>', chevronDown: '<svg></svg>' },
+      escapeHtml: (s) => String(s || ''),
+      applyTheme: () => 'light',
+      formatDestinationParts: (t) => ({ folderName: t?.folderName || 'Sổ tay Extension', setTitle: t?.setTitle || 'Từ lưu nhanh' }),
+      mountDestinationPicker: (opts) => {
+        pickerHooks = opts;
+        return { update(next) { Object.assign(pickerHooks, next); }, focusSearch() {}, destroy() {} };
+      },
+    },
     document: {
+      documentElement: makeEl('html'),
       getElementById: el,
       createElement: (tag) => makeEl(tag),
       addEventListener: (type, fn) => { docHandlers[type] = fn; },
@@ -69,9 +97,14 @@ function loadPopup({ router, audioBehavior = () => 'resolve' }) {
     Audio: FakeAudio,
     location: { reload() {} },
   };
+  sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
   vm.runInContext(popupSource, sandbox);
-  return { el, sent, audioInstances, speech, ready: () => docHandlers.DOMContentLoaded() };
+  return {
+    el, sent, audioInstances, speech,
+    getPickerHooks: () => pickerHooks,
+    ready: () => docHandlers.DOMContentLoaded(),
+  };
 }
 
 const WORD_RESULT = {
@@ -112,13 +145,15 @@ async function lookup(h, text = 'hello') {
   await flush();
 }
 
-test('TDD: popup SAVE payload mang setId của dropdown (không phải targetSetId)', async () => {
+test('TDD: popup SAVE payload mang setId từ Folder-First picker và nút chỉ hiện "Lưu"', async () => {
   const h = loadPopup({ router: baseRouter() });
   await openMainView(h);
-  h.el('set-select').value = 's2';
-  h.el('set-select').dispatch('change');
+  h.el('destination-pill').dispatch('click');
+  await flush();
+  await h.getPickerHooks().onSelect({ setId: 's2', setTitle: 'Bộ B', folderName: 'Ielts' });
   await flush();
   await lookup(h);
+  assert.equal(h.el('btn-res-save').textContent, 'Lưu');
   h.el('btn-res-save').dispatch('click');
   await flush();
   const saveMsg = h.sent.find((m) => m.type === 'SAVE');
@@ -175,21 +210,23 @@ test('TDD: ngắt phát âm giữa nút từ và nút ví dụ trong popup phả
   const wordBtn = h.el('btn-res-audio');
   const exBtn = h.el('btn-res-example-audio');
 
-  // 1. Click word audio -> word button turns busy (0.55)
+  // 1. Click word audio -> word button turns active (.is-playing)
   wordBtn.dispatch('click');
-  assert.equal(wordBtn.style.opacity, '0.55');
+  assert.equal(wordBtn.classList.contains('is-playing'), true);
+  assert.equal(wordBtn.getAttribute('aria-pressed'), 'true');
 
   // 2. Interrupt with example audio before word audio finishes -> word button must reset immediately
   exBtn.dispatch('click');
-  assert.equal(wordBtn.style.opacity, '', 'Nút nghe từ cũ phải được khôi phục opacity khi bị ngắt');
-  assert.equal(exBtn.style.opacity, '0.55');
+  assert.equal(wordBtn.classList.contains('is-playing'), false, 'Nút nghe từ cũ phải tắt trạng thái is-playing khi bị ngắt');
+  assert.equal(wordBtn.getAttribute('aria-pressed'), 'false');
+  assert.equal(exBtn.classList.contains('is-playing'), true);
 
   // 3. Finish example audio -> example button also resets cleanly
   await flush();
   const lastAudio = h.audioInstances[h.audioInstances.length - 1];
   if (lastAudio && lastAudio.onended) lastAudio.onended();
-  assert.equal(exBtn.style.opacity, '');
-  assert.equal(wordBtn.style.opacity, '');
+  assert.equal(exBtn.classList.contains('is-playing'), false);
+  assert.equal(wordBtn.classList.contains('is-playing'), false);
 });
 
 test('TDD: SETS_LIST trả needLogin thì quay về view-connect kèm thông báo hết hạn', async () => {

@@ -443,3 +443,19 @@ test('TDD: stale onplaying callback từ audio A không được hủy timeout 2
     'Audio B pending phải fallback sang SYNTHESIZE_TTS khi hết 2.5s'
   );
 });
+
+test('TDD: content overlay dùng nút loa SVG, nút Lưu ngắn gọn và Destination Pill thay cho <select>', async () => {
+  const h = loadContent({
+    router: (msg) => {
+      if (msg.type === 'LOOKUP') return WORD_RESULT;
+      return { ok: true };
+    },
+  });
+  h.fireDoc('keydown', { key: 'Control' });
+  h.fireDoc('keyup', { key: 'Control' });
+  await flush();
+  assert.match(h.shadow.innerHTML, /<svg[^>]*class="qf-ico-speaker"/, 'Phải dùng SVG speaker icon');
+  assert.doesNotMatch(h.shadow.innerHTML, /🔊/, 'Không dùng emoji loa thô');
+  assert.match(h.shadow.innerHTML, /id="qf-destination-pill"/, 'Phải dùng Destination Pill chọn nơi lưu');
+  assert.match(h.shadow.innerHTML, />Lưu<\/button>/, 'Nút lưu chỉ hiển thị ngắn gọn "Lưu"');
+});

@@ -16,6 +16,7 @@
     {
       "all_frames": true,
       "js": [
+        "src/ui-shared.js",
         "src/content.js"
       ],
       "matches": [
@@ -45,5 +46,5 @@
     "contextMenus",
     "notifications"
   ],
-  "version": "1.7.2"
+  "version": "1.8.0"
 }

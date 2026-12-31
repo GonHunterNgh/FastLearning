@@ -617,11 +617,35 @@ async function acceptAccount(token, username, origin) {
   await chrome.storage.local.set({ qfToken: token, qfUsername: username, qfApiBase: safeOrigin, qfAccountIdentity: identity });
 }
 
+const DEFAULT_EXT_SET_TITLE = 'Từ lưu nhanh';
+
+function normalizeRecentIds(list, nextId = '') {
+  const out = [];
+  const push = (id) => {
+    const clean = String(id || '').trim();
+    if (!clean || out.includes(clean)) return;
+    out.push(clean);
+  };
+  if (nextId) push(nextId);
+  if (Array.isArray(list)) {
+    for (const id of list) push(id);
+  }
+  return out.slice(0, 3);
+}
+
 async function getTarget() {
-  const st = await chrome.storage.local.get(['qfToken', 'qfApiBase', 'qfTargets', 'qfTargetSetId', 'qfTargetSetTitle']);
-  if (!st.qfToken) return {ok:true,setId:'',setTitle:'import'};
+  const st = await chrome.storage.local.get(['qfToken', 'qfApiBase', 'qfTargets', 'qfRecentTargets', 'qfTargetSetId', 'qfTargetSetTitle']);
+  if (!st.qfToken) return { ok: true, setId: '', setTitle: DEFAULT_EXT_SET_TITLE, folderName: '', recentIds: [] };
   const identity = accountIdentity(st.qfToken, st.qfApiBase || DEFAULT_API_BASE);
-  return {ok:true,...(st.qfTargets?.[identity] || {setId:st.qfTargetSetId || '',setTitle:st.qfTargetSetTitle || 'import'})};
+  const current = st.qfTargets?.[identity] || { setId: st.qfTargetSetId || '', setTitle: st.qfTargetSetTitle || DEFAULT_EXT_SET_TITLE, folderName: '' };
+  const recentIds = normalizeRecentIds(st.qfRecentTargets?.[identity]);
+  return {
+    ok: true,
+    setId: current.setId || '',
+    setTitle: current.setTitle || DEFAULT_EXT_SET_TITLE,
+    folderName: current.folderName || '',
+    recentIds,
+  };
 }
 
 let librarySession = '';
@@ -692,6 +716,14 @@ async function saveCard(payload) {
   let data = null;
   try { data = await res.json(); } catch (_) {}
   if (res.status !== 200 || !data?.ok) return { ok: false, error: typeof data?.detail === 'string' ? data.detail : 'Chưa xác nhận được kết quả lưu. Bấm Lưu để thử lại.' };
+  if (data.setId) {
+    try {
+      const st = await chrome.storage.local.get(['qfRecentTargets']);
+      const identity = accountIdentity(token, apiBase);
+      const nextRecent = normalizeRecentIds(st.qfRecentTargets?.[identity], data.setId);
+      await chrome.storage.local.set({ qfRecentTargets: { ...(st.qfRecentTargets || {}), [identity]: nextRecent } });
+    } catch (_) {}
+  }
   return data;
 }
 
@@ -761,7 +793,7 @@ async function pairPoll() {
 
 // ---------- Tự động phát hiện & Kết nối (v1.6) ----------
 const ACCOUNT_KEYS = ['qfToken', 'qfUsername', 'qfDetectedWebToken', 'qfDetectedWebUser', 'qfAccountIdentity'];
-const CONTEXT_KEYS = ['qfTargetSetId', 'qfTargetSetTitle', 'qfApiBase', 'qfDetectedOrigin'];
+const CONTEXT_KEYS = ['qfTargetSetId', 'qfTargetSetTitle', 'qfRecentTargets', 'qfApiBase', 'qfDetectedOrigin'];
 
 let transientCandidate = null;
 
@@ -1397,11 +1429,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse({ ok: true }); return;
       }
       if (msg && msg.type === 'SET_TARGET') {
-        const st = await chrome.storage.local.get(['qfToken','qfApiBase','qfTargets']);
+        const st = await chrome.storage.local.get(['qfToken','qfApiBase','qfTargets','qfRecentTargets']);
         if (!st.qfToken) { sendResponse({ok:false,needLogin:true,error:'Kết nối tài khoản để chọn nơi lưu.'}); return; }
         const identity = accountIdentity(st.qfToken, st.qfApiBase || DEFAULT_API_BASE);
-        await chrome.storage.local.set({ qfTargetSetId: msg.setId || '', qfTargetSetTitle: msg.setTitle || 'import', qfTargets: {...st.qfTargets,[identity]:{setId:msg.setId || '',setTitle:msg.setTitle || 'import'}} });
-        sendResponse({ ok: true });
+        const setId = msg.setId || '';
+        const setTitle = msg.setTitle || DEFAULT_EXT_SET_TITLE;
+        const folderName = msg.folderName || '';
+        const nextRecent = setId ? normalizeRecentIds(st.qfRecentTargets?.[identity], setId) : normalizeRecentIds(st.qfRecentTargets?.[identity]);
+        await chrome.storage.local.set({
+          qfTargetSetId: setId,
+          qfTargetSetTitle: setTitle,
+          qfTargets: { ...(st.qfTargets || {}), [identity]: { setId, setTitle, folderName } },
+          qfRecentTargets: { ...(st.qfRecentTargets || {}), [identity]: nextRecent },
+        });
+        sendResponse({ ok: true, recentIds: nextRecent });
         return;
       }
       if (msg && msg.type === 'TARGET_GET') {
