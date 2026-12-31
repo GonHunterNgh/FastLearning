@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import os
 from typing import Annotated
 
 from auth import get_admin_user, get_current_approved_user
@@ -14,6 +15,16 @@ from services.sheet_service import parse_google_sheet_url
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Import & Scraper"])
+
+
+def _ensure_server_quizlet_scraper_enabled() -> None:
+    """Server-side Quizlet scraping is disabled by default (Extension-only policy)."""
+    enabled = (os.getenv("ENABLE_SERVER_QUIZLET_SCRAPER") or "0").strip().lower() in ("1", "true", "yes")
+    if not enabled:
+        raise HTTPException(
+            status_code=410,
+            detail="Tính năng quét link Quizlet trên máy chủ đã tắt. Vui lòng dùng Extension QuizFast trên trình duyệt của bạn hoặc tab 'Dán danh sách từ'.",
+        )
 
 class ScrapeQuizletRequest(BaseModel):
     url: str = Field(..., min_length=5, description="Quizlet study set URL")
@@ -39,6 +50,7 @@ async def scrape_quizlet(
     request: Request,
     current_user: User = Depends(get_current_approved_user),
 ):
+    _ensure_server_quizlet_scraper_enabled()
     try:
         job_info = await import_queue_manager.enqueue(url=req.url, user_id=str(current_user.id))
         return {"success": True, **job_info}
@@ -57,6 +69,7 @@ async def enqueue_quizlet_import(
     request: Request,
     current_user: User = Depends(get_current_approved_user),
 ):
+    _ensure_server_quizlet_scraper_enabled()
     try:
         job_info = await import_queue_manager.enqueue(
             url=req.url,

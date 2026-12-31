@@ -1078,6 +1078,7 @@ button svg,
 
 .modal-tabs {
   display: flex;
+  flex-wrap: wrap;
   background: var(--bg-primary);
   border-bottom: 1px solid var(--border-color);
   padding: 4px 8px;

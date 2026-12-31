@@ -601,46 +601,7 @@ def get_all_system_sets(
             "author": author_name,
         })
 
-    # 2. Quét tiếp các bộ đã lưu trong quizlet_cache nếu chưa có trong results
-    try:
-        all_cached = db.query(QuizletCache).order_by(QuizletCache.created_at.desc()).all()
-        for c in all_cached:
-            if c.title.strip().lower() in seen_titles:
-                continue
-            cache_set_id = f"set-quizlet-{c.quizlet_id}"
-            if cache_set_id in seen_ids:
-                continue
-
-            terms = json.loads(c.terms) if c.terms else []
-            if not terms:
-                continue
-
-            seen_ids.add(cache_set_id)
-            seen_titles.add(c.title.strip().lower())
-            cards = [
-                {
-                    "id": f"c-qcache-{c.quizlet_id}-{idx}",
-                    "term": t.get("term", ""),
-                    "definition": t.get("definition", ""),
-                    "ipa": t.get("ipa", ""),
-                    "example": "",
-                    "example_vi": "",
-                    "isStarred": False,
-                    "testStatus": "untested",
-                }
-                for idx, t in enumerate(terms)
-            ]
-            results.append({
-                "id": cache_set_id,
-                "title": c.title,
-                "description": f"Đồng bộ từ Quizlet ID {c.quizlet_id}",
-                "createdAt": c.created_at.isoformat() if c.created_at else "",
-                "cards": cards,
-                "author": "Cộng đồng Quizlet",
-            })
-    except Exception as e:
-        print(f"Error querying QuizletCache for all-system-sets: {e}")
-
+    # 2. Không phân phối lại dữ liệu QuizletCache dùng chung (chính sách bản quyền & Extension-only)
     total = len(results)
     page = results[offset:offset + limit]
     return {

@@ -21,8 +21,6 @@ import {
   Rocket,
 } from 'lucide-react';
 import {
-  enqueueQuizletImport,
-  pollQuizletImportUntilDone,
   fetchBatchPhonetics,
   parseGoogleSheet,
 } from '../services/api';
@@ -82,7 +80,7 @@ export default function ImportModal({
   onCancelImportJob,
   onCreateFolder,
 }) {
-  const [activeTab, setActiveTab] = useState('scrape'); // 'scrape' | 'text' | 'ai' | 'sheet'
+  const [activeTab, setActiveTab] = useState('text'); // 'text' | 'scrape' | 'ai' | 'sheet'
   const [setTitle, setSetTitle] = useState('');
   const [selectedFolderId, setSelectedFolderId] = useState(activeFolderId || folders[0]?.id || '');
   const [newFolderName, setNewFolderName] = useState('');
@@ -472,102 +470,84 @@ export default function ImportModal({
       const baseDesc = setDescription.trim();
       const quizletDesc = baseDesc ? `${baseDesc} [quizlet:${quizletId}]` : (quizletId ? `[quizlet:${quizletId}]` : '');
 
-      // Flow B: Ưu tiên trích xuất qua QuizFast Extension (chạy bằng trình duyệt thật của user) nếu đã cài
-      try {
-        const ext = await detectQuizFastExtension(300);
-        if (isRunCancelled()) return;
-        if (ext && ext.available) {
-          const extResult = await scrapeQuizletViaExtension(targetUrl, 60000, runController.signal);
-          if (isRunCancelled()) return;
-          if (extResult && Array.isArray(extResult.cards) && extResult.cards.length > 0) {
-            let cards = extResult.cards.map((t, cIdx) => {
-              const parsed = parseCardTerm(t.term);
-              const headword = parsed.pos ? `${parsed.cleanWord} (${parsed.pos.tag})` : (parsed.cleanWord || t.term);
-              let cleanDef = String(t.definition || '').trim();
-              let example = t.example || parsed.exampleText || '';
-              if (!example && cleanDef) {
-                const exMatch = cleanDef.match(/^(?:([\s\S]*?)(?:\s*[|\n;–—]\s*|\s+-\s+|\s+))?(?:ví\s*dụ|example|ex)\s*[:：]\s*([\s\S]+)$/i);
-                if (exMatch && exMatch[2]?.trim()) {
-                  cleanDef = (exMatch[1] || '').replace(/[|;\-–—\s]+$/, '').trim() || cleanDef;
-                  example = exMatch[2].trim();
-                }
-              }
-              const initialIpa = t.ipa || parsed.inlineIpa || '';
-              return {
-                id: 'c-' + Date.now() + '-' + cIdx,
-                term: headword,
-                definition: cleanDef,
-                ipa: initialIpa,
-                example,
-                example_vi: '',
-                isStarred: false,
-              };
-            });
+      // Extension-only policy: trích xuất Quizlet chỉ chạy qua Extension trên trình duyệt của người dùng (không quét trên VPS)
+      const ext = await detectQuizFastExtension(300);
+      if (isRunCancelled()) return;
+      if (!ext || !ext.available) {
+        setIsLoading(false);
+        setErrorMsg(
+          'Nhập trực tiếp từ link Quizlet chỉ chạy qua Extension QuizFast trên trình duyệt của bạn (máy chủ không quét link hộ). Vui lòng cài Extension bên dưới hoặc chuyển sang tab "Dán danh sách từ".'
+        );
+        return;
+      }
 
-            if (autoGenerateIpa) {
-              const missingTerms = cards.filter((c) => !c.ipa).map((c) => c.term);
-              if (missingTerms.length > 0) {
-                try {
-                  const phoneticsMap = await fetchBatchPhonetics(missingTerms);
-                  if (isRunCancelled()) return;
-                  cards = cards.map((c) => ({
-                    ...c,
-                    ipa: c.ipa || phoneticsMap[c.term] || '',
-                  }));
-                } catch {
-                  if (isRunCancelled()) return;
-                  // Bỏ qua lỗi lấy IPA, vẫn lưu thẻ thành công
-                }
-              }
+      const extResult = await scrapeQuizletViaExtension(targetUrl, 60000, runController.signal);
+      if (isRunCancelled()) return;
+      if (extResult && Array.isArray(extResult.cards) && extResult.cards.length > 0) {
+        let cards = extResult.cards.map((t, cIdx) => {
+          const parsed = parseCardTerm(t.term);
+          const headword = parsed.pos ? `${parsed.cleanWord} (${parsed.pos.tag})` : (parsed.cleanWord || t.term);
+          let cleanDef = String(t.definition || '').trim();
+          let example = t.example || parsed.exampleText || '';
+          if (!example && cleanDef) {
+            const exMatch = cleanDef.match(/^(?:([\s\S]*?)(?:\s*[|\n;–—]\s*|\s+-\s+|\s+))?(?:ví\s*dụ|example|ex)\s*[:：]\s*([\s\S]+)$/i);
+            if (exMatch && exMatch[2]?.trim()) {
+              cleanDef = (exMatch[1] || '').replace(/[|;\-–—\s]+$/, '').trim() || cleanDef;
+              example = exMatch[2].trim();
             }
+          }
+          const initialIpa = t.ipa || parsed.inlineIpa || '';
+          return {
+            id: 'c-' + Date.now() + '-' + cIdx,
+            term: headword,
+            definition: cleanDef,
+            ipa: initialIpa,
+            example,
+            example_vi: '',
+            isStarred: false,
+          };
+        });
 
-            if (isRunCancelled()) return;
-            const resolvedTitle = setTitle.trim() || extResult.title || finalTitle;
-            onImportSet(
-              {
-                id: 'set-' + Date.now(),
-                title: resolvedTitle,
-                description: quizletDesc,
-                createdAt: new Date().toISOString(),
-                cards,
-              },
-              selectedFolderId || null
-            );
-            toast(`Đã nhập ${cards.length} từ qua Extension QuizFast!`, { type: 'success' });
-            setIsLoading(false);
-            onClose();
-            return;
+        if (autoGenerateIpa) {
+          const missingTerms = cards.filter((c) => !c.ipa).map((c) => c.term);
+          if (missingTerms.length > 0) {
+            try {
+              const phoneticsMap = await fetchBatchPhonetics(missingTerms);
+              if (isRunCancelled()) return;
+              cards = cards.map((c) => ({
+                ...c,
+                ipa: c.ipa || phoneticsMap[c.term] || '',
+              }));
+            } catch {
+              if (isRunCancelled()) return;
+              // Bỏ qua lỗi lấy IPA, vẫn lưu thẻ thành công
+            }
           }
         }
-      } catch (extErr) {
-        if (isRunCancelled()) return;
-        console.warn('Extension Quizlet scrape fallback to VPS:', extErr);
-      }
 
-      if (isRunCancelled()) return;
-      const enqueueData = await enqueueQuizletImport(
-        targetUrl,
-        autoGenerateIpa,
-        selectedFolderId || null
-      );
+        if (isRunCancelled()) return;
+        const resolvedTitle = setTitle.trim() || extResult.title || finalTitle;
+        onImportSet(
+          {
+            id: 'set-' + Date.now(),
+            title: resolvedTitle,
+            description: quizletDesc,
+            createdAt: new Date().toISOString(),
+            cards,
+          },
+          selectedFolderId || null
+        );
+        toast(`Đã nhập ${cards.length} từ qua Extension QuizFast!`, { type: 'success' });
+        setIsLoading(false);
+        onClose();
+        return;
+      }
 
       setIsLoading(false);
-
-      if (onStartImportJob) {
-        initialJobStatusRef.current = null;
-        handledJobIdRef.current = null;
-        onStartImportJob({
-          ...enqueueData,
-          url: targetUrl,
-          folder_id: selectedFolderId || null,
-          auto_ipa: autoGenerateIpa,
-          customTitle: finalTitle,
-          customDesc: quizletDesc,
-        });
-      }
+      setErrorMsg('Extension chưa trích xuất được thẻ từ trang này. Hãy mở trực tiếp trang Quizlet rồi bấm nút "Nhập vào QuizFast", hoặc dùng tab "Dán danh sách từ".');
     } catch (err) {
       setIsLoading(false);
-      setErrorMsg(err.message || 'Lỗi thêm học phần vào hàng đợi Quizlet.');
+      setErrorMsg(err.message || 'Không thể nhập qua Extension QuizFast. Vui lòng thử lại hoặc dùng tab "Dán danh sách từ".');
     }
   };
 
@@ -748,6 +728,14 @@ export default function ImportModal({
       return;
     }
 
+    const ext = await detectQuizFastExtension(300);
+    if (!ext || !ext.available) {
+      setErrorMsg(
+        'Nhập các link Quizlet từ Google Sheet yêu cầu Extension QuizFast trên trình duyệt của bạn (máy chủ không quét link hộ). Vui lòng cài Extension trước rồi thử lại.'
+      );
+      return;
+    }
+
     setIsLoading(true);
     setErrorMsg('');
     setSheetImportProgress({
@@ -771,10 +759,10 @@ export default function ImportModal({
         });
 
         try {
-          const enq = await enqueueQuizletImport(item.quizletUrl, autoGenerateIpa, selectedFolderId || null);
-          const scraped = await pollQuizletImportUntilDone(enq.job_id);
-          if (scraped && scraped.terms && scraped.terms.length > 0) {
-            let cards = scraped.terms.map((t, cIdx) => {
+          const extResult = await scrapeQuizletViaExtension(item.quizletUrl, 60000);
+          const rawTerms = Array.isArray(extResult?.cards) ? extResult.cards : [];
+          if (rawTerms.length > 0) {
+            let cards = rawTerms.map((t, cIdx) => {
               const parsed = parseCardTerm(t.term);
               const headword = parsed.pos ? `${parsed.cleanWord} (${parsed.pos.tag})` : (parsed.cleanWord || t.term);
               const example = t.example || parsed.exampleText || '';
@@ -805,7 +793,7 @@ export default function ImportModal({
               }
             }
 
-            const finalTitle = item.title || scraped.title || `Học phần ${i + 1}`;
+            const finalTitle = item.title || extResult?.title || `Học phần ${i + 1}`;
             importedSets.push({
               id: 'set-' + Date.now() + '-' + i,
               title: finalTitle,
@@ -868,8 +856,19 @@ export default function ImportModal({
           </button>
         </div>
 
-        {/* 3 Tabs Chuẩn Import Nguồn Ngoài */}
+        {/* Tabs Nhập học phần */}
         <div className="modal-tabs">
+          <button
+            className={`modal-tab-btn ${activeTab === 'text' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveTab('text');
+              setErrorMsg('');
+            }}
+          >
+            <FileText size={16} />
+            <span>Dán danh sách</span>
+          </button>
+
           <button
             className={`modal-tab-btn ${activeTab === 'scrape' ? 'active' : ''}`}
             onClick={() => {
@@ -879,17 +878,6 @@ export default function ImportModal({
           >
             <Link2 size={16} />
             <span>Link Quizlet</span>
-          </button>
-
-          <button
-            className={`modal-tab-btn ${activeTab === 'text' ? 'active' : ''}`}
-            onClick={() => {
-              setActiveTab('text');
-              setErrorMsg('');
-            }}
-          >
-            <FileText size={16} />
-            <span>Dán danh sách từ</span>
           </button>
 
           <button
@@ -1554,74 +1542,8 @@ export default function ImportModal({
                     lineHeight: 1.5,
                   }}
                 />
-                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 8 }}>
-                  <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 500 }}>Thử nhanh với link mẫu:</span>
-                  <button
-                    type="button"
-                    id="btn-sample-link-bt18"
-                    onClick={() => {
-                      setQuizletUrl('https://quizlet.com/vn/847570547/bt18-flash-cards/');
-                      if (!setTitle) setSetTitle('BT18');
-                    }}
-                    style={{
-                      background: 'rgba(66, 85, 255, 0.12)',
-                      border: '1px solid rgba(66, 85, 255, 0.35)',
-                      color: 'var(--accent-blue)',
-                      fontSize: 12,
-                      fontWeight: 600,
-                      borderRadius: 14,
-                      padding: '3px 10px',
-                      cursor: 'pointer',
-                      transition: 'all 0.15s ease',
-                    }}
-                  >
-                    BT18 (30 từ)
-                  </button>
-                  <button
-                    type="button"
-                    id="btn-sample-link-academic"
-                    onClick={() => {
-                      setQuizletUrl('https://quizlet.com/vn/879123456/academic-vocab-flash-cards/');
-                      if (!setTitle) setSetTitle('Quizlet Essential Academic');
-                    }}
-                    style={{
-                      background: 'rgba(66, 85, 255, 0.12)',
-                      border: '1px solid rgba(66, 85, 255, 0.35)',
-                      color: 'var(--accent-blue)',
-                      fontSize: 12,
-                      fontWeight: 600,
-                      borderRadius: 14,
-                      padding: '3px 10px',
-                      cursor: 'pointer',
-                      transition: 'all 0.15s ease',
-                    }}
-                  >
-                    Academic (6 từ)
-                  </button>
-                  <button
-                    type="button"
-                    id="btn-sample-link-ielts"
-                    onClick={() => {
-                      setQuizletUrl('https://quizlet.com/vn/100000001/ielts-core-vocab-flash-cards/');
-                      if (!setTitle) setSetTitle('IELTS Core');
-                    }}
-                    style={{
-                      background: 'rgba(66, 85, 255, 0.12)',
-                      border: '1px solid rgba(66, 85, 255, 0.35)',
-                      color: 'var(--accent-blue)',
-                      fontSize: 12,
-                      fontWeight: 600,
-                      borderRadius: 14,
-                      padding: '3px 10px',
-                      cursor: 'pointer',
-                      transition: 'all 0.15s ease',
-                    }}
-                  >
-                    IELTS Core (6 từ)
-                  </button>
-                </div>
                 <span className="form-hint" style={{ marginTop: 6, display: 'block' }}>
-                  Hệ thống tự động trích xuất từ vựng và tự động sinh phiên âm IPA chuẩn.
+                  Nhập trực tiếp từ link chỉ thực hiện cục bộ qua <strong>Extension QuizFast</strong> trên trình duyệt của bạn (không quét từ máy chủ) để phục vụ học tập cá nhân.
                 </span>
               </div>
 

@@ -414,12 +414,12 @@ test('content.js: Flow B bridge sets dataset version and relays PING_EXTENSION &
   assert.deepEqual(JSON.parse(JSON.stringify(scrapeRes?.data.cards)), [{ term: 'apple', definition: 'quả táo' }]);
 });
 
-test('ImportModal.jsx: wires extensionBridge first with VPS fallback, 4-step guide, copy button, recheck & error-banner actions', () => {
+test('ImportModal.jsx: wires extensionBridge (Extension-only, no VPS fallback), 4-step guide, copy button, recheck & error-banner actions', () => {
   const src = readFileSync(importModalPath, 'utf8');
   assert.match(src, /import\s*\{\s*detectQuizFastExtension,\s*scrapeQuizletViaExtension\s*\}\s*from\s*'\.\.\/services\/extensionBridge'/);
   assert.match(src, /detectQuizFastExtension\(/);
   assert.match(src, /scrapeQuizletViaExtension\(targetUrl,\s*60000,\s*runController\.signal\)/);
-  assert.match(src, /enqueueQuizletImport\(/);
+  assert.doesNotMatch(src, /enqueueQuizletImport\(/);
   assert.match(src, /Tải Extension \(Nhập 1 chạm\)/);
   assert.match(src, /href="\/extension\/"/);
   assert.match(src, /📋 Dán text Quizlet ngay/);
@@ -432,13 +432,13 @@ test('ImportModal.jsx: wires extensionBridge first with VPS fallback, 4-step gui
   assert.match(src, /📋 Dùng cách Dán text \(cho điện thoại\)/);
 });
 
-test('useBackgroundImportQueue.js: wires sequential extension batch scrape with 2500ms pacing and VPS fallback', () => {
+test('useBackgroundImportQueue.js: wires sequential extension-only batch scrape with 2500ms pacing (no VPS fallback)', () => {
   const src = readFileSync(batchQueuePath, 'utf8');
   assert.match(src, /import\s*\{\s*detectQuizFastExtension,\s*scrapeQuizletViaExtension\s*\}\s*from\s*'\.\.\/services\/extensionBridge\.js'/);
   assert.match(src, /detectQuizFastExtension\(300\)/);
   assert.match(src, /scrapeQuizletViaExtension\(item\.quizletUrl,\s*60000,\s*abortController\.signal\)/);
   assert.match(src, /2500/);
-  assert.match(src, /enqueueQuizletImport\(/);
+  assert.doesNotMatch(src, /const enq = await enqueueQuizletImport\(/);
 });
 
 // Helper to run background.js SCRAPE_QUIZLET_URL_IN_TAB in an isolated module environment

@@ -88,11 +88,22 @@ async def test_import_queue_worker_execution():
 
     await queue_mgr.stop_worker()
 
-def test_api_enqueue_and_status_endpoints():
+def test_api_enqueue_and_status_endpoints(monkeypatch):
     from auth import create_access_token
     client = TestClient(app)
     token = create_access_token({"sub": "1", "username": "admin", "role": "admin"})
     headers = {"Authorization": f"Bearer {token}"}
+
+    # 0. By default server-side Quizlet scraping is disabled (410 Gone, Extension-only policy)
+    monkeypatch.delenv("ENABLE_SERVER_QUIZLET_SCRAPER", raising=False)
+    disabled_resp = client.post("/api/import-quizlet/enqueue", json={
+        "url": "https://quizlet.com/77777/ielts-vocab-flash-cards/",
+        "auto_ipa": True
+    }, headers=headers)
+    assert disabled_resp.status_code == 410
+
+    # Enable opt-in flag to verify internal queue behavior
+    monkeypatch.setenv("ENABLE_SERVER_QUIZLET_SCRAPER", "1")
 
     # 1. Enqueue valid Quizlet URL
     resp = client.post("/api/import-quizlet/enqueue", json={
