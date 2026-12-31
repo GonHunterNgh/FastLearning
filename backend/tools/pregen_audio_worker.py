@@ -36,9 +36,9 @@ from services.tts_service import clean_text_for_tts
 
 # Priority order: US default first, then US emotions, then UK
 DEFAULT_PLAN: list[tuple[str, str]] = [
-    ("af_bella", "articulate"),
-    ("af_bella", "natural"),
-    ("af_bella", "energetic"),
+    ("af_heart", "articulate"),
+    ("af_heart", "natural"),
+    ("af_heart", "energetic"),
     ("bf_emma", "articulate"),
     ("bf_emma", "natural"),
     ("bf_emma", "energetic"),

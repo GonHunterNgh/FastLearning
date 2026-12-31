@@ -544,15 +544,6 @@ export function setActiveSetId(id, userId = null) {
   }
 }
 
-export const SPEED_OPTIONS = [
-  { value: '-20%', label: '0.8x (Chậm)' },
-  { value: '-10%', label: '0.9x' },
-  { value: '0%', label: '1.0x (Chuẩn)' },
-  { value: '+20%', label: '1.2x (Nhanh)' },
-];
-
-export const ALLOWED_SPEED_RATES = SPEED_OPTIONS.map((opt) => opt.value);
-
 export const STUDIO_VOICES = [
   { id: 'us-female', label: '🇺🇸 Nữ Mỹ (Mặc định)', lang: 'en-us', previewFile: '/audio/previews/af_bella.wav', previewPrefix: 'af_bella' },
   { id: 'uk-female', label: '🇬🇧 Nữ Anh', lang: 'en-gb', previewFile: '/audio/previews/bf_emma.wav', previewPrefix: 'bf_emma' },
@@ -623,8 +614,7 @@ export function getAppSettings() {
       migrated = true;
     }
 
-    // Tốc độ mặc định 1.0x: chỉ chấp nhận giá trị nằm trong ALLOWED_SPEED_RATES
-    if (!ALLOWED_SPEED_RATES.includes(parsed.speechRate)) {
+    if (parsed.speechRate !== '0%') {
       parsed.speechRate = '0%';
       migrated = true;
     }

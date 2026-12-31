@@ -82,3 +82,33 @@ test('SVG speaker icon is a clean vector <svg> without ♪ or 🔊', () => {
   assert.match(ui.ICONS.speaker, /<svg[^>]*>/);
   assert.doesNotMatch(ui.ICONS.speaker, /[♪🔊]/);
 });
+
+test('Review fixes: multi-folder search, fresh folderName preference, default set highlight & malformed folder safety', () => {
+  const ui = loadUiShared();
+  // 1. Multi-folder search finds s2 via its second folder ("Theo chủ đề")
+  const multiSearch = ui.buildPickerModel({
+    sets: SAMPLE_SETS,
+    folders: [...SAMPLE_FOLDERS, { id: null, name: 'Broken' }],
+    query: 'theo chủ đề',
+  });
+  assert.deepEqual(Array.from(multiSearch.visibleItems, (i) => i.id), ['s2']);
+
+  // 2. Empty selectedId marks real defaultTarget.setId as isSelected
+  const defaultHighlighted = ui.buildPickerModel({
+    sets: SAMPLE_SETS,
+    folders: SAMPLE_FOLDERS,
+    selectedId: '',
+    activeFolderId: 'f-ext',
+    defaultTarget: { folderId: 'f-ext', folderName: 'Sổ tay Extension', setId: 's3', setTitle: 'Từ lưu nhanh' },
+  });
+  assert.equal(defaultHighlighted.visibleItems[0].id, 's3');
+  assert.equal(defaultHighlighted.visibleItems[0].isSelected, true);
+
+  // 3. formatDestinationParts prefers fresh renamed folderName over stale cached target.folderName
+  const parts = ui.formatDestinationParts(
+    { setId: 's1', setTitle: 'Buổi 7', folderName: 'Old Name' },
+    SAMPLE_SETS,
+    [{ id: 'f-ielts', name: 'IELTS Renamed' }]
+  );
+  assert.equal(parts.folderName, 'IELTS Renamed');
+});

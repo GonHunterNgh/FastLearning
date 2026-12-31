@@ -45,7 +45,9 @@
     const h = String(location.hostname || '').toLowerCase();
     return h === 'quizlet.com' || h.endsWith('.quizlet.com');
   })();
-  const isQuizletStudySetPage = isQuizletHost && /^\/(?:[a-z]{2}\/)?\d+/i.test(String(location.pathname || ''));
+  const isQuizletStudySetPath = (pathname = location.pathname) => (
+    isQuizletHost && /^\/(?:[a-z]{2}\/)?\d+/i.test(String(pathname || ''))
+  );
 
   // ---------- Quizlet Page Extractor (Flow A & Flow B) ----------
   function cleanQuizletTitle(raw) {
@@ -122,20 +124,24 @@
         const collectCards = (items, readPair) => {
           const list = [];
           const localSeen = new Set();
+          let rawCount = 0;
           for (const item of items) {
             const [rawT, rawD] = readPair(item);
             const t = String(rawT || '').trim();
             const d = String(rawD || '').trim();
             if (!t || !d) continue;
+            rawCount += 1;
             const k = `${t}\u0000${d}`;
             if (localSeen.has(k)) continue;
             localSeen.add(k);
             list.push({ term: t, definition: d });
           }
-          return list;
+          return { list, rawCount };
         };
 
-        let bestList = [];
+        // Assumption: all candidate sources below belong to the same Quizlet set,
+        // so the longest list is the most complete representation (vs truncated preview).
+        let best = { list: [], rawCount: 0 };
         const studiableItems = reduxState?.studyModesCommon?.studiableData?.studiableItems;
         if (Array.isArray(studiableItems) && studiableItems.length > 0) {
           const readSideText = (side) => {
@@ -143,28 +149,29 @@
             const textMedia = media.find((m) => m && m.type === 1 && m.plainText) || media.find((m) => m && m.plainText);
             return textMedia ? textMedia.plainText : '';
           };
-          const reduxList = collectCards(studiableItems, (item) => {
+          const reduxRes = collectCards(studiableItems, (item) => {
             const sides = Array.isArray(item?.cardSides) ? item.cardSides : [];
             const wordSide = sides.find((s) => s?.label === 'word') || sides[0];
             const defSide = sides.find((s) => s?.label === 'definition') || sides[1];
             return [readSideText(wordSide), readSideText(defSide)];
           });
-          if (reduxList.length > bestList.length) bestList = reduxList;
+          if (reduxRes.list.length > best.list.length) best = reduxRes;
         }
 
-        if (Array.isArray(pageProps.terms) && pageProps.terms.length > bestList.length) {
-          const directList = collectCards(pageProps.terms, (t) => [t?.word ?? t?.term, t?.definition]);
-          if (directList.length > bestList.length) bestList = directList;
+        if (Array.isArray(pageProps.terms) && pageProps.terms.length > best.list.length) {
+          const directRes = collectCards(pageProps.terms, (t) => [t?.word ?? t?.term, t?.definition]);
+          if (directRes.list.length > best.list.length) best = directRes;
         }
 
-        if (Array.isArray(pageProps?.set?.terms) && pageProps.set.terms.length > bestList.length) {
-          const setList = collectCards(pageProps.set.terms, (t) => [t?.word ?? t?.term, t?.definition]);
-          if (setList.length > bestList.length) bestList = setList;
+        if (Array.isArray(pageProps?.set?.terms) && pageProps.set.terms.length > best.list.length) {
+          const setRes = collectCards(pageProps.set.terms, (t) => [t?.word ?? t?.term, t?.definition]);
+          if (setRes.list.length > best.list.length) best = setRes;
         }
 
-        for (const c of bestList) {
+        for (const c of best.list) {
           pushCard(c.term, c.definition);
         }
+        cards._rawCount = best.rawCount;
         if (totalDeclared > 0) {
           cards._totalDeclared = totalDeclared;
         }
@@ -172,9 +179,10 @@
     } catch (_) {}
 
     const declaredTotal = Number(cards._totalDeclared) || 0;
+    const jsonRawCount = Math.max(cards.length, Number(cards._rawCount) || 0);
 
     // Strategy 2: DOM fallback (also runs if __NEXT_DATA__ returned a truncated preview)
-    if ((cards.length === 0 || (declaredTotal > 0 && cards.length < declaredTotal)) && typeof document.querySelectorAll === 'function') {
+    if ((cards.length === 0 || (declaredTotal > 0 && jsonRawCount < declaredTotal)) && typeof document.querySelectorAll === 'function') {
       try {
         const containerSelectors = [
           '.SetPageTerms-term',
@@ -242,8 +250,10 @@
       title = cleanQuizletTitle(docTitle) || 'Học phần Quizlet';
     }
 
+    const rawExtractedCount = Math.max(cards.length, Number(cards._rawCount) || 0);
+    delete cards._rawCount;
     delete cards._totalDeclared;
-    const isIncomplete = Boolean(declaredTotal > 0 && cards.length > 0 && cards.length < declaredTotal);
+    const isIncomplete = Boolean(declaredTotal > 0 && cards.length > 0 && rawExtractedCount < declaredTotal);
 
     return {
       ok: cards.length > 0 && !isIncomplete,
@@ -445,23 +455,77 @@
 
     let context = text;
     try {
-      let nodeText = range.startContainer && range.startContainer.textContent ? range.startContainer.textContent : '';
+      let containerNode = range.startContainer;
+      let nodeText = containerNode && containerNode.textContent ? containerNode.textContent : '';
+      let approxIdx = (containerNode && containerNode.nodeType === 3 && typeof range.startOffset === 'number')
+        ? range.startOffset
+        : -1;
       if (!nodeText || nodeText.trim().length < 30) {
-        let parent = range.startContainer && range.startContainer.parentElement;
+        let parent = containerNode && containerNode.parentElement;
         while (parent && !/^(P|DIV|LI|ARTICLE|SECTION|BLOCKQUOTE|H[1-6])$/i.test(parent.tagName) && parent !== document.body) {
           parent = parent.parentElement;
         }
         if (parent && parent.textContent) {
           nodeText = parent.textContent;
+          // Estimate exact selection offset inside parent to avoid matching an earlier occurrence
+          approxIdx = -1;
+          if (typeof document.createRange === 'function') {
+            try {
+              const preRange = document.createRange();
+              preRange.selectNodeContents(parent);
+              preRange.setEnd(range.startContainer, range.startOffset || 0);
+              approxIdx = preRange.toString().length;
+            } catch (_) { approxIdx = -1; }
+          }
         }
       }
       if (nodeText && nodeText.includes(text)) {
-        const idx = nodeText.indexOf(text);
+        // 1. Prefer exact selection offset (handles inline markup like <span>run</span><sup>1</sup> -> "run1")
+        let idx = -1;
+        if (approxIdx >= 0 && nodeText.slice(approxIdx, approxIdx + text.length) === text) {
+          idx = approxIdx;
+        } else {
+          // 2. Fallback: find word-boundary occurrence closest to approxIdx (avoids matching "run" inside "drunk")
+          const isWordChar = (ch) => Boolean(ch && /[A-Za-z0-9_]/.test(ch));
+          let pos = 0;
+          let bestDist = Infinity;
+          while ((pos = nodeText.indexOf(text, pos)) !== -1) {
+            const leftOk = !isWordChar(nodeText[pos - 1]);
+            const rightOk = !isWordChar(nodeText[pos + text.length]);
+            if (leftOk && rightOk) {
+              if (approxIdx < 0) { idx = pos; break; }
+              const dist = Math.abs(pos - approxIdx);
+              if (dist < bestDist) { bestDist = dist; idx = pos; }
+            }
+            pos += 1;
+          }
+          if (idx === -1) idx = nodeText.indexOf(text);
+        }
+        const isSentenceEnd = (pos) => {
+          const ch = nodeText[pos];
+          if (ch === '\n' || ch === '!' || ch === '?') return true;
+          if (ch !== '.') return false;
+          // Do not split on decimals (3.14) or non-sentence-ending abbreviations (Mr., Dr., U.S., e.g.)
+          if (pos > 0 && pos + 1 < nodeText.length && /\d/.test(nodeText[pos - 1]) && /\d/.test(nodeText[pos + 1])) return false;
+          const before = nodeText.slice(Math.max(0, pos - 6), pos + 1);
+          if (/(?:^|\s)(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|e\.g|i\.e|U\.S|U\.K)\.$/i.test(before)) return false;
+          return true;
+        };
         let s = idx;
-        while (s > 0 && !/[.!?\n]/.test(nodeText[s - 1])) s--;
+        while (s > 0 && !isSentenceEnd(s - 1)) s--;
         let e = idx + text.length;
-        while (e < nodeText.length && !/[.!?\n]/.test(nodeText[e])) e++;
-        context = nodeText.slice(s, Math.min(e + 1, nodeText.length)).trim().slice(0, 300) || text;
+        while (e < nodeText.length && !isSentenceEnd(e)) e++;
+        const rawEnd = Math.min(e + 1, nodeText.length);
+        const rawSentence = nodeText.slice(s, rawEnd);
+        const leadingTrim = rawSentence.length - rawSentence.trimStart().length;
+        let sentence = rawSentence.trim();
+        if (sentence.length > 300) {
+          // Keep a 300-char window that always includes the highlighted term (using post-trim coordinates)
+          const relIdx = Math.max(0, idx - s - leadingTrim);
+          const winStart = Math.max(0, Math.min(relIdx - 100, sentence.length - 300));
+          sentence = sentence.slice(winStart, winStart + 300).trim();
+        }
+        context = sentence || text;
       }
     } catch (_) {}
 
@@ -966,9 +1030,13 @@
     }, true);
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        if (activePickerOpen && typeof activePickerClose === 'function') {
-          activePickerClose();
-          return;
+        if (activePickerOpen) {
+          const inPicker = typeof e.composedPath === 'function' && e.composedPath().some((n) => n?.classList?.contains?.('qf-picker'));
+          if (inPicker) return;
+          if (typeof activePickerClose === 'function') {
+            activePickerClose();
+            return;
+          }
         }
         closePopup();
       }
@@ -1104,7 +1172,7 @@
         <button class="qf-save-btn" data-act="save">${saveLabel}</button>
       </div>
       <div class="qf-status" id="qf-save-status" role="status" aria-live="polite"></div>
-      <div class="qf-muted" id="qf-stats" title="Số liệu bắt đầu từ phiên bản 1.6"></div>
+      <div class="qf-muted" id="qf-stats" title="Số từ bạn đã lưu qua tiện ích"></div>
       <div class="qf-actions"><button class="qf-link" data-act="study" hidden>Ôn bộ vừa lưu</button>
       <button class="qf-link" data-act="today">Hôm nay ôn gì?</button></div>
       <div class="qf-foot"><label class="qf-disable"><input type="checkbox" data-act="disable"> Tắt trên trang này</label></div>`;
@@ -1180,17 +1248,14 @@
         if (Array.isArray(target.recentIds)) recentIds = target.recentIds;
         updateDestination();
       });
-      request({ type: 'SETS_LIST' }).then(library => {
-        if (current() && library?.ok) { cachedSetsData = library; stats(library.stats); updateDestination(); }
-      });
     }
     shadow.querySelectorAll('[data-act]').forEach((el) => {
       const act = el.getAttribute('data-act');
       if (act === 'close') el.addEventListener('click', closePopup);
 
-      // Phát âm từ đơn: ưu tiên mp3 từ điển -> QuizFast TTS -> Web Speech API
+      // Phát âm đúng từ người dùng đang tra (term trước, fallback lemma)
       if (act === 'speak') el.addEventListener('click', () => {
-        const termToSpeak = (data && (data.lemma || data.term)) || '';
+        const termToSpeak = (data && (data.term || data.lemma)) || '';
         if (termToSpeak) {
           playAudio(termToSpeak, data.audioUrl, data.audioFallbackUrl, el, data.lemmaId || null);
         }
@@ -1218,6 +1283,7 @@
         status('Đang lưu…');
         const customMeaning = (shadow.getElementById('qf-raw-meaning')?.value || '').trim();
         const allowRawPlaceholder = Boolean(data?.canSaveRaw || !(data?.meaningVi || data?.definitionEn));
+        const sentSetId = destination.setId;
         const res = await request({
           type: 'SAVE',
           payload: {
@@ -1227,14 +1293,15 @@
             customMeaning,
             allowRawPlaceholder,
             example: sel.context || data.example || '',
-            setId: destination.setId,
+            setId: sentSetId,
           },
         });
         if (!current()) return;
         el.disabled = false;
         if (res?.ok) {
           lastSavedId = res.setId;
-          status(res.duplicate ? `Từ này đã có trong ${res.setTitle}.` : `Đã lưu vào ${res.setTitle}.`);
+          const savedTitle = formatDestTitle(res.setTitle, !sentSetId);
+          status(res.duplicate ? `Từ này đã có trong ${savedTitle}.` : `Đã lưu vào ${savedTitle}.`);
           stats(res.stats);
           const review = shadow.querySelector('[data-act="study"]');
           if (review) review.hidden = !res.setId;
@@ -1243,14 +1310,23 @@
           status(res?.error || 'Chưa lưu được. Bấm Lưu để thử lại.');
           if (res?.needLogin) {
             const container = shadow.getElementById('qf-save-container');
-            container.innerHTML = '<button class="qf-link" id="qf-connect">Kết nối QuizFast để lưu</button>';
-            shadow.getElementById('qf-connect').onclick = async () => {
-              status('Đang kết nối…');
-              const connected = await request({type:'AUTO_CONNECT'});
-              if (!current()) return;
-              status(connected?.ok ? 'Đã kết nối. Bấm Lưu để lưu từ này.' : connected?.error || 'Mở QuizFast và đăng nhập trước khi kết nối.');
-              if (connected?.ok) container.innerHTML = '';
-            };
+            if (container) {
+              container.hidden = false;
+              container.innerHTML = '<button class="qf-link" id="qf-connect">Kết nối QuizFast để lưu</button>';
+              const connectBtn = shadow.getElementById('qf-connect');
+              if (connectBtn) {
+                connectBtn.onclick = async () => {
+                  status('Đang kết nối…');
+                  const connected = await request({ type: 'AUTO_CONNECT' });
+                  if (!current()) return;
+                  status(connected?.ok ? 'Đã kết nối. Bấm Lưu để lưu từ này.' : connected?.error || 'Mở QuizFast và đăng nhập trước khi kết nối.');
+                  if (connected?.ok) {
+                    container.innerHTML = '';
+                    container.hidden = true;
+                  }
+                };
+              }
+            }
           }
         }
       });
@@ -1283,17 +1359,20 @@
             selectedId: destination.setId || '',
             defaultTarget: res.defaultTarget || null,
             onSelect: async (choice) => {
-              destination = {
+              const nextDest = {
                 setId: choice.setId || '',
                 setTitle: choice.setTitle || UI.DEFAULT_SET_TITLE,
                 folderName: choice.folderName || '',
               };
-              const saved = await request({ type: 'SET_TARGET', ...destination });
+              const saved = await request({ type: 'SET_TARGET', ...nextDest });
               if (!current()) return;
               if (saved?.ok) {
+                destination = nextDest;
                 if (Array.isArray(saved.recentIds)) recentIds = saved.recentIds;
                 updateDestination();
                 closeInlinePicker();
+              } else {
+                status(saved?.error || 'Chưa đổi được nơi lưu.');
               }
             },
             onCreateSet: async ({ title, folderId }) => {
@@ -1301,9 +1380,15 @@
               if (!current()) return { ok: false };
               if (created?.ok && created.set) {
                 const folder = (res.folders || []).find((f) => (created.set.folderIds || []).includes(f.id));
-                destination = { setId: created.set.id, setTitle: created.set.title, folderName: folder?.name || '' };
-                const saved = await request({ type: 'SET_TARGET', ...destination });
-                if (Array.isArray(saved?.recentIds)) recentIds = saved.recentIds;
+                const nextDest = { setId: created.set.id, setTitle: created.set.title, folderName: folder?.name || '' };
+                const saved = await request({ type: 'SET_TARGET', ...nextDest });
+                if (!current()) return { ok: false };
+                if (!saved?.ok) {
+                  cachedSetsData = null;
+                  return { ok: false, error: saved?.error || 'Đã tạo bộ nhưng chưa chọn được làm nơi lưu.' };
+                }
+                destination = nextDest;
+                if (Array.isArray(saved.recentIds)) recentIds = saved.recentIds;
                 cachedSetsData = null;
                 updateDestination();
                 closeInlinePicker();
@@ -1335,7 +1420,7 @@
 
   // ---------- Flow A: Floating 1-click Import FAB on quizlet.com study set pages ----------
   function mountQuizletImportFab() {
-    if (!isTopFrame || !isQuizletStudySetPage) return;
+    if (!isTopFrame || !isQuizletStudySetPath()) return;
     if (typeof document.getElementById === 'function' && document.getElementById('quizfast-import-fab-host')) return;
     if (!document.documentElement || typeof document.createElement !== 'function') return;
 
@@ -1382,7 +1467,7 @@
       <div class="qf-fab-wrap">
         <div class="qf-fab-msg" id="qf-fab-msg" role="status" aria-live="polite"></div>
         <div class="qf-fab-pill" id="qf-fab-pill">
-          <button type="button" class="qf-fab-btn" id="qf-fab-import">⚡ Nhập vào QuizFast</button>
+          <button type="button" class="qf-fab-btn" id="qf-fab-import">Nhập vào QuizFast</button>
           <button type="button" class="qf-fab-close" id="qf-fab-dismiss" aria-label="Đóng" title="Ẩn nút này">×</button>
         </div>
       </div>
@@ -1439,10 +1524,14 @@
           importedOpenUrl = res.openUrl || 'https://quizfast.nntz.tech/home';
           if (pillEl) pillEl.classList.add('success');
           importBtn.textContent = `✓ Đã nhập ${count} từ — Mở học`;
-          clearMsg();
+          if (res.warning) {
+            showMsg(escapeHtml(res.warning));
+          } else {
+            clearMsg();
+          }
           return;
         }
-        importBtn.textContent = '⚡ Nhập vào QuizFast';
+        importBtn.textContent = 'Nhập vào QuizFast';
         if (res && (res.needsAuth || res.needLogin)) {
           showMsg('Hãy kết nối tài khoản trong icon QuizFast <a href="https://quizfast.nntz.tech" target="_blank" rel="noopener noreferrer">Mở QuizFast</a>');
         } else {
@@ -1468,6 +1557,18 @@
       if (isSetPageNow) mountQuizletImportFab();
     };
     window.addEventListener('popstate', syncQuizletFabForRoute);
+    if (typeof history !== 'undefined') {
+      for (const method of ['pushState', 'replaceState']) {
+        if (typeof history[method] === 'function') {
+          const orig = history[method].bind(history);
+          history[method] = function (...args) {
+            const ret = orig(...args);
+            syncQuizletFabForRoute();
+            return ret;
+          };
+        }
+      }
+    }
     if (typeof setInterval === 'function') {
       setInterval(syncQuizletFabForRoute, 1500);
     }

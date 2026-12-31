@@ -52,11 +52,12 @@
     }
     const foundSet = sets.find((s) => s.id === target.setId);
     const setTitle = (foundSet && foundSet.title) || target.setTitle || defSet;
-    let folderName = target.folderName || '';
-    if (!folderName && foundSet && Array.isArray(foundSet.folderIds) && foundSet.folderIds.length) {
-      const f = folders.find((item) => foundSet.folderIds.includes(item.id));
-      if (f) folderName = f.name;
+    let folderName = '';
+    if (foundSet && Array.isArray(foundSet.folderIds) && foundSet.folderIds.length) {
+      const f = folders.find((item) => item && foundSet.folderIds.includes(item.id));
+      if (f && f.name) folderName = f.name;
     }
+    if (!folderName) folderName = target.folderName || '';
     return { folderName, setTitle };
   }
 
@@ -74,25 +75,29 @@
     const defFolderRealId = (defaultTarget && defaultTarget.folderId) || null;
     const defSetRealId = (defaultTarget && defaultTarget.setId) || null;
 
-    // Deduplicate sets by id and resolve primary folderName
+    // Deduplicate sets by id and resolve all folder names defensively
+    const validFolders = (Array.isArray(folders) ? folders : []).filter((f) => f && f.id != null && String(f.id).trim() !== '');
     const folderById = new Map();
-    for (const f of folders) folderById.set(f.id, f);
+    for (const f of validFolders) folderById.set(f.id, f);
 
+    const effectiveSelectedId = selectedId || defSetRealId || '';
     const uniqueSets = [];
     const seenSetIds = new Set();
     for (const s of sets) {
       if (!s || !s.id || seenSetIds.has(s.id)) continue;
       seenSetIds.add(s.id);
       const fids = Array.isArray(s.folderIds) ? s.folderIds.filter((fid) => folderById.has(fid)) : [];
-      const primaryFolder = fids.length ? folderById.get(fids[0]) : null;
+      const folderNames = fids.map((fid) => String(folderById.get(fid)?.name || '')).filter(Boolean);
+      const primaryFolderName = folderNames[0] || 'Chưa phân loại';
       uniqueSets.push({
         id: s.id,
         title: s.title || '',
         cards: Number(s.cards) || 0,
         folderIds: fids,
-        folderName: primaryFolder ? primaryFolder.name : 'Chưa phân loại',
+        folderNames: folderNames.length ? folderNames : ['Chưa phân loại'],
+        folderName: primaryFolderName,
         isDefault: Boolean(defSetRealId && s.id === defSetRealId),
-        isSelected: Boolean(selectedId && s.id === selectedId),
+        isSelected: Boolean(effectiveSelectedId && s.id === effectiveSelectedId),
       });
     }
 
@@ -125,16 +130,17 @@
     const groupedSetIds = new Set();
 
     // Put default extension folder first if it exists, or virtual default folder
-    const orderedFolders = [...folders].sort((a, b) => {
-      const aIsDef = (defFolderRealId && a.id === defFolderRealId) || a.id.startsWith('folder-extension-import');
-      const bIsDef = (defFolderRealId && b.id === defFolderRealId) || b.id.startsWith('folder-extension-import');
+    const isExtFolderId = (id) => String(id || '').startsWith('folder-extension-import');
+    const orderedFolders = [...validFolders].sort((a, b) => {
+      const aIsDef = (defFolderRealId && a.id === defFolderRealId) || isExtFolderId(a.id);
+      const bIsDef = (defFolderRealId && b.id === defFolderRealId) || isExtFolderId(b.id);
       if (aIsDef && !bIsDef) return -1;
       if (!aIsDef && bIsDef) return 1;
       return 0;
     });
 
     const hasRealDefFolder = orderedFolders.some(
-      (f) => (defFolderRealId && f.id === defFolderRealId) || f.id.startsWith('folder-extension-import')
+      (f) => (defFolderRealId && f.id === defFolderRealId) || isExtFolderId(f.id)
     );
 
     if (!hasRealDefFolder) {
@@ -151,7 +157,7 @@
     for (const f of orderedFolders) {
       const members = uniqueSets.filter((s) => s.folderIds.includes(f.id));
       for (const m of members) groupedSetIds.add(m.id);
-      const isDefFolder = (defFolderRealId && f.id === defFolderRealId) || f.id.startsWith('folder-extension-import');
+      const isDefFolder = (defFolderRealId && f.id === defFolderRealId) || isExtFolderId(f.id);
       const needsVirtualDefault = isDefFolder && !defSetRealId;
       folderRows.push({
         id: f.id,
@@ -182,7 +188,9 @@
         matched.push(virtualDefaultItem);
       }
       for (const s of uniqueSets) {
-        if (s.title.toLocaleLowerCase().includes(q) || s.folderName.toLocaleLowerCase().includes(q)) {
+        const titleMatch = s.title.toLocaleLowerCase().includes(q);
+        const folderMatch = (s.folderNames || [s.folderName]).some((fn) => String(fn || '').toLocaleLowerCase().includes(q));
+        if (titleMatch || folderMatch) {
           matched.push(s);
         }
       }
@@ -413,27 +421,39 @@
     searchEl.addEventListener('keydown', (e) => {
       const model = buildPickerModel(state);
       const count = model.view === 'folders' ? model.folderRows.length : model.visibleItems.length;
+      const scrollActiveIntoView = () => {
+        const activeRow = listEl.querySelector('.qf-picker__row.is-active');
+        if (activeRow && typeof activeRow.scrollIntoView === 'function') {
+          activeRow.scrollIntoView({ block: 'nearest' });
+        }
+      };
       if (e.key === 'ArrowDown' && count > 0) {
         e.preventDefault();
         state.activeIndex = (state.activeIndex + 1) % count;
         render();
+        scrollActiveIntoView();
         return;
       }
       if (e.key === 'ArrowUp' && count > 0) {
         e.preventDefault();
         state.activeIndex = state.activeIndex <= 0 ? count - 1 : state.activeIndex - 1;
         render();
+        scrollActiveIntoView();
         return;
       }
       if (e.key === 'Enter' && count > 0) {
         e.preventDefault();
-        const idx = state.activeIndex >= 0 ? state.activeIndex : 0;
+        const idx = (state.activeIndex >= 0 && state.activeIndex < count) ? state.activeIndex : 0;
         if (model.view === 'folders') {
-          state.activeFolderId = model.folderRows[idx].id;
-          state.activeIndex = -1;
-          render();
+          const folderRow = model.folderRows[idx];
+          if (folderRow) {
+            state.activeFolderId = folderRow.id;
+            state.activeIndex = -1;
+            render();
+          }
         } else {
-          selectItem(model.visibleItems[idx]);
+          const targetItem = model.visibleItems[idx];
+          if (targetItem) selectItem(targetItem);
         }
         return;
       }
@@ -444,6 +464,7 @@
         return;
       }
       if (e.key === 'Escape') {
+        e.preventDefault();
         e.stopPropagation();
         if (state.showCreate) {
           state.showCreate = false;
@@ -513,6 +534,7 @@
     return {
       update(next = {}) {
         Object.assign(state, next);
+        state.activeIndex = -1;
         render();
       },
       focusSearch() {

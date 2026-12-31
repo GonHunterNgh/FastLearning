@@ -486,7 +486,7 @@ export default function ImportModal({
               let cleanDef = String(t.definition || '').trim();
               let example = t.example || parsed.exampleText || '';
               if (!example && cleanDef) {
-                const exMatch = cleanDef.match(/^(?:(.*?)(?:\s*[|\n;–—]\s*|\s+-\s+|\s+))?(?:ví\s*dụ|example|ex)\s*[:：]\s*(.+)$/i);
+                const exMatch = cleanDef.match(/^(?:([\s\S]*?)(?:\s*[|\n;–—]\s*|\s+-\s+|\s+))?(?:ví\s*dụ|example|ex)\s*[:：]\s*([\s\S]+)$/i);
                 if (exMatch && exMatch[2]?.trim()) {
                   cleanDef = (exMatch[1] || '').replace(/[|;\-–—\s]+$/, '').trim() || cleanDef;
                   example = exMatch[2].trim();
@@ -900,7 +900,7 @@ export default function ImportModal({
             }}
           >
             <Sparkles size={16} />
-            <span>Tạo bộ từ (ChatGPT)</span>
+            <span>Tạo bộ từ</span>
           </button>
 
           <button
@@ -911,7 +911,7 @@ export default function ImportModal({
             }}
           >
             <FileSpreadsheet size={16} />
-            <span>Google Sheets (Danh sách link)</span>
+            <span>Google Sheets</span>
           </button>
         </div>
 
@@ -1066,7 +1066,7 @@ export default function ImportModal({
                           whiteSpace: 'nowrap',
                         }}
                       >
-                        ⚡ Tải Extension (Nhập 1 chạm)
+                        Tải Extension (Nhập 1 chạm)
                       </a>
                       <button
                         type="button"
@@ -1677,7 +1677,7 @@ export default function ImportModal({
                     >
                       <li>
                         <a
-                          href="/extension/quizfast-extension.zip?v=1.7.2"
+                          href="/extension/quizfast-extension.zip?v=1.7.3"
                           download
                           className="btn btn-primary btn-sm"
                           style={{
@@ -1707,7 +1707,7 @@ export default function ImportModal({
                             {copiedExtUrl ? '✓ Đã copy!' : '📋 Copy chrome://extensions'}
                           </button>
                           <span style={{ color: 'var(--text-secondary)' }}>
-                            Dán lên thanh địa chỉ Chrome/Edge → bật <strong>Developer mode</strong> góc phải trên → bấm <strong>Load unpacked</strong> → chọn thư mục vừa giải nén.
+                            Dán lên thanh địa chỉ Chrome/Edge → bật <strong>Developer mode (Chế độ nhà phát triển)</strong> góc phải trên → bấm <strong>Load unpacked (Tải tiện ích đã giải nén)</strong> → chọn thư mục vừa giải nén.
                           </span>
                         </div>
                       </li>
@@ -1727,7 +1727,7 @@ export default function ImportModal({
                           </button>
                         </div>
                         <div style={{ marginTop: 4, color: 'var(--text-secondary)', fontSize: 12 }}>
-                          Mẹo 0% bị chặn bot: sau khi cài xong, mở thẳng bộ từ trên <strong>quizlet.com</strong> → bấm nút <strong>⚡ Nhập vào QuizFast</strong> ở góc dưới phải (nhập trong 1 giây).
+                          Mẹo nhanh nhất: sau khi cài xong, mở thẳng bộ từ trên <strong>quizlet.com</strong> → bấm nút <strong>Nhập vào QuizFast</strong> ở góc dưới phải.
                         </div>
                       </li>
                     </ol>

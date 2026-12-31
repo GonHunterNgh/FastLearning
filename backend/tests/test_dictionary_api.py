@@ -163,6 +163,222 @@ def test_lookup_inflected_form_matches_base_lemma(client):
     assert data["source_kind"] == "curated"
 
 
+def test_lookup_context_pos_mismatch_falls_back_to_live_context_sense(client, dict_db):
+    dict_db.add(WordBankLemma(
+        lemma_id="book__n",
+        word="book",
+        pos="n",
+        ipa="/bʊk/",
+        ipa_us="/bʊk/",
+        cefr="A1",
+        frequency_rank=200,
+        meaning_en="a set of printed pages",
+        meaning_vi="quyển sách",
+        short_meaning_vi="quyển sách",
+        status="published",
+    ))
+    dict_db.commit()
+    fake_verb = {
+        "ok": True,
+        "term": "book",
+        "lemma": "book",
+        "posTag": "v",
+        "posLabel": "Động từ",
+        "ipa": "/bʊk/",
+        "meaningVi": "đặt chỗ, đặt phòng",
+        "definitionEn": "to arrange to have a seat or room at a particular time",
+        "example": "I want to book a room.",
+        "exampleVi": "Tôi muốn đặt một căn phòng.",
+    }
+    with patch("routes.dictionary_routes.lookup_word_with_context", new=AsyncMock(return_value=fake_verb)):
+        r = client.get("/api/dict/lookup", params={"term": "book", "context": "I want to book a room."})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["found"] is True
+    assert body["reason"] == "context_pos_fallback"
+    assert body["entries"][0]["pos"] == "v"
+    assert body["entries"][0]["meaning_vi"] == "đặt chỗ, đặt phòng"
+    # WordBank noun entry is preserved as secondary entry
+    assert len(body["entries"]) == 2
+    assert body["entries"][1]["lemma_id"] == "book__n"
+
+
+def test_lookup_ves_plurals_and_possessives(client, dict_db):
+    dict_db.add(WordBankLemma(
+        lemma_id="knife__n",
+        word="knife",
+        pos="n",
+        ipa="/naɪf/",
+        ipa_us="/naɪf/",
+        cefr="A2",
+        frequency_rank=900,
+        meaning_en="a cutting tool",
+        meaning_vi="con dao",
+        short_meaning_vi="con dao",
+        status="published",
+    ))
+    dict_db.commit()
+    r1 = client.get("/api/dict/lookup", params={"term": "knives"})
+    assert r1.status_code == 200
+    assert r1.json()["found"] is True
+    assert r1.json()["primary_lemma_id"] == "knife__n"
+
+    r2 = client.get("/api/dict/lookup", params={"term": "knife's"})
+    assert r2.status_code == 200
+    assert r2.json()["found"] is True
+    assert r2.json()["primary_lemma_id"] == "knife__n"
+
+
+def test_suggest_matches_vietnamese_meanings(client):
+    r = client.get("/api/dict/suggest", params={"q": "kỷ lục"})
+    assert r.status_code == 200
+    items = r.json()["items"]
+    assert any(it["term"] == "record" for it in items)
+
+    # Secondary POS (record__v) Vietnamese meaning must also be searchable
+    r_v = client.get("/api/dict/suggest", params={"q": "ghi âm"})
+    assert r_v.status_code == 200
+    assert any(it["term"] == "record" for it in r_v.json()["items"])
+
+    # Pure ASCII query must NOT leak Vietnamese-only substring matches
+    r_en = client.get("/api/dict/suggest", params={"q": "ba"})
+    assert r_en.status_code == 200
+    assert all("ba" in it["term"].lower() for it in r_en.json()["items"])
+
+
+def test_lookup_vietnamese_query_matches_wordbank_without_logging_miss(client, dict_db):
+    r = client.get("/api/dict/lookup", params={"term": "kỷ lục"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["found"] is True
+    assert body["matched_word"] == "record"
+    assert dict_db.query(DictMiss).filter(DictMiss.term_norm == "kỷ lục").first() is None
+
+    # Vietnamese words with acute on 'e' (bé, xé) must NOT pollute dict_misses
+    r_be = client.get("/api/dict/lookup", params={"term": "bé"})
+    assert r_be.status_code == 200
+    assert r_be.json()["found"] is False
+    assert dict_db.query(DictMiss).filter(DictMiss.term_norm == "bé").first() is None
+
+    # LIKE wildcards (%, _) in Vietnamese query must be escaped
+    r_wild = client.get("/api/dict/lookup", params={"term": "%á%"})
+    assert r_wild.status_code == 200
+    assert r_wild.json()["found"] is False
+
+    # Multi-word English accented loanwords must NOT be treated as Vietnamese
+    from routes.dictionary_routes import _has_vietnamese_diacritics
+    assert _has_vietnamese_diacritics("déjà vu") is False
+    assert _has_vietnamese_diacritics("café au lait") is False
+    assert _has_vietnamese_diacritics("résumé writing") is False
+    assert _has_vietnamese_diacritics("quán café") is True
+
+
+def test_lookup_vietnamese_exact_short_meaning_not_cutoff_by_high_freq_substrings(client, dict_db):
+    # Insert 55 high-frequency substring matches (> limit 50) and 1 low-frequency part-exact match
+    for i in range(55):
+        dict_db.add(WordBankLemma(
+            lemma_id=f"subword{i}__n",
+            word=f"subword{i}",
+            pos="n",
+            frequency_rank=10 + i,
+            short_meaning_vi=f"một kiểu đẹp lòng thứ {i}",
+            meaning_vi=f"một kiểu đẹp lòng thứ {i}",
+            status="published",
+        ))
+    dict_db.add(WordBankLemma(
+        lemma_id="beautiful__adj",
+        word="beautiful",
+        pos="adj",
+        frequency_rank=8500,
+        short_meaning_vi="xinh / đẹp / tốt",
+        meaning_vi="xinh / đẹp / tốt",
+        status="published",
+    ))
+    dict_db.commit()
+
+    r = client.get("/api/dict/lookup", params={"term": "đẹp"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["found"] is True
+    assert body["matched_word"] == "beautiful"
+
+    # Suggest must ALSO rank exact Vietnamese short-meaning part ahead of high-freq substrings
+    from routes.dictionary_routes import _suggest_cache
+    _suggest_cache.invalidate()
+    rs = client.get("/api/dict/suggest", params={"q": "đẹp", "limit": 5})
+    assert rs.status_code == 200
+    assert rs.json()["items"][0]["term"] == "beautiful"
+
+
+def test_backend_lemma_candidates_ambiguous_and_uk_us_inflected():
+    from services.context_lookup_service import lemma_candidates
+    bases = lemma_candidates("bases")
+    assert bases[0] == "bases"
+    assert bases.index("base") < bases.index("basis")
+    assert "color" in lemma_candidates("colours")
+    assert "center" in lemma_candidates("centres")
+    assert "organize" in lemma_candidates("organised")
+    assert "flors" not in lemma_candidates("flours")
+    assert "contors" not in lemma_candidates("contours")
+    assert "curriculum" in lemma_candidates("curricula")
+
+
+def test_lookup_pos_alias_normalization_in_wordbank(client, dict_db):
+    dict_db.add(WordBankLemma(
+        lemma_id="sprint__verb",
+        word="sprint",
+        pos="verb",
+        ipa="/sprɪnt/",
+        ipa_us="/sprɪnt/",
+        cefr="B1",
+        frequency_rank=3000,
+        meaning_en="run at full speed",
+        meaning_vi="chạy nước rút",
+        short_meaning_vi="chạy nước rút",
+        status="published",
+    ))
+    dict_db.commit()
+    mock_fb = AsyncMock(return_value={"ok": False})
+    with patch("routes.dictionary_routes.lookup_word_with_context", new=mock_fb):
+        r = client.get("/api/dict/lookup", params={"term": "sprint", "context": "I want to sprint fast."})
+    assert r.status_code == 200
+    assert r.json()["primary_lemma_id"] == "sprint__verb"
+    mock_fb.assert_not_awaited()
+
+
+def test_lookup_context_pos_mismatch_keeps_wordbank_when_fallback_pos_still_wrong(client, dict_db):
+    dict_db.add(WordBankLemma(
+        lemma_id="book__n",
+        word="book",
+        pos="n",
+        ipa="/bʊk/",
+        ipa_us="/bʊk/",
+        cefr="A1",
+        frequency_rank=200,
+        meaning_en="a set of printed pages",
+        meaning_vi="quyển sách",
+        short_meaning_vi="quyển sách",
+        status="published",
+    ))
+    dict_db.commit()
+    wrong_pos_fb = {
+        "ok": True,
+        "term": "book",
+        "lemma": "book",
+        "posTag": "n",
+        "posLabel": "Danh từ",
+        "ipa": "/bʊk/",
+        "meaningVi": "sách",
+        "definitionEn": "a book",
+    }
+    with patch("routes.dictionary_routes.lookup_word_with_context", new=AsyncMock(return_value=wrong_pos_fb)):
+        r = client.get("/api/dict/lookup", params={"term": "book", "context": "I want to book a room."})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["degraded"] is False
+    assert body["primary_lemma_id"] == "book__n"
+
+
 def test_lookup_strips_trailing_pos_parens(client):
     r = client.get("/api/dict/lookup", params={"term": "acquire (v.)"})
     assert r.status_code == 200
@@ -447,3 +663,414 @@ def test_shared_linguistics_synced_with_extension():
     h1 = hashlib.sha256(src.read_bytes()).hexdigest()
     h2 = hashlib.sha256(dst.read_bytes()).hexdigest()
     assert h1 == h2, "shared/linguistics.js and extension/src/linguistics.js drifted; run scripts/sync-shared-extension.sh"
+
+
+def test_lookup_include_senses_splits_distinct_english_meanings(client):
+    from routes.dictionary_routes import (
+        _attach_distinct_english_senses,
+        _is_similar_sense,
+    )
+
+    # Distinct short senses sharing a common word ("not soft" vs "not easy") must not collapse
+    assert not _is_similar_sense("not soft", "not easy")
+
+    # POS alias normalization ("verb" == "v") and target_word scoping
+    alias_entries = [
+        {"word": "record", "pos": "verb", "meaning_en": "to capture sound or information"},
+        {"word": "other", "pos": "v", "meaning_en": "unrelated word"},
+    ]
+    _attach_distinct_english_senses(
+        alias_entries,
+        [{"pos": "v", "definition": "to set down officially in writing", "example": "Record the minutes."}],
+        target_word="record",
+    )
+    assert len(alias_entries[0].get("english_senses") or []) == 2
+    assert "english_senses" not in alias_entries[1]
+
+    mock_senses = [
+        {"pos": "n", "definition": "a written account of events or best achievement", "example": ""},
+        {"pos": "n", "definition": "a thin plastic disc on which music is stored", "example": "She bought a vinyl record."},
+        {"pos": "v", "definition": "to set down in writing or capture audio", "example": "Record the lecture."},
+    ]
+    with patch("routes.dictionary_routes.get_all_senses", new=AsyncMock(return_value=mock_senses)):
+        r = client.get("/api/dict/lookup", params={"term": "record", "include_senses": "1"})
+    assert r.status_code == 200
+    body = r.json()
+    assert not body.get("senses_degraded")
+    noun_entry = next(e for e in body["entries"] if e["lemma_id"] == "record__n")
+    senses = noun_entry.get("english_senses") or []
+    assert len(senses) == 2
+    assert senses[0]["definition"] == "a written account or best achievement"
+    assert "plastic disc" in senses[1]["definition"]
+    assert senses[1]["example"] == "She bought a vinyl record."
+
+    # Upstream failure marks senses_degraded=True while still returning WordBank entries
+    with patch("routes.dictionary_routes.get_all_senses", new=AsyncMock(return_value=None)):
+        r_deg = client.get("/api/dict/lookup", params={"term": "record", "include_senses": "1"})
+    assert r_deg.status_code == 200
+    assert r_deg.json().get("senses_degraded") is True
+    assert len(r_deg.json()["entries"]) >= 1
+
+
+def test_rich_entry_validation_and_sanitization():
+    from services.dict_rich_service import (
+        _extract_json_object,
+        validate_and_normalize_rich_entry,
+    )
+
+    # Strips <think> reasoning blocks and fenced JSON
+    raw_with_think = '<think>reasoning...</think>\n```json\n{"primary_meaning_vi": "ngân hàng", "parts_of_speech": []}\n```'
+    assert _extract_json_object(raw_with_think)["primary_meaning_vi"] == "ngân hàng"
+
+    # Rejects CJK pollution
+    cjk_payload = {
+        "parts_of_speech": [{"pos": "noun", "senses": [{"meaning_vi": "ngân hàng 银行", "gloss_en": "a bank"}]}]
+    }
+    assert validate_and_normalize_rich_entry(cjk_payload, "bank") is None
+
+    # Rejects non-string meaning_vi (dict/list/int) instead of stringifying into cache
+    bad_type_payload = {
+        "parts_of_speech": [{"pos": "noun", "senses": [{"meaning_vi": {"vi": "ngân hàng"}, "gloss_en": "a bank"}]}]
+    }
+    assert validate_and_normalize_rich_entry(bad_type_payload, "bank") is None
+
+    # Normalizes POS aliases, dedupes senses, strips headword from word_family, derives primary_meaning_vi
+    valid_payload = {
+        "overview_vi": '"Bank" là danh từ chỉ ngân hàng hoặc bờ sông.',
+        "parts_of_speech": [
+            {
+                "pos": "noun",
+                "senses": [
+                    {
+                        "meaning_vi": "ngân hàng",
+                        "gloss_en": "a financial institution",
+                        "example_en": "I went to the bank.",
+                        "example_vi": "Tôi đến ngân hàng.",
+                        "synonyms": [{"word": "bank", "gloss_vi": "self"}, {"word": "lender", "gloss_vi": "bên cho vay"}],
+                    },
+                    {
+                        "meaning_vi": "ngân hàng",
+                        "gloss_en": "duplicate vi",
+                    },
+                    {
+                        "meaning_vi": "bờ sông",
+                        "gloss_en": "land beside a river",
+                        "example_en": "We sat on the river bank.",
+                        "example_vi": "Chúng tôi ngồi trên bờ sông.",
+                    },
+                ],
+            },
+            {
+                "pos": "verb",
+                "senses": [
+                    {
+                        "meaning_vi": "gửi tiền vào ngân hàng",
+                        "gloss_en": "to deposit money",
+                        "example_en": "She banks her wages.",
+                        "example_vi": "Cô ấy gửi tiền lương vào ngân hàng.",
+                    }
+                ],
+            },
+        ],
+        "word_family": [
+            {"word": "bank", "pos": "n", "gloss_vi": "self should be filtered"},
+            {"word": "banker", "pos": "noun", "gloss_vi": "chủ ngân hàng"},
+        ],
+        "collocations": [
+            {"phrase": "bank account", "meaning_vi": "tài khoản ngân hàng"},
+        ],
+    }
+    norm = validate_and_normalize_rich_entry(valid_payload, "bank")
+    assert norm is not None
+    assert norm["primary_meaning_vi"] == "ngân hàng"
+    assert [g["pos"] for g in norm["parts_of_speech"]] == ["n", "v"]
+    assert len(norm["parts_of_speech"][0]["senses"]) == 2
+    assert norm["parts_of_speech"][0]["senses"][0]["synonyms"] == [{"word": "lender", "gloss_vi": "bên cho vay"}]
+    assert norm["word_family"] == [{"word": "banker", "pos": "n", "gloss_vi": "chủ ngân hàng"}]
+    assert norm["collocations"] == [{"phrase": "bank account", "meaning_vi": "tài khoản ngân hàng"}]
+
+
+def test_lookup_include_rich_caches_permanently_and_gracefully_falls_back(client, dict_db):
+    from models import DictRichCache
+    from services.dict_rich_service import clear_rich_runtime_state
+
+    clear_rich_runtime_state()
+
+    mock_rich = {
+        "schema_version": 1,
+        "word": "record",
+        "primary_meaning_vi": "kỷ lục",
+        "overview_vi": '"Record" là danh từ chỉ kỷ lục hoặc bản ghi, còn động từ nghĩa là ghi âm, ghi hình.',
+        "parts_of_speech": [
+            {
+                "pos": "n",
+                "senses": [
+                    {
+                        "meaning_vi": "kỷ lục",
+                        "gloss_en": "the best achievement ever reached",
+                        "example_en": "She broke the world record.",
+                        "example_vi": "Cô ấy phá kỷ lục thế giới.",
+                    }
+                ],
+            },
+            {
+                "pos": "v",
+                "senses": [
+                    {
+                        "meaning_vi": "ghi âm, ghi hình",
+                        "gloss_en": "to capture sound or video",
+                        "example_en": "They recorded a new album.",
+                        "example_vi": "Họ đã thu âm một album mới.",
+                    }
+                ],
+            },
+        ],
+        "word_family": [{"word": "recording", "pos": "n", "gloss_vi": "bản thu âm"}],
+        "collocations": [{"phrase": "break a record", "meaning_vi": "phá kỷ lục"}],
+    }
+
+    gen_mock = AsyncMock(return_value=(mock_rich, "test-model"))
+    with patch("services.dict_rich_service.generate_rich_entry_from_llm", new=gen_mock):
+        # Default lookup (extension path) must NEVER trigger LLM
+        r0 = client.get("/api/dict/lookup", params={"term": "record"})
+        assert r0.status_code == 200
+        assert "rich_entry" not in r0.json()
+        assert gen_mock.await_count == 0
+
+        # First rich lookup triggers LLM once and persists to dict_rich_cache
+        r1 = client.get("/api/dict/lookup", params={"term": "record", "include_rich": "1"})
+        assert r1.status_code == 200
+        b1 = r1.json()
+        assert b1["rich_entry"]["primary_meaning_vi"] == "kỷ lục"
+        assert len(b1["rich_entry"]["parts_of_speech"]) == 2
+        assert not b1.get("rich_degraded")
+        assert gen_mock.await_count == 1
+        assert dict_db.query(DictRichCache).filter(DictRichCache.word_norm == "record").first() is not None
+
+        # Second rich lookup serves from DB cache with 0 LLM calls
+        r2 = client.get("/api/dict/lookup", params={"term": "record", "include_rich": "1"})
+        assert r2.status_code == 200
+        assert r2.json()["rich_entry"]["primary_meaning_vi"] == "kỷ lục"
+        assert gen_mock.await_count == 1
+
+    # LLM failure on uncached word marks rich_degraded=True, preserves WordBank entries, does not cache failure
+    # and enters short negative cooldown so immediate retries do not hammer LLM
+    fail_mock = AsyncMock(return_value=(None, ""))
+    with patch("services.dict_rich_service.generate_rich_entry_from_llm", new=fail_mock):
+        r_fail = client.get("/api/dict/lookup", params={"term": "acquire", "include_rich": "1"})
+        assert r_fail.status_code == 200
+        bf = r_fail.json()
+        assert bf.get("rich_degraded") is True
+        assert "rich_entry" not in bf
+        assert len(bf["entries"]) >= 1
+        assert dict_db.query(DictRichCache).filter(DictRichCache.word_norm == "acquire").first() is None
+        assert fail_mock.await_count == 1
+
+        r_cool = client.get("/api/dict/lookup", params={"term": "acquire", "include_rich": "1"})
+        assert r_cool.status_code == 200
+        assert r_cool.json().get("rich_degraded") is True
+        assert fail_mock.await_count == 1
+    clear_rich_runtime_state()
+
+
+def test_lookup_rich_degraded_falls_back_to_include_senses(client):
+    from services.dict_rich_service import clear_rich_runtime_state
+
+    clear_rich_runtime_state()
+    try:
+        mock_senses = [
+            {"pos": "n", "definition": "a written account of events or best achievement", "example": ""},
+            {"pos": "n", "definition": "a thin plastic disc on which music is stored", "example": "She bought a vinyl record."},
+        ]
+        with (
+            patch("services.dict_rich_service.generate_rich_entry_from_llm", new=AsyncMock(return_value=(None, ""))),
+            patch("routes.dictionary_routes.get_all_senses", new=AsyncMock(return_value=mock_senses)),
+        ):
+            r = client.get(
+                "/api/dict/lookup",
+                params={"term": "record", "include_rich": "1", "include_senses": "1"},
+            )
+        assert r.status_code == 200
+        body = r.json()
+        assert body.get("rich_degraded") is True
+        noun_entry = next(e for e in body["entries"] if e["lemma_id"] == "record__n")
+        senses = noun_entry.get("english_senses") or []
+        assert len(senses) == 2
+        assert "plastic disc" in senses[1]["definition"]
+    finally:
+        clear_rich_runtime_state()
+
+
+def test_rich_cache_revalidates_corrupt_schema_word_mismatch_and_idempotency(dict_db):
+    from models import DictRichCache
+    from services.dict_rich_service import (
+        get_cached_rich_entry_sync,
+        validate_and_normalize_rich_entry,
+    )
+
+    # PK column must not declare a redundant standalone index
+    assert not any(
+        [c.name for c in idx.columns] == ["word_norm"]
+        for idx in DictRichCache.__table__.indexes
+    )
+
+    # Structurally invalid cached JSON (parts_of_speech is a string, not a list) must be rejected
+    dict_db.add(
+        DictRichCache(
+            word_norm="corruptword",
+            schema_version=1,
+            payload_json=json.dumps({"word": "corruptword", "parts_of_speech": "n"}),
+            model_used="llm_router",
+        )
+    )
+    # Valid schema but mismatched word identity must be rejected
+    dict_db.add(
+        DictRichCache(
+            word_norm="mismatchword",
+            schema_version=1,
+            payload_json=json.dumps({
+                "word": "banana",
+                "primary_meaning_vi": "quả chuối",
+                "overview_vi": "Quả chuối.",
+                "parts_of_speech": [{"pos": "n", "senses": [{"meaning_vi": "quả chuối", "gloss_en": "a yellow fruit"}]}],
+            }),
+            model_used="llm_router",
+        )
+    )
+    dict_db.commit()
+    assert get_cached_rich_entry_sync(dict_db, "corruptword") is None
+    assert get_cached_rich_entry_sync(dict_db, "mismatchword") is None
+
+    # Re-validation must be idempotent even when primary_meaning_vi falls back from a >80-char meaning_vi
+    long_meaning = "một định nghĩa tiếng Việt rất dài vượt quá tám mươi ký tự để kiểm tra tính ổn định khi đọc lại từ cache"
+    first_pass = validate_and_normalize_rich_entry(
+        {"parts_of_speech": [{"pos": "n", "senses": [{"meaning_vi": long_meaning, "gloss_en": "long sense"}]}]},
+        word="longword",
+    )
+    assert first_pass is not None
+    assert len(first_pass["primary_meaning_vi"]) <= 80
+    second_pass = validate_and_normalize_rich_entry(first_pass, word=first_pass["word"])
+    assert second_pass == first_pass
+
+
+def test_rich_semaphore_wait_respects_hard_timeout_and_single_flight(dict_db, monkeypatch):
+    import asyncio
+
+    import services.dict_rich_service as drs
+
+    drs.clear_rich_runtime_state()
+    try:
+        monkeypatch.setattr(drs, "_MAX_CONCURRENT_LLM", 1)
+        monkeypatch.setattr(drs, "_LLM_HARD_TIMEOUT_SECONDS", 0.08)
+
+        sample_rich = {
+            "schema_version": 1,
+            "word": "beta",
+            "primary_meaning_vi": "beta",
+            "overview_vi": "test",
+            "parts_of_speech": [{"pos": "n", "senses": [{"meaning_vi": "beta", "gloss_en": "second letter", "example_en": "", "example_vi": ""}]}],
+            "word_family": [],
+            "collocations": [],
+        }
+
+        queue_llm_calls = 0
+
+        async def fast_llm(word, seed_entries=None):
+            nonlocal queue_llm_calls
+            queue_llm_calls += 1
+            return {**sample_rich, "word": word}, "llm_router"
+
+        async def _run_semaphore_timeout_then_retry():
+            # Hold the single semaphore slot directly so beta MUST time out waiting on semaphore
+            sem = drs._get_llm_semaphore()
+            async with sem:
+                t0 = time.monotonic()
+                res_timeout = await drs._generate_and_persist("beta", "beta", bind=dict_db.get_bind())
+                elapsed = time.monotonic() - t0
+            # Semaphore is now free: beta must NOT be blocked by 120s LLM failure cooldown
+            assert not drs._is_in_failed_cooldown("beta")
+            res_retry = await drs._generate_and_persist("beta", "beta", bind=dict_db.get_bind())
+            return res_timeout, elapsed, res_retry
+
+        with patch("services.dict_rich_service.generate_rich_entry_from_llm", side_effect=fast_llm):
+            res_timeout, elapsed, res_retry = asyncio.run(_run_semaphore_timeout_then_retry())
+        assert res_timeout is None
+        assert elapsed < 0.20, f"Semaphore wait bypassed hard timeout ({elapsed:.3f}s)"
+        assert res_retry is not None and res_retry["word"] == "beta"
+        assert queue_llm_calls == 1
+
+        # Single-flight: 2 concurrent requests for the same uncached word call LLM exactly once
+        drs.clear_rich_runtime_state()
+        monkeypatch.setattr(drs, "_LLM_HARD_TIMEOUT_SECONDS", 2.0)
+        call_count = 0
+
+        async def counted_llm(word, seed_entries=None):
+            nonlocal call_count
+            call_count += 1
+            await asyncio.sleep(0.03)
+            return {**sample_rich, "word": word}, "llm_router"
+
+        async def _run_single_flight():
+            from sqlalchemy.orm import sessionmaker
+
+            factory = sessionmaker(autocommit=False, autoflush=False, bind=dict_db.get_bind())
+            s1, s2 = factory(), factory()
+            try:
+                return await asyncio.gather(
+                    drs.get_or_generate_rich_entry(s1, "gamma"),
+                    drs.get_or_generate_rich_entry(s2, "gamma"),
+                )
+            finally:
+                s1.close()
+                s2.close()
+
+        with patch("services.dict_rich_service.generate_rich_entry_from_llm", side_effect=counted_llm):
+            r_a, r_b = asyncio.run(_run_single_flight())
+        assert call_count == 1
+        assert r_a is not None and r_b is not None
+    finally:
+        drs.clear_rich_runtime_state()
+
+
+def test_rich_generation_rate_limit_caps_guest_user_and_admin():
+    import uuid
+
+    from routes.dictionary_routes import (
+        _RICH_GEN_LIMITS_PER_MINUTE,
+        _allow_rich_llm_generation,
+    )
+    from starlette.requests import Request
+
+    suffix = uuid.uuid4().hex[:8]
+
+    def _make_req(ip: str = "10.99.0.99") -> Request:
+        return Request({"type": "http", "headers": [], "client": (ip, 12345)})
+
+    guest_ip = f"10.99.{int(suffix[:2], 16)}.{int(suffix[2:4], 16)}"
+    with patch("routes.dictionary_routes.get_authenticated_user_payload", return_value=None):
+        assert all(_allow_rich_llm_generation(_make_req(guest_ip)) for _ in range(_RICH_GEN_LIMITS_PER_MINUTE["guest"]))
+        assert _allow_rich_llm_generation(_make_req(guest_ip)) is False
+
+    with patch("routes.dictionary_routes.get_authenticated_user_payload", return_value={"sub": f"u-{suffix}", "role": "user"}):
+        assert all(_allow_rich_llm_generation(_make_req()) for _ in range(_RICH_GEN_LIMITS_PER_MINUTE["user"]))
+        assert _allow_rich_llm_generation(_make_req()) is False
+
+    with patch("routes.dictionary_routes.get_authenticated_user_payload", return_value={"sub": f"a-{suffix}", "role": "admin"}):
+        assert all(_allow_rich_llm_generation(_make_req()) for _ in range(_RICH_GEN_LIMITS_PER_MINUTE["admin"]))
+        assert _allow_rich_llm_generation(_make_req()) is False
+
+
+def test_generate_rich_entry_records_llm_router_model_name():
+    import asyncio
+
+    from services.dict_rich_service import generate_rich_entry_from_llm
+
+    fake_json = json.dumps({
+        "primary_meaning_vi": "kỷ lục",
+        "overview_vi": "Test",
+        "parts_of_speech": [{"pos": "n", "senses": [{"meaning_vi": "kỷ lục", "gloss_en": "best achievement"}]}],
+    })
+    with patch("services.dict_rich_service.llm_router.generate_chat_completion", new=AsyncMock(return_value=fake_json)):
+        normalized, model_used = asyncio.run(generate_rich_entry_from_llm("record"))
+    assert normalized is not None
+    assert model_used == "llm_router"

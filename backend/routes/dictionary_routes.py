@@ -16,6 +16,7 @@ import random
 import re
 import threading
 import time
+import unicodedata
 from typing import Any, Literal
 
 from database import get_db
@@ -36,13 +37,16 @@ from services.context_lookup_service import (
     infer_pos_from_context,
     lookup_word_with_context,
 )
+from services.context_lookup_service import lemma_candidates as _shared_lemma_candidates
+from services.dict_rich_service import get_or_generate_rich_entry
+from services.dictionary_service import get_all_senses
 from services.human_audio_service import (
     UpstreamAudioError,
     fetch_or_get_human_audio,
     normalize_word,
 )
 from services.phonetics_service import get_word_ipa
-from sqlalchemy import func
+from sqlalchemy import case, func, literal
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger("quizfast.dictionary")
@@ -50,36 +54,50 @@ logger = logging.getLogger("quizfast.dictionary")
 router = APIRouter(prefix="/api/dict", tags=["Dictionary"])
 
 # ---------------------------------------------------------------------------
-# Lightweight server-side lemma & UK/US spelling normalization
+# Lightweight UK/US spelling normalization & Vietnamese detection
+# (Irregular + inflectional lemmatization reused from context_lookup_service)
 # ---------------------------------------------------------------------------
-_IRREGULAR_LEMMAS: dict[str, str] = {
-    "went": "go", "gone": "go", "came": "come", "took": "take", "taken": "take",
-    "saw": "see", "seen": "see", "got": "get", "gotten": "get", "made": "make",
-    "did": "do", "done": "do", "said": "say", "had": "have", "was": "be",
-    "were": "be", "been": "be", "gave": "give", "given": "give", "found": "find",
-    "told": "tell", "became": "become", "left": "leave", "felt": "feel",
-    "brought": "bring", "thought": "think", "began": "begin", "begun": "begin",
-    "kept": "keep", "held": "hold", "wrote": "write", "written": "write",
-    "stood": "stand", "heard": "hear", "meant": "mean", "met": "meet",
-    "ran": "run", "paid": "pay", "sat": "sit", "spoke": "speak", "spoken": "speak",
-    "grew": "grow", "grown": "grow", "lost": "lose", "fell": "fall", "fallen": "fall",
-    "sent": "send", "built": "build", "understood": "understand", "drew": "draw",
-    "drawn": "draw", "broke": "break", "broken": "break", "spent": "spend",
-    "rose": "rise", "risen": "rise", "drove": "drive", "driven": "drive",
-    "bought": "buy", "wore": "wear", "worn": "wear", "chose": "choose",
-    "chosen": "choose", "ate": "eat", "eaten": "eat", "caught": "catch",
-    "taught": "teach", "sang": "sing", "sung": "sing", "drank": "drink",
-    "drunk": "drink", "swam": "swim", "swum": "swim", "blew": "blow",
-    "blown": "blow", "flew": "fly", "flown": "fly", "knew": "know", "known": "know",
-    "threw": "throw", "thrown": "throw", "slept": "sleep", "won": "win",
-    "sold": "sell", "froze": "freeze", "frozen": "freeze", "shook": "shake",
-    "shaken": "shake", "hid": "hide", "hidden": "hide", "tore": "tear",
-    "torn": "tear", "forgot": "forget", "forgotten": "forget", "rode": "ride",
-    "ridden": "ride", "children": "child", "men": "man", "women": "woman",
-    "feet": "foot", "teeth": "tooth", "mice": "mouse", "people": "person",
-    "better": "good", "best": "good", "worse": "bad", "worst": "bad",
-    "analyses": "analysis", "criteria": "criterion", "phenomena": "phenomenon",
+# Keep in sync with shared/linguistics.js::hasVietnameseDiacritics
+_EN_ACCENTED_LOANWORDS = {
+    "cafe", "cafes", "resume", "resumes", "cliche", "cliches", "fiance", "fiancee",
+    "protege", "saute", "naive", "deja", "voila", "pate", "entree", "attache",
+    "expose", "souffle", "soiree", "matinee", "risque", "touche", "passe",
+    "consomme", "communique", "flambe", "puree", "melee", "creme", "facade",
 }
+_VI_DIACRITIC_RE = re.compile(
+    r"(?:[\u0302\u0306\u0309\u031B\u0323\u0110\u0111]|[aeiouyAEIOUY][\u0300\u0301\u0303])"
+)
+_POS_ALIAS_MAP = {
+    "noun": "n",
+    "verb": "v",
+    "adjective": "adj",
+    "adverb": "adv",
+    "preposition": "prep",
+    "conjunction": "conj",
+    "pronoun": "pron",
+}
+
+
+def _norm_pos(pos: str | None) -> str:
+    p = str(pos or "").strip().lower().rstrip(".")
+    return _POS_ALIAS_MAP.get(p, p)
+
+
+def _has_vietnamese_diacritics(text: str) -> bool:
+    raw = str(text or "").strip()
+    if not raw:
+        return False
+    nfd = unicodedata.normalize("NFD", raw)
+    if not _VI_DIACRITIC_RE.search(nfd):
+        return False
+    tokens = [t for t in re.split(r"[\s,.;:!?()\[\]\"'/-]+", nfd) if t]
+    accented = [t for t in tokens if _VI_DIACRITIC_RE.search(t)]
+    if not accented:
+        return False
+    if all(re.sub(r"[\u0300-\u036f]", "", t).lower() in _EN_ACCENTED_LOANWORDS for t in accented):
+        return False
+    return True
+
 
 _UK_TO_US_PATTERNS: list[tuple[re.Pattern, str]] = [
     (re.compile(r"isation(s?)$"), r"ization\1"),
@@ -154,51 +172,13 @@ def _candidate_lemmas(term: str) -> list[str]:
             out.append(s)
 
     _add(w)
-    if w in _IRREGULAR_LEMMAS:
-        _add(_IRREGULAR_LEMMAS[w])
     for v in _spelling_variants(w):
         _add(v)
-
     if " " not in w:
-        def _undouble(stem: str) -> str | None:
-            if len(stem) >= 2 and stem[-1] == stem[-2] and stem[-1] not in "aeiou":
-                return stem[:-1]
-            return None
-
-        if w.endswith("ies") and len(w) > 4:
-            _add(w[:-3] + "y")
-        if w.endswith("ing") and len(w) > 4:
-            st = w[:-3]
-            _add(st)
-            _add(_undouble(st))
-            _add(st + "e")
-        if w.endswith("ed") and len(w) > 3:
-            st = w[:-2]
-            _add(st)
-            _add(_undouble(st))
-            _add(st + "e")
-            if w.endswith("ied"):
-                _add(w[:-3] + "y")
-        if w.endswith("es") and len(w) > 3:
-            _add(w[:-2])
-            _add(w[:-1])
-        if w.endswith("s") and not w.endswith("ss") and len(w) > 2:
-            _add(w[:-1])
-        if w.endswith("er") and len(w) > 3:
-            st = w[:-2]
-            _add(st)
-            _add(_undouble(st))
-            _add(st + "e")
-            if w.endswith("ier"):
-                _add(w[:-3] + "y")
-        if w.endswith("est") and len(w) > 4:
-            st = w[:-3]
-            _add(st)
-            _add(_undouble(st))
-            _add(st + "e")
-            if w.endswith("iest"):
-                _add(w[:-4] + "y")
-
+        for cand in _shared_lemma_candidates(w):
+            _add(cand)
+            for v in _spelling_variants(cand):
+                _add(v)
     return out
 
 
@@ -323,25 +303,37 @@ class _SuggestIndexCache:
             .order_by(WordBankLemma.frequency_rank.asc().nullslast(), WordBankLemma.word.asc())
             .all()
         )
-        # Deduplicate by lowercased word (keep highest-frequency / first sense for crisp suggest list)
-        seen: set[str] = set()
+        # Deduplicate by lowercased word (keep highest-frequency / first sense for crisp suggest list,
+        # while merging Vietnamese meanings across ALL POS senses into meaning_lower)
+        by_word: dict[str, dict[str, Any]] = {}
         built: list[dict[str, Any]] = []
         for r in rows:
             w = (r[1] or "").strip()
             wl = w.lower()
-            if not wl or wl in seen:
+            if not wl:
                 continue
-            seen.add(wl)
-            built.append({
+            meaning_display = ((r[7] or "").strip() or (r[3] or "").strip())
+            meaning_search = f"{(r[7] or '').strip()} {(r[3] or '').strip()}".strip().lower()
+            short_parts = {p.strip().lower() for p in re.split(r"[,;/]", r[7] or "") if p.strip()}
+            if wl in by_word:
+                if meaning_search and meaning_search not in by_word[wl]["meaning_lower"]:
+                    by_word[wl]["meaning_lower"] = f"{by_word[wl]['meaning_lower']} {meaning_search}".strip()
+                by_word[wl]["short_parts"].update(short_parts)
+                continue
+            item = {
                 "lemma_id": r[0],
                 "term": w,
                 "term_lower": wl,
                 "pos": r[2] or "",
-                "meaning": ((r[7] or "").strip() or (r[3] or "").strip()),
+                "meaning": meaning_display,
+                "meaning_lower": meaning_search,
+                "short_parts": short_parts,
                 "cefr": r[4] or "",
                 "rank": r[5] if r[5] is not None else 999999,
                 "source_kind": r[6] or "base",
-            })
+            }
+            by_word[wl] = item
+            built.append(item)
 
         with self._lock:
             self._items = built
@@ -380,12 +372,14 @@ def _lookup_wordbank_sync(
         return None
 
     inferred_pos = infer_pos_from_context(raw_term, context or "") if context else None
+    norm_inferred = _norm_pos(inferred_pos) if inferred_pos else ""
+    pos_matched = bool(norm_inferred and any(_norm_pos(r.pos) == norm_inferred for r in rows))
     cand_order = {c: idx for idx, c in enumerate(candidates)}
 
     def _sort_key(r: WordBankLemma) -> tuple[int, int, int]:
         wl = (r.word or "").strip().lower()
         exact_pen = 0 if wl == norm else 1
-        pos_pen = 0 if (inferred_pos and (r.pos or "").lower() == inferred_pos) else 1
+        pos_pen = 0 if (norm_inferred and _norm_pos(r.pos) == norm_inferred) else 1
         rank = r.frequency_rank if r.frequency_rank is not None else 999999
         return (pos_pen, exact_pen, cand_order.get(wl, 50) * 100000 + rank)
 
@@ -402,7 +396,262 @@ def _lookup_wordbank_sync(
         "source_kind": primary["source_kind"],
         "degraded": False,
         "reason": None,
+        "_pos_mismatch": bool(context and inferred_pos and not pos_matched),
     }
+
+
+def _build_fallback_entry(norm: str, fallback: dict[str, Any]) -> dict[str, Any]:
+    fb_word = fallback.get("lemma") or fallback.get("term") or norm
+    fb_pos = _norm_pos(fallback.get("posTag"))
+    raw_fb_ipa = fallback.get("ipa") or ""
+    raw_fb_ipa_us = fallback.get("ipaUs") or raw_fb_ipa
+    fb_ipa = normalize_to_cambridge_ipa(raw_fb_ipa, accent="uk", word=fb_word) if raw_fb_ipa else ""
+    fb_ipa_us = normalize_to_cambridge_ipa(raw_fb_ipa_us, accent="us", word=fb_word) if raw_fb_ipa_us else fb_ipa
+    return {
+        "lemma_id": None,
+        "word": fb_word,
+        "syllables": syllabify_english_word(fb_word),
+        "syllable_count": count_syllables_from_ipa(fb_ipa or fb_ipa_us),
+        "pos": fb_pos,
+        "ipa": fb_ipa,
+        "ipa_us": fb_ipa_us,
+        "cefr": "",
+        "frequency_rank": None,
+        "meaning_en": fallback.get("definitionEn") or "",
+        "meaning_vi": fallback.get("meaningVi") or "",
+        "example_en": fallback.get("example") or "",
+        "example_vi": fallback.get("exampleVi") or "",
+        "collocations": [],
+        "word_family": [],
+        "synonyms": fallback.get("synonyms") or [],
+        "antonyms": fallback.get("antonyms") or [],
+        "confusables": [],
+        "register": "",
+        "topic_tags": [],
+        "list_tags": [],
+        "source_kind": "fallback",
+        "field_sources": {},
+        "confidence": None,
+        "dataset_version": None,
+    }
+
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _lookup_vietnamese_wordbank_sync(db: Session, norm: str, raw_term: str) -> dict[str, Any] | None:
+    norm_low = norm.lower()
+    esc = _escape_like(norm_low)
+    pattern = f"%{esc}%"
+    short_col = func.lower(WordBankLemma.short_meaning_vi)
+    # Normalize delimiters (;, /) and surrounding spaces in SQL so part-exact matching matches re.split(r"[,;/]", ...)
+    norm_short = func.replace(
+        func.replace(
+            func.replace(
+                func.replace(short_col, ";", ","),
+                "/",
+                ",",
+            ),
+            " ,",
+            ",",
+        ),
+        ", ",
+        ",",
+    )
+    wrapped_short = literal(",").op("||")(func.trim(norm_short)).op("||")(literal(","))
+    exact_priority = case(
+        (func.trim(short_col) == norm_low, 0),
+        (wrapped_short.like(f"%,{esc},%", escape="\\"), 1),
+        else_=2,
+    )
+    rows: list[WordBankLemma] = (
+        db.query(WordBankLemma)
+        .filter(
+            WordBankLemma.status == "published",
+            (WordBankLemma.short_meaning_vi.ilike(pattern, escape="\\"))
+            | (WordBankLemma.meaning_vi.ilike(pattern, escape="\\")),
+        )
+        .order_by(
+            exact_priority.asc(),
+            WordBankLemma.frequency_rank.asc().nullslast(),
+            WordBankLemma.word.asc(),
+        )
+        .limit(50)
+        .all()
+    )
+    if not rows:
+        return None
+
+    def _vi_rank(r: WordBankLemma) -> tuple[int, int, str]:
+        short_vi = (getattr(r, "short_meaning_vi", None) or "").strip().lower()
+        parts = [p.strip() for p in re.split(r"[,;/]", short_vi) if p.strip()]
+        exact_short = 0 if (short_vi == norm_low or norm_low in parts) else (1 if norm_low in short_vi else 2)
+        rank = r.frequency_rank if r.frequency_rank is not None else 999999
+        return (exact_short, rank, (r.word or "").lower())
+
+    rows.sort(key=_vi_rank)
+    serialized = [_serialize_lemma(r) for r in rows[:5]]
+    primary = serialized[0]
+    return {
+        "found": True,
+        "term": raw_term,
+        "matched_word": primary["word"],
+        "primary_lemma_id": primary["lemma_id"],
+        "inferred_pos": None,
+        "entries": serialized,
+        "source_kind": primary["source_kind"],
+        "degraded": False,
+        "reason": "vi_match",
+    }
+
+
+_SENSE_STOPWORDS = frozenset({
+    "a", "an", "the", "of", "to", "in", "on", "at", "for", "by", "with", "from",
+    "or", "and", "as", "is", "are", "be", "not", "that", "which", "who", "its", "one",
+    "something", "someone", "person", "thing", "especially", "used", "into",
+})
+
+
+def _sense_content_tokens(text: str) -> set[str]:
+    return {
+        w for w in re.findall(r"[a-z]{3,}", (text or "").lower())
+        if w not in _SENSE_STOPWORDS
+    }
+
+
+def _is_similar_sense(a: str, b: str) -> bool:
+    na = re.sub(r"[^a-z0-9]+", " ", (a or "").lower()).strip()
+    nb = re.sub(r"[^a-z0-9]+", " ", (b or "").lower()).strip()
+    if not na or not nb:
+        return False
+    if na == nb or na in nb or nb in na:
+        return True
+    ta = _sense_content_tokens(na)
+    tb = _sense_content_tokens(nb)
+    if not ta or not tb:
+        return False
+    overlap = len(ta & tb)
+    if overlap < 2:
+        return False
+    union = len(ta | tb)
+    return (overlap / union) >= 0.6
+
+
+def _attach_distinct_english_senses(
+    entries: list[dict[str, Any]],
+    raw_senses: list[dict[str, str]],
+    target_word: str = "",
+    max_per_entry: int = 4,
+) -> None:
+    if not entries or not raw_senses:
+        return
+    target_lower = (target_word or "").strip().lower()
+    for entry in entries:
+        entry_word = (entry.get("word") or "").strip().lower()
+        if target_lower and entry_word and entry_word != target_lower:
+            continue
+        pos = _norm_pos(entry.get("pos"))
+        primary_en = (entry.get("meaning_en") or "").strip()
+        senses_out: list[dict[str, str]] = []
+        if primary_en:
+            senses_out.append({"definition": primary_en, "example": ""})
+        for s in raw_senses:
+            if len(senses_out) >= max_per_entry:
+                break
+            s_pos = _norm_pos(s.get("pos"))
+            if pos and s_pos and s_pos != pos:
+                continue
+            defn = (s.get("definition") or "").strip()
+            if not defn or len(defn) < 6:
+                continue
+            if any(_is_similar_sense(defn, existing["definition"]) for existing in senses_out):
+                continue
+            senses_out.append({
+                "definition": defn,
+                "example": (s.get("example") or "").strip(),
+            })
+        if len(senses_out) > 1:
+            entry["english_senses"] = senses_out
+
+
+async def _enrich_hit_with_senses(hit: dict[str, Any], norm: str) -> None:
+    if not hit.get("entries"):
+        return
+    target_word = hit.get("matched_word") or norm
+    try:
+        raw_senses = await asyncio.wait_for(
+            get_all_senses(target_word, timeout=1.8),
+            timeout=2.0,
+        )
+    except Exception:
+        hit["senses_degraded"] = True
+        return
+    if raw_senses is None:
+        hit["senses_degraded"] = True
+        return
+    _attach_distinct_english_senses(hit["entries"], raw_senses, target_word=target_word)
+
+
+_RICH_GEN_LIMITS_PER_MINUTE = {"admin": 120, "user": 20, "guest": 8}
+_RICH_GEN_WINDOW_SECONDS = 60
+
+
+def _allow_rich_llm_generation(request: Request) -> bool:
+    """Strict rate limit for uncached LLM rich generation (cached DB hits remain unlimited)."""
+    payload = get_authenticated_user_payload(request)
+    if payload and payload.get("sub"):
+        if payload.get("role") == "admin":
+            return not limiter.is_rate_limited(
+                f"admin:{payload['sub']}:dict_rich_gen",
+                _RICH_GEN_LIMITS_PER_MINUTE["admin"],
+                _RICH_GEN_WINDOW_SECONDS,
+            )
+        return not limiter.is_rate_limited(
+            f"user:{payload['sub']}:dict_rich_gen",
+            _RICH_GEN_LIMITS_PER_MINUTE["user"],
+            _RICH_GEN_WINDOW_SECONDS,
+        )
+    ip = resolve_client_ip(request)
+    return not limiter.is_rate_limited(
+        f"guest:{ip}:dict_rich_gen",
+        _RICH_GEN_LIMITS_PER_MINUTE["guest"],
+        _RICH_GEN_WINDOW_SECONDS,
+    )
+
+
+async def _attach_rich_entry(request: Request, db: Session, hit: dict[str, Any], norm: str) -> None:
+    if not hit.get("entries"):
+        return
+    target_word = (hit.get("matched_word") or norm or "").strip()
+    if not target_word:
+        return
+    rich = await get_or_generate_rich_entry(
+        db,
+        target_word,
+        seed_entries=hit.get("entries"),
+        allow_generate_fn=lambda: _allow_rich_llm_generation(request),
+    )
+    if rich is not None:
+        hit["rich_entry"] = rich
+    else:
+        hit["rich_degraded"] = True
+
+
+async def _attach_optional_enrichments(
+    request: Request,
+    db: Session,
+    hit: dict[str, Any],
+    norm: str,
+    include_rich: bool,
+    include_senses: bool,
+    allow_senses: bool = True,
+) -> None:
+    if include_rich:
+        await _attach_rich_entry(request, db, hit, norm)
+    # Honor include_senses both standalone and as fallback when include_rich degrades
+    if allow_senses and include_senses and (not include_rich or hit.get("rich_degraded")):
+        await _enrich_hit_with_senses(hit, norm)
 
 
 @router.get("/lookup")
@@ -410,6 +659,8 @@ async def dict_lookup(
     request: Request,
     term: str = Query(..., min_length=1, max_length=120, description="Word or short phrase to look up"),
     context: str | None = Query(None, max_length=500, description="Optional surrounding sentence for POS/sense ranking"),
+    include_senses: bool = Query(False, description="Include distinct secondary English senses from Wiktionary"),
+    include_rich: bool = Query(False, description="Include AI-enriched permanently cached multi-POS bilingual entry"),
     db: Session = Depends(get_db),
 ):
     await asyncio.to_thread(_check_dict_lookup_rate_limit, request)
@@ -418,59 +669,76 @@ async def dict_lookup(
     if not norm:
         return {"found": False, "term": raw_term, "primary_lemma_id": None, "entries": [], "source_kind": "none", "degraded": False, "reason": "empty_term"}
 
+    if _has_vietnamese_diacritics(norm):
+        vi_hit = await asyncio.to_thread(_lookup_vietnamese_wordbank_sync, db, norm, raw_term)
+        if vi_hit is not None:
+            await _attach_optional_enrichments(
+                request,
+                db,
+                vi_hit,
+                vi_hit.get("matched_word") or norm,
+                include_rich,
+                include_senses,
+                allow_senses=False,
+            )
+            return vi_hit
+        return {"found": False, "term": raw_term, "primary_lemma_id": None, "entries": [], "source_kind": "none", "degraded": False, "reason": "not_found"}
+
     candidates = _candidate_lemmas(norm)
     hit = await asyncio.to_thread(_lookup_wordbank_sync, db, norm, raw_term, candidates, context)
     if hit is not None:
+        pos_mismatch = hit.pop("_pos_mismatch", False)
+        if not pos_mismatch:
+            await _attach_optional_enrichments(request, db, hit, norm, include_rich, include_senses)
+            return hit
+        # WordBank lacks the POS implied by context (e.g. "to book" when WordBank only has "book (n)"):
+        # run live context lookup and promote it ONLY if its POS matches inferred_pos.
+        try:
+            ctx_fb = await lookup_word_with_context(norm, context or "")
+        except Exception as exc:
+            logger.debug("Context POS fallback failed for %s: %s", norm, exc)
+            ctx_fb = None
+        if isinstance(ctx_fb, dict) and ctx_fb.get("ok") is True and (ctx_fb.get("meaningVi") or ctx_fb.get("definitionEn")):
+            fb_entry = _build_fallback_entry(norm, ctx_fb)
+            if fb_entry["pos"] and _norm_pos(fb_entry["pos"]) == _norm_pos(hit.get("inferred_pos")):
+                res = {
+                    "found": True,
+                    "term": raw_term,
+                    "matched_word": fb_entry["word"],
+                    "primary_lemma_id": None,
+                    "inferred_pos": hit.get("inferred_pos") or fb_entry["pos"] or None,
+                    "entries": [fb_entry, *hit["entries"]],
+                    "source_kind": "fallback",
+                    "degraded": True,
+                    "reason": "context_pos_fallback",
+                }
+                await _attach_optional_enrichments(
+                    request, db, res, norm, include_rich, include_senses, allow_senses=False
+                )
+                return res
+        await _attach_optional_enrichments(request, db, hit, norm, include_rich, include_senses)
         return hit
 
     # WordBank miss -> log to dict_misses & run deterministic zero-AI fallback
     await asyncio.to_thread(_record_miss, db, norm, raw_term)
     fallback = await lookup_word_with_context(norm, context or "")
     if isinstance(fallback, dict) and fallback.get("ok") is True:
-        fb_word = fallback.get("lemma") or fallback.get("term") or norm
-        fb_pos = fallback.get("posTag") or ""
-        raw_fb_ipa = fallback.get("ipa") or ""
-        raw_fb_ipa_us = fallback.get("ipaUs") or raw_fb_ipa
-        fb_ipa = normalize_to_cambridge_ipa(raw_fb_ipa, accent="uk", word=fb_word) if raw_fb_ipa else ""
-        fb_ipa_us = normalize_to_cambridge_ipa(raw_fb_ipa_us, accent="us", word=fb_word) if raw_fb_ipa_us else fb_ipa
-        fallback_entry = {
-            "lemma_id": None,
-            "word": fb_word,
-            "syllables": syllabify_english_word(fb_word),
-            "syllable_count": count_syllables_from_ipa(fb_ipa or fb_ipa_us),
-            "pos": fb_pos,
-            "ipa": fb_ipa,
-            "ipa_us": fb_ipa_us,
-            "cefr": "",
-            "frequency_rank": None,
-            "meaning_en": fallback.get("definitionEn") or "",
-            "meaning_vi": fallback.get("meaningVi") or "",
-            "example_en": fallback.get("example") or "",
-            "example_vi": fallback.get("exampleVi") or "",
-            "collocations": [],
-            "word_family": [],
-            "synonyms": fallback.get("synonyms") or [],
-            "antonyms": fallback.get("antonyms") or [],
-            "confusables": [],
-            "register": "",
-            "topic_tags": [],
-            "list_tags": [],
-            "source_kind": "fallback",
-            "field_sources": {},
-            "confidence": None,
-            "dataset_version": None,
-        }
-        return {
+        fallback_entry = _build_fallback_entry(norm, fallback)
+        res = {
             "found": True,
             "term": raw_term,
             "matched_word": fallback_entry["word"],
             "primary_lemma_id": None,
-            "inferred_pos": fb_pos or None,
+            "inferred_pos": fallback_entry["pos"] or None,
             "entries": [fallback_entry],
             "source_kind": "fallback",
             "degraded": True,
             "reason": "fallback_live",
         }
+        await _attach_optional_enrichments(
+            request, db, res, norm, include_rich, include_senses, allow_senses=False
+        )
+        return res
 
     err_reason = (fallback.get("errorCode") if isinstance(fallback, dict) else None) or "not_found"
     return {
@@ -497,17 +765,28 @@ def dict_suggest(
     items = _suggest_cache.get_items(db)
     prefix_hits: list[dict[str, Any]] = []
     substr_hits: list[dict[str, Any]] = []
+    vi_exact: list[dict[str, Any]] = []
+    vi_substr: list[dict[str, Any]] = []
+    is_vi = _has_vietnamese_diacritics(ql)
 
     for it in items:
         tl = it["term_lower"]
-        if tl.startswith(ql):
+        if is_vi:
+            if len(ql) >= 2:
+                if ql in it.get("short_parts", ()):
+                    vi_exact.append(it)
+                    if len(vi_exact) >= limit:
+                        break
+                elif ql in it.get("meaning_lower", "") and len(vi_substr) < limit:
+                    vi_substr.append(it)
+        elif tl.startswith(ql):
             prefix_hits.append(it)
             if len(prefix_hits) >= limit:
                 break
         elif len(ql) >= 2 and ql in tl and len(substr_hits) < limit:
             substr_hits.append(it)
 
-    merged = (prefix_hits + substr_hits)[:limit]
+    merged = ((vi_exact + vi_substr) if is_vi else (prefix_hits + substr_hits))[:limit]
     return {
         "items": [
             {

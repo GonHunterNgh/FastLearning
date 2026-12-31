@@ -13,6 +13,7 @@ import secrets
 import threading
 import time
 from typing import Any
+from urllib.parse import urlparse
 
 from auth import (
     create_extension_token,
@@ -31,7 +32,7 @@ from middleware.rate_limiter import (
     resolve_client_ip,
 )
 from models import ExtensionImport, ExtensionPairCode, Folder, StudySet, User
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from routes.sync_routes import _enqueue_set_words
 from services.context_lookup_service import clean_lookup_term, lookup_word_with_context
 from services.default_library import (
@@ -236,6 +237,20 @@ class ExtensionSetImportRequest(BaseModel):
     cards: list[ExtensionImportCard] = Field(..., min_length=1, max_length=2000)
     folder_id: str | None = None
     source_url: str | None = Field(None, max_length=500)
+
+    @field_validator("source_url")
+    @classmethod
+    def validate_source_url(cls, value: str | None) -> str | None:
+        if not value:
+            return None
+        raw = value.strip()
+        if not raw:
+            return None
+        parsed = urlparse(raw)
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme == "https" and (host == "quizlet.com" or host.endswith(".quizlet.com")):
+            return raw
+        return None
 
 
 @router.get("/sets")

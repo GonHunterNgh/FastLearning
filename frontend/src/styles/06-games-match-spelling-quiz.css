@@ -764,7 +764,7 @@
 
   /* Chống iOS Safari tự phóng to trang khi focus input có font-size < 16px.
      Giữ nguyên màn hình: mọi ô nhập trên mobile phải >= 16px. */
-  .form-input:not(.terms-search-input),
+  .form-input:not(.terms-search-input):not(select),
   .form-textarea,
   .input-field {
     font-size: 16px;
@@ -772,7 +772,8 @@
   }
 
   .form-select,
-  select {
+  select,
+  select.form-input {
     min-height: 44px;
     padding: 9px 36px 9px 12px;
   }

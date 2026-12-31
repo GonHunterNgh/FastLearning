@@ -100,6 +100,7 @@ export default function WorkspaceSidebar({
 
           <button
             type="button"
+            data-tour="nav-catalog"
             className={`quizlet-sidebar-item quizlet-sidebar-nav-item ${subView === 'catalog' ? 'active' : ''}`}
             aria-current={subView === 'catalog' ? 'page' : undefined}
             onClick={() => onSwitchTab?.('catalog')}
@@ -113,6 +114,7 @@ export default function WorkspaceSidebar({
 
           <button
             type="button"
+            data-tour="nav-my-sets"
             className={`quizlet-sidebar-item quizlet-sidebar-nav-item ${isMySetsView ? 'active' : ''}`}
             aria-current={isMySetsView ? 'page' : undefined}
             onClick={() => onSwitchTab?.('my_sets')}
@@ -124,6 +126,7 @@ export default function WorkspaceSidebar({
 
           <button
             type="button"
+            data-tour="nav-dictionary"
             className={`quizlet-sidebar-item quizlet-sidebar-nav-item ${subView === 'dictionary' ? 'active' : ''}`}
             aria-current={subView === 'dictionary' ? 'page' : undefined}
             onClick={() => onSwitchTab?.('dictionary')}
@@ -132,17 +135,16 @@ export default function WorkspaceSidebar({
             <span className="quizlet-sidebar-folder-name">Từ điển</span>
           </button>
 
-          {typeof onOpenFeedback === 'function' && (
-            <button
-              type="button"
-              className="quizlet-sidebar-item quizlet-sidebar-nav-item"
-              onClick={onOpenFeedback}
-              title="Gửi góp ý, báo lỗi hoặc đề xuất tính năng mới"
-            >
-              <MessageSquare size={17} strokeWidth={1.85} aria-hidden="true" />
-              <span className="quizlet-sidebar-folder-name">Góp ý</span>
-            </button>
-          )}
+          <button
+            type="button"
+            className={`quizlet-sidebar-item quizlet-sidebar-nav-item ${subView === 'feedback' ? 'active' : ''}`}
+            aria-current={subView === 'feedback' ? 'page' : undefined}
+            onClick={() => onSwitchTab?.('feedback')}
+            title="Xem lỗi & góp ý từ cộng đồng hoặc gửi báo lỗi mới"
+          >
+            <MessageSquare size={17} strokeWidth={1.85} aria-hidden="true" />
+            <span className="quizlet-sidebar-folder-name">Lỗi &amp; Góp ý</span>
+          </button>
         </nav>
 
         {!isGuest && (

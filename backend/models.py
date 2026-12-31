@@ -61,6 +61,10 @@ class StudyPreference(Base):
 
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     daily_new_limit = Column(Integer, nullable=False, default=20)
+    learning_goal = Column(String(32), nullable=True)
+    current_level = Column(String(32), nullable=True)
+    target_level = Column(String(32), nullable=True)
+    onboarding_guide_version = Column(Integer, nullable=False, default=0)
 
     user = relationship("User", back_populates="study_preference")
 
@@ -159,6 +163,7 @@ class Feedback(Base):
     message = Column(Text, nullable=False)
     context_info = Column(Text, nullable=True, default="{}") # JSON metadata (UA, platform)
     status = Column(String(20), nullable=False, default="open") # "open" | "resolved"
+    is_public = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime, default=utcnow)
 
     user = relationship("User", back_populates="feedbacks")
@@ -336,6 +341,17 @@ class DictMiss(Base):
     hit_count = Column(Integer, nullable=False, default=1)
     last_seen_at = Column(DateTime, default=utcnow, nullable=False, index=True)
     resolved_lemma_id = Column(String(120), nullable=True)
+
+
+class DictRichCache(Base):
+    """Permanent DB cache for AI-enriched multi-POS, per-sense bilingual dictionary entries."""
+    __tablename__ = "dict_rich_cache"
+
+    word_norm = Column(String(120), primary_key=True)
+    schema_version = Column(Integer, nullable=False, default=1)
+    payload_json = Column(Text, nullable=False)
+    model_used = Column(String(80), nullable=True, default="")
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 
 
 class LibrarySet(Base):

@@ -313,6 +313,18 @@ test('TDD: lỗi tra từ không hỗ trợ lưu thô sẽ ẩn kết quả cũ'
   assert.match(h.el('quick-error-msg').textContent, /Mất mạng/);
 });
 
+test('Review fix: stale target in loadSets persists SET_TARGET reset to default', async () => {
+  const h = loadPopup({
+    router: baseRouter({
+      TARGET_GET: () => ({ ok: true, setId: 'deleted-set-id', setTitle: 'Deleted', recentIds: [] }),
+    }),
+  });
+  await openMainView(h);
+  const resetMsg = h.sent.find((m) => m.type === 'SET_TARGET' && m.setId === '');
+  assert.ok(resetMsg, 'popup phải persist SET_TARGET về mặc định khi phát hiện bộ đã bị xoá');
+  assert.match(h.el('set-msg').textContent, /không còn tồn tại/i);
+});
+
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const extensionDir = path.join(repoRoot, 'extension');
 const extensionPublicDir = path.join(repoRoot, 'frontend', 'public', 'extension');

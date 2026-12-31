@@ -1,4 +1,5 @@
 import { playAudio, stopAudio } from './api.js';
+import { getAuthToken } from './auth.js';
 import {
   parseCardTerm,
   parseDefinitionContent,
@@ -61,6 +62,17 @@ export function getCardVietnameseMeaning(card) {
 }
 
 const MEDIA_SESSION_ACTIONS = ['play', 'pause', 'nexttrack', 'previoustrack', 'stop'];
+const SPEAK_VI_STORAGE_KEY = 'quizfast_handsfree_speak_vi_v1';
+const VI_BLOB_CACHE_MAX = 40;
+
+function readSpeakMeaningPref() {
+  try {
+    if (typeof localStorage === 'undefined') return true;
+    const raw = localStorage.getItem(SPEAK_VI_STORAGE_KEY);
+    if (raw === 'false') return false;
+  } catch (_) {}
+  return true;
+}
 
 export class AudioPlayerEngine {
   constructor() {
@@ -81,6 +93,12 @@ export class AudioPlayerEngine {
     // Active-Recall Audio Mode: EN headword -> pause N seconds -> VI meaning & example -> next
     this.activeRecallMode = false;
     this.recallPauseMs = 3000;
+    // Speak Vietnamese meaning via server Vietnamese TTS (with Web Speech fallback), Hands-Free only
+    this.speakMeaningEnabled = readSpeakMeaningPref();
+    this._viAudio = null;
+    this._viBlobCache = new Map();
+    this._viInFlight = new Map();
+    this._destroyed = false;
 
     // Screen Wake Lock
     this.wakeLockEnabled = false;
@@ -123,11 +141,21 @@ export class AudioPlayerEngine {
   }
 
   destroy() {
+    this._destroyed = true;
     this.stop();
+    this._stopVietnameseSpeech();
+    if (this._viAudio) {
+      try { this._viAudio.removeAttribute?.('src'); this._viAudio.src = ''; } catch (_) {}
+    }
     if (typeof document !== 'undefined' && this.handleVisibilityChange) {
       document.removeEventListener('visibilitychange', this.handleVisibilityChange);
       this.handleVisibilityChange = null;
     }
+    for (const url of this._viBlobCache.values()) {
+      try { URL.revokeObjectURL(url); } catch (_) {}
+    }
+    this._viBlobCache.clear();
+    this._viInFlight.clear();
     this.listeners.clear();
   }
 
@@ -257,6 +285,14 @@ export class AudioPlayerEngine {
       clearTimeout(this._speechTimeoutId);
       this._speechTimeoutId = null;
     }
+    if (this._viAudio) {
+      try {
+        this._viAudio.onended = null;
+        this._viAudio.onerror = null;
+        this._viAudio.pause();
+        this._viAudio.currentTime = 0;
+      } catch (_) {}
+    }
     try {
       if (typeof window !== 'undefined' && window.speechSynthesis && typeof window.speechSynthesis.cancel === 'function') {
         window.speechSynthesis.cancel();
@@ -269,23 +305,164 @@ export class AudioPlayerEngine {
     }
   }
 
-  _speakVietnameseMeaning(text, gen) {
+  _fetchVietnameseAudioUrl(text) {
+    const clean = typeof text === 'string' ? text.trim().slice(0, 280) : '';
+    if (!clean || typeof fetch !== 'function' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+      return Promise.resolve(null);
+    }
+    if (this._viBlobCache.has(clean)) {
+      const url = this._viBlobCache.get(clean);
+      // Refresh LRU order
+      this._viBlobCache.delete(clean);
+      this._viBlobCache.set(clean, url);
+      return Promise.resolve(url);
+    }
+    if (this._viInFlight.has(clean)) {
+      return this._viInFlight.get(clean);
+    }
+
+    const headers = { 'Content-Type': 'application/json' };
+    try {
+      const token = getAuthToken();
+      if (token) headers.Authorization = `Bearer ${token}`;
+    } catch (_) {}
+
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const fetchTimeoutId = controller
+      ? setTimeout(() => {
+          try { controller.abort(); } catch (_) {}
+        }, 6000)
+      : null;
+    fetchTimeoutId?.unref?.();
+
+    const promise = fetch('/api/tts', {
+      method: 'POST',
+      headers,
+      signal: controller?.signal,
+      body: JSON.stringify({
+        text: clean,
+        voice: 'vi-female',
+        emotion: 'natural',
+        purpose: 'hands_free_meaning',
+      }),
+    })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        const ct = String(res.headers?.get?.('content-type') || '');
+        if (ct && !ct.includes('audio')) return null;
+        const blob = await res.blob();
+        if (this._destroyed || !blob || blob.size < 256) return null;
+        const blobUrl = URL.createObjectURL(blob);
+        if (this._viBlobCache.size >= VI_BLOB_CACHE_MAX) {
+          const activeSrc = this._viAudio?.src || '';
+          for (const [k, u] of this._viBlobCache.entries()) {
+            if (u !== activeSrc) {
+              this._viBlobCache.delete(k);
+              try { URL.revokeObjectURL(u); } catch (_) {}
+              break;
+            }
+          }
+        }
+        this._viBlobCache.set(clean, blobUrl);
+        return blobUrl;
+      })
+      .catch(() => null)
+      .finally(() => {
+        if (fetchTimeoutId) clearTimeout(fetchTimeoutId);
+        this._viInFlight.delete(clean);
+      });
+
+    this._viInFlight.set(clean, promise);
+    return promise;
+  }
+
+  _prefetchVietnameseMeaning(card) {
+    if (!this.speakMeaningEnabled) return;
+    const meaning = getCardVietnameseMeaning(card);
+    if (meaning) {
+      this._fetchVietnameseAudioUrl(meaning).catch(() => {});
+    }
+  }
+
+  _playVietnameseAudioUrl(url, gen) {
+    if (!url || !this.isPlaying || gen !== this._runGen || typeof Audio === 'undefined') {
+      return Promise.resolve(false);
+    }
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (ok) => {
+        if (settled) return;
+        settled = true;
+        if (this._speechTimeoutId) {
+          clearTimeout(this._speechTimeoutId);
+          this._speechTimeoutId = null;
+        }
+        if (this._speechResolve === done) {
+          this._speechResolve = null;
+        }
+        resolve(ok);
+      };
+
+      this._stopVietnameseSpeech();
+      this._speechResolve = () => done(true);
+
+      try {
+        if (!this._viAudio) {
+          this._viAudio = new Audio();
+        }
+        const audio = this._viAudio;
+        audio.src = url;
+        audio.onended = () => done(true);
+        audio.onerror = () => done(false);
+        this._speechTimeoutId = setTimeout(() => {
+          try {
+            audio.onended = null;
+            audio.onerror = null;
+            audio.pause();
+            audio.currentTime = 0;
+          } catch (_) {}
+          done(true);
+        }, 18000);
+        this._speechTimeoutId?.unref?.();
+
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch(() => done(false));
+        }
+      } catch (_) {
+        done(false);
+      }
+    });
+  }
+
+  async _speakVietnameseMeaning(text, gen) {
     const clean = typeof text === 'string' ? text.trim() : '';
     if (!clean || !this.isPlaying || gen !== this._runGen) {
-      return Promise.resolve();
+      return;
     }
     if (typeof this.speakMeaningHandler === 'function') {
-      return Promise.resolve(this.speakMeaningHandler(clean, gen)).catch(() => {});
+      await Promise.resolve(this.speakMeaningHandler(clean, gen)).catch(() => {});
+      return;
     }
+
+    // 1. Primary: Server-side Vietnamese AI TTS MP3 (works on lock screen, cached on disk)
+    const audioUrl = await this._fetchVietnameseAudioUrl(clean);
+    if (!this.isPlaying || gen !== this._runGen) return;
+    if (audioUrl) {
+      const played = await this._playVietnameseAudioUrl(audioUrl, gen);
+      if (played) return;
+    }
+
+    // 2. Fallback: Browser Web Speech API vi-VN (when server Vietnamese TTS is offline/unavailable)
     if (
       typeof window === 'undefined' ||
       !window.speechSynthesis ||
       typeof SpeechSynthesisUtterance === 'undefined'
     ) {
-      return Promise.resolve();
+      return;
     }
 
-    return new Promise((resolve) => {
+    await new Promise((resolve) => {
       let settled = false;
       const done = () => {
         if (settled) return;
@@ -371,6 +548,7 @@ export class AudioPlayerEngine {
       exampleDelayMs: this.exampleDelayMs,
       activeRecallMode: this.activeRecallMode,
       recallPauseMs: this.recallPauseMs,
+      speakMeaningEnabled: this.speakMeaningEnabled,
       wakeLockEnabled: this.wakeLockEnabled,
       isWakeLockActive: this.isWakeLockActive,
       wakeLockSupported: this.isWakeLockSupported(),
@@ -406,6 +584,23 @@ export class AudioPlayerEngine {
     this.headwordDelayMs = Math.round(s * 750); // e.g. 1s -> 750ms, 2s -> 1500ms, 3s -> 2250ms
     this.exampleDelayMs = Math.round(s * 1000); // e.g. 1s -> 1000ms, 2s -> 2000ms, 3s -> 3000ms
     this.notify();
+  }
+
+  setSpeakMeaningEnabled(enabled = true) {
+    this.speakMeaningEnabled = Boolean(enabled);
+    if (!this.speakMeaningEnabled) {
+      this._stopVietnameseSpeech();
+    }
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(SPEAK_VI_STORAGE_KEY, String(this.speakMeaningEnabled));
+      }
+    } catch (_) {}
+    this.notify();
+  }
+
+  toggleSpeakMeaning() {
+    this.setSpeakMeaningEnabled(!this.speakMeaningEnabled);
   }
 
   setActiveRecallMode(enabled = true) {
@@ -646,6 +841,13 @@ export class AudioPlayerEngine {
     if (audioEngine && typeof audioEngine.onCardChange === 'function') {
       audioEngine.onCardChange(index, this.cards.slice(index + 1));
     }
+    // Prefetch Vietnamese meaning MP3 for current & next card while English headword plays (0ms wait)
+    if (this.speakMeaningEnabled) {
+      this._prefetchVietnameseMeaning(card);
+      if (this.cards[index + 1]) {
+        this._prefetchVietnameseMeaning(this.cards[index + 1]);
+      }
+    }
 
     // 1. PHÁT HEADWORD TIẾNG ANH
     if (headword) {
@@ -666,19 +868,30 @@ export class AudioPlayerEngine {
       const completedRecall = await this.wait(this.recallPauseMs);
       if (!completedRecall || !this.isPlaying || gen !== this._runGen) return;
 
-      // 2B. ĐỌC NGHĨA TIẾNG VIỆT (Web Speech API vi-VN — 0đ API cost)
-      if (meaning) {
+      // 2B. ĐỌC NGHĨA TIẾNG VIỆT (Server Vietnamese TTS MP3, fallback Web Speech) — tôn trọng công tắc speakMeaningEnabled
+      if (this.speakMeaningEnabled && meaning) {
         this.phase = 'meaning';
         this.notify();
         await this._speakVietnameseMeaning(meaning, gen);
         if (!this.isPlaying || gen !== this._runGen) return;
       }
     } else {
-      // 2. NGHỈ SAU HEADWORD (1.5s hoặc theo delaySpeed)
+      // 2. NGHỈ NGẮN SAU HEADWORD
       this.phase = 'pause_headword';
       this.notify();
-      const completedPause = await this.wait(this.headwordDelayMs);
+      const completedPause = await this.wait(this.speakMeaningEnabled && meaning ? Math.min(700, this.headwordDelayMs) : this.headwordDelayMs);
       if (!completedPause || !this.isPlaying || gen !== this._runGen) return;
+
+      // 2B. ĐỌC NGHĨA TIẾNG VIỆT (khi bật Đọc nghĩa tiếng Việt ở chế độ Nghe rảnh tay)
+      if (this.speakMeaningEnabled && meaning) {
+        this.phase = 'meaning';
+        this.notify();
+        await this._speakVietnameseMeaning(meaning, gen);
+        if (!this.isPlaying || gen !== this._runGen) return;
+
+        const completedMeaningPause = await this.wait(Math.min(700, this.headwordDelayMs));
+        if (!completedMeaningPause || !this.isPlaying || gen !== this._runGen) return;
+      }
     }
 
     // 3. PHÁT CÂU VÍ DỤ (NẾU CÓ)

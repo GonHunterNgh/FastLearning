@@ -4,7 +4,7 @@ const UI = globalThis.QuizFastUI || {
   DEFAULT_FOLDER_NAME: 'Sổ tay Extension',
   DEFAULT_SET_TITLE: 'Từ lưu nhanh',
   ICONS: { speaker: '', speakerSm: '', folder: '', chevronDown: '' },
-  escapeHtml: (s) => String(s || ''),
+  escapeHtml: (s) => String(s || '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch])),
   applyTheme: () => 'light',
   formatDestinationParts: (t) => ({ folderName: 'Sổ tay Extension', setTitle: t?.setTitle || 'Từ lưu nhanh' }),
   mountDestinationPicker: null,
@@ -98,13 +98,14 @@ function syncPicker() {
       container: host,
       ...props,
       onSelect: async (choice) => {
-        target = {
+        const nextTarget = {
           setId: choice.setId || '',
           setTitle: choice.setTitle || UI.DEFAULT_SET_TITLE,
           folderName: choice.folderName || '',
         };
-        const res = await request({ type: 'SET_TARGET', ...target });
+        const res = await request({ type: 'SET_TARGET', ...nextTarget });
         if (res?.ok) {
+          target = nextTarget;
           if (Array.isArray(res.recentIds)) recentIds = res.recentIds;
           updateTarget();
           if ($('set-msg')) $('set-msg').textContent = '';
@@ -117,9 +118,14 @@ function syncPicker() {
         const res = await request({ type: 'SET_CREATE', title, folderId: folderId || null });
         if (res?.ok && res.set) {
           const folder = folders.find((f) => (res.set.folderIds || []).includes(f.id));
-          target = { setId: res.set.id, setTitle: res.set.title, folderName: folder?.name || '' };
-          const setRes = await request({ type: 'SET_TARGET', ...target });
-          if (Array.isArray(setRes?.recentIds)) recentIds = setRes.recentIds;
+          const nextTarget = { setId: res.set.id, setTitle: res.set.title, folderName: folder?.name || '' };
+          const setRes = await request({ type: 'SET_TARGET', ...nextTarget });
+          if (!setRes?.ok) {
+            await loadSets();
+            return { ok: false, error: setRes?.error || 'Đã tạo bộ nhưng chưa chọn được làm nơi lưu.' };
+          }
+          target = nextTarget;
+          if (Array.isArray(setRes.recentIds)) recentIds = setRes.recentIds;
           await loadSets();
           closePicker();
           return { ok: true };
@@ -168,11 +174,15 @@ async function loadSets() {
   }
   const stale = Boolean(target.setId && !lastSets.some((s) => s.id === target.setId));
   if (stale) {
-    target = {
+    const fallbackTarget = {
       setId: '',
       setTitle: defaultTarget?.setTitle || UI.DEFAULT_SET_TITLE,
       folderName: defaultTarget?.folderName || UI.DEFAULT_FOLDER_NAME,
     };
+    const persistRes = await request({ type: 'SET_TARGET', ...fallbackTarget });
+    if (seq !== sessionSeq) return;
+    target = fallbackTarget;
+    if (Array.isArray(persistRes?.recentIds)) recentIds = persistRes.recentIds;
   }
   updateTarget();
   syncPicker();

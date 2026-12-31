@@ -8,7 +8,7 @@
  * 3. Nâng cấp âm thanh phát âm đa tầng (dictionary MP3 -> QuizFast TTS -> Web Speech API).
  * 4. Tra từ & quản lý bộ từ trực tiếp trong ô popup.
  */
-import { lemmaCandidates, synthesizeInflectionIpa } from './linguistics.js';
+import { lemmaCandidates, synthesizeInflectionIpa, hasVietnameseDiacritics } from './linguistics.js';
 
 const DICT_API = 'https://api.dictionaryapi.dev/api/v2/entries/en/';
 const MYMEMORY_API = 'https://api.mymemory.translated.net/get';
@@ -81,10 +81,10 @@ function escapeRegex(s) {
   return String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-async function translateGtx(text, timeoutMs = FETCH_TIMEOUT_MS) {
+async function translateGtx(text, timeoutMs = FETCH_TIMEOUT_MS, sl = 'en', tl = 'vi') {
   const clean = String(text || '').replace(/\s+/g, ' ').trim();
   if (!clean) return '';
-  const url = `${GTX_API}?client=gtx&sl=en&tl=vi&dt=t&q=${encodeURIComponent(clean.slice(0, 500))}`;
+  const url = `${GTX_API}?client=gtx&sl=${sl}&tl=${tl}&dt=t&q=${encodeURIComponent(clean.slice(0, 500))}`;
   const { status, data } = await fetchJson(url, timeoutMs);
   if (status !== 200 || !Array.isArray(data) || !Array.isArray(data[0])) {
     return '';
@@ -350,10 +350,12 @@ function mapQuizFastDictEntry(rawText, contextSentence, data) {
   }
   const lemma = primary.word || rawText;
   const posTag = primary.pos || 'other';
-  const inflectedIpa =
-    rawText.toLowerCase() !== String(lemma).toLowerCase()
-      ? synthesizeInflectionIpa(lemma, rawText, primary.ipa)
-      : null;
+  const isInflected = rawText.toLowerCase() !== String(lemma).toLowerCase();
+  const baseIpa = primary.ipa || primary.ipa_us || '';
+  // Prefer empty IPA over misleading base-word IPA when inflection synthesis fails (e.g. "went" vs "go").
+  const resolvedIpa = isInflected
+    ? (synthesizeInflectionIpa(lemma, rawText, baseIpa) || '')
+    : baseIpa;
   return {
     ok: true,
     mode: 'word',
@@ -361,8 +363,8 @@ function mapQuizFastDictEntry(rawText, contextSentence, data) {
     word: lemma,
     lemma,
     lemmaId: primary.lemma_id || null,
-    ipa: inflectedIpa || primary.ipa || primary.ipa_us || '',
-    ipaUs: primary.ipa_us || primary.ipa || '',
+    ipa: resolvedIpa,
+    ipaUs: isInflected ? resolvedIpa : (primary.ipa_us || primary.ipa || ''),
     pos: posTag,
     posTag,
     posLabel: QF_POS_VI_LABELS[posTag] || '',
@@ -529,19 +531,26 @@ async function lookupWord(rawText, contextSentence) {
       posTag: (parsed.posTag && parsed.posTag !== 'other') ? parsed.posTag : (fallbackPosTag || 'other'),
       posLabel: parsed.posLabel || fallbackPosLabel || '',
       example: parsed.example || fallbackExample || cleanContext || '',
-      error: 'Chưa kết nối được nguồn tra từ. Bạn có thể tự nhập nghĩa hoặc bấm Lưu thô.',
+      error: 'Tạm thời chưa tra được từ này. Bạn có thể tự nhập nghĩa hoặc bấm Lưu tạm.',
     };
   }
   const example = (hasContext && exampleVi)
     ? cleanContext
     : (parsed.example || fallbackExample || cleanContext || '');
 
+  const rawResolvedIpa = parsed.ipa || fallbackIpa || '';
+  // Prefer empty IPA over misleading base-word IPA when inflection synthesis fails (e.g. irregulars like "went").
+  const resolvedIpa =
+    foundWord && rawText.toLowerCase() !== String(foundWord).toLowerCase()
+      ? (synthesizeInflectionIpa(foundWord, rawText, rawResolvedIpa) || '')
+      : rawResolvedIpa;
+
   const result = {
     ok: true,
     mode: 'word',
     term: rawText,
     lemma: foundWord,
-    ipa: parsed.ipa || fallbackIpa || '',
+    ipa: resolvedIpa,
     posTag: (parsed.posTag && parsed.posTag !== 'other') ? parsed.posTag : (fallbackPosTag || 'other'),
     posLabel: parsed.posLabel || fallbackPosLabel || '',
     meaningVi,
@@ -559,6 +568,28 @@ async function lookupWord(rawText, contextSentence) {
     await cacheSet(cacheKey, result);
   }
   return result;
+}
+
+async function lookupVietnameseToEnglish(text) {
+  const cacheKey = 'vi:' + shortContextHash(text);
+  const cached = await cacheGet(cacheKey);
+  if (cached) return { ...cleanCachedAudioResult(cached), fromCache: true };
+  try {
+    const translation = await translateGtx(text, 4500, 'vi', 'en');
+    if (!translation) throw new Error('empty');
+    const result = {
+      ok: true,
+      mode: 'phrase',
+      direction: 'vi-en',
+      original: text,
+      translation,
+      audioUrl: '',
+    };
+    await cacheSet(cacheKey, result);
+    return result;
+  } catch (_) {
+    return { ok: false, errorCode: 'TRANSLATION_UNAVAILABLE', error: 'Chưa dịch được. Kiểm tra mạng hoặc thử lại sau ít phút.' };
+  }
 }
 
 async function lookupPhrase(text) {
@@ -605,7 +636,7 @@ function isExtensionToken(token) {
 
 async function acceptAccount(token, username, origin) {
   if (!isExtensionToken(token)) {
-    throw new Error('Chỉ chấp nhận token extension từ máy chủ.');
+    throw new Error('Phiên kết nối không hợp lệ. Vui lòng kết nối lại.');
   }
   const safeOrigin = origin || DEFAULT_API_BASE;
   const previous = await chrome.storage.local.get(['qfToken', 'qfApiBase']);
@@ -631,6 +662,23 @@ function normalizeRecentIds(list, nextId = '') {
     for (const id of list) push(id);
   }
   return out.slice(0, 3);
+}
+
+let recentUpdateQueue = Promise.resolve();
+
+function enqueueRecentTargetUpdate(identity, setId) {
+  const cleanId = String(setId || '').trim();
+  if (!identity || !cleanId) return Promise.resolve(null);
+  const task = recentUpdateQueue.then(async () => {
+    const st = await chrome.storage.local.get(['qfRecentTargets']);
+    const nextRecent = normalizeRecentIds(st.qfRecentTargets?.[identity], cleanId);
+    await chrome.storage.local.set({ qfRecentTargets: { ...(st.qfRecentTargets || {}), [identity]: nextRecent } });
+    return nextRecent;
+  });
+  recentUpdateQueue = task.catch((err) => {
+    console.warn('[QuizFast] failed to update recent targets:', err);
+  });
+  return task;
 }
 
 async function getTarget() {
@@ -669,19 +717,20 @@ async function getToken() {
   return qfToken || '';
 }
 
-const RAW_MEANING_PLACEHOLDER = '[Chưa có nghĩa — bổ sung sau]';
+const RAW_MEANING_PLACEHOLDER = 'Chưa có nghĩa (bổ sung sau)';
 
 async function saveCard(payload) {
   if (!payload || (payload.mode !== 'word' && !payload.canSaveRaw)) {
-    return { ok: false, error: 'Chỉ lưu được từng từ ở bản này.' };
+    return { ok: false, error: 'Hiện chỉ hỗ trợ lưu từng từ đơn.' };
   }
   const token = await getToken();
   if (!token) return { ok: false, needLogin: true, error: 'Chưa kết nối tài khoản QuizFast.' };
   const customMeaning = String(payload.customMeaning || '').trim();
   const baseMeaning = customMeaning || String(payload.meaningVi || payload.definitionEn || '').trim();
   const finalDefinition = baseMeaning || (payload.allowRawPlaceholder ? RAW_MEANING_PLACEHOLDER : '');
+  // Keep displayed term so inflected IPA & context meaning stay aligned (e.g. "stopped" + /stɒpt/, "better" + "tốt hơn")
   const body = {
-    term: payload.lemma || payload.term || '',
+    term: payload.term || payload.lemma || '',
     pos: payload.posTag || 'other',
     ipa: payload.ipa || '',
     definition: finalDefinition,
@@ -715,14 +764,14 @@ async function saveCard(payload) {
   if (res.status === 429) return { ok: false, error: 'Bộ từ đã đầy (tối đa 5000 thẻ).' };
   let data = null;
   try { data = await res.json(); } catch (_) {}
-  if (res.status !== 200 || !data?.ok) return { ok: false, error: typeof data?.detail === 'string' ? data.detail : 'Chưa xác nhận được kết quả lưu. Bấm Lưu để thử lại.' };
+  if (res.status !== 200 || !data?.ok) return { ok: false, error: typeof data?.detail === 'string' ? data.detail : 'Chưa lưu được từ này. Bấm Lưu để thử lại.' };
   if (data.setId) {
     try {
-      const st = await chrome.storage.local.get(['qfRecentTargets']);
       const identity = accountIdentity(token, apiBase);
-      const nextRecent = normalizeRecentIds(st.qfRecentTargets?.[identity], data.setId);
-      await chrome.storage.local.set({ qfRecentTargets: { ...(st.qfRecentTargets || {}), [identity]: nextRecent } });
-    } catch (_) {}
+      await enqueueRecentTargetUpdate(identity, data.setId);
+    } catch (err) {
+      console.warn('[QuizFast] recent target update skipped:', err);
+    }
   }
   return data;
 }
@@ -751,8 +800,8 @@ async function pairStart() {
     });
     return { ok: true, code: data.code, expiresIn: data.expires_in || 600 };
   }
-  if (res.status === 429) return { ok: false, error: 'Có quá nhiều mã đang chờ. Đợi vài phút rồi thử lại.' };
-  return { ok: false, error: 'Chưa tạo được mã (mã ' + res.status + ').' };
+  if (res.status === 429) return { ok: false, error: 'Bạn đang tạo quá nhiều mã. Đợi vài phút rồi thử lại.' };
+  return { ok: false, error: 'Không tạo được mã kết nối lúc này. Thử lại sau ít phút.' };
 }
 
 async function pairPoll() {
@@ -761,7 +810,7 @@ async function pairPoll() {
   if (!st.qfPairCode || !st.qfPairSecret) return { ok: false, status: 'none' };
   if (st.qfPairOrigin && st.qfPairOrigin !== apiBase) {
     await chrome.storage.local.remove(['qfPairCode', 'qfPairSecret', 'qfPairOrigin', 'qfPairExpiresAt']);
-    return { ok: false, status: 'expired', error: 'Mã pairing thuộc origin khác.' };
+    return { ok: false, status: 'expired', error: 'Mã kết nối không còn hợp lệ. Vui lòng tạo mã mới.' };
   }
   if (st.qfPairExpiresAt && Date.now() > st.qfPairExpiresAt) {
     await chrome.storage.local.remove(['qfPairCode', 'qfPairSecret', 'qfPairOrigin', 'qfPairExpiresAt']);
@@ -874,10 +923,10 @@ function validateScrapeTargetUrl(rawUrl) {
   try {
     parsed = new URL(String(rawUrl || '').trim());
   } catch (_) {
-    return { ok: false, error: 'URL Quizlet không hợp lệ.' };
+    return { ok: false, error: 'Đường dẫn Quizlet không hợp lệ.' };
   }
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-    return { ok: false, error: 'Chỉ hỗ trợ URL http/https thuộc quizlet.com.' };
+    return { ok: false, error: 'Chỉ hỗ trợ đường dẫn từ quizlet.com.' };
   }
   const host = parsed.hostname.toLowerCase();
   if (isQuizletHostname(host)) {
@@ -886,7 +935,7 @@ function validateScrapeTargetUrl(rawUrl) {
   if ((host === 'localhost' || host === '127.0.0.1') && parsed.pathname.includes('/__mock_quizlet__/')) {
     return { ok: true, url: parsed.href };
   }
-  return { ok: false, error: 'Chỉ hỗ trợ trích xuất URL thuộc quizlet.com.' };
+  return { ok: false, error: 'Chỉ hỗ trợ đường dẫn từ quizlet.com.' };
 }
 
 function waitForTabComplete(tabId, timeoutMs = 18000) {
@@ -929,19 +978,27 @@ async function handleImportQuizletSet(msg, sender) {
   if (!isAllowedQuizletImportSender(sender)) {
     return { ok: false, error: 'Untrusted sender origin' };
   }
-  const cards = Array.isArray(msg?.cards)
-    ? msg.cards
-        .filter((c) => c && String(c.term || '').trim() && String(c.definition || '').trim())
-        .slice(0, 2000)
-        .map((c) => ({
-          term: String(c.term).trim().slice(0, 500),
-          definition: String(c.definition).trim().slice(0, 2000),
-          ...(c.example ? { example: String(c.example).trim().slice(0, 1000) } : {}),
-          ...(c.example_vi ? { example_vi: String(c.example_vi).trim().slice(0, 1000) } : {}),
-          ...(c.pos ? { pos: String(c.pos).trim().slice(0, 40) } : {}),
-          ...(c.ipa ? { ipa: String(c.ipa).trim().slice(0, 120) } : {}),
-        }))
+  const validCards = Array.isArray(msg?.cards)
+    ? msg.cards.filter((c) => c && String(c.term || '').trim() && String(c.definition || '').trim())
     : [];
+  const truncatedCardCount = Math.max(0, validCards.length - 2000);
+  let truncatedFieldCount = 0;
+  const clipField = (val, maxLen) => {
+    const str = String(val).trim();
+    if (str.length > maxLen) {
+      truncatedFieldCount += 1;
+      return str.slice(0, maxLen);
+    }
+    return str;
+  };
+  const cards = validCards.slice(0, 2000).map((c) => ({
+    term: clipField(c.term, 500),
+    definition: clipField(c.definition, 2000),
+    ...(c.example ? { example: clipField(c.example, 1000) } : {}),
+    ...(c.example_vi ? { example_vi: clipField(c.example_vi, 1000) } : {}),
+    ...(c.pos ? { pos: clipField(c.pos, 40) } : {}),
+    ...(c.ipa ? { ipa: clipField(c.ipa, 120) } : {}),
+  }));
   if (cards.length === 0) {
     return { ok: false, error: 'Không có thẻ từ hợp lệ để nhập.' };
   }
@@ -959,7 +1016,16 @@ async function handleImportQuizletSet(msg, sender) {
 
   const apiBase = await getApiBase();
   const safeTitle = String(msg.title || 'Học phần Quizlet').trim().slice(0, 255) || 'Học phần Quizlet';
-  const safeSourceUrl = String(msg.sourceUrl || msg.source_url || '').trim().slice(0, 500);
+  let safeSourceUrl = null;
+  const rawSourceUrl = String(msg.sourceUrl || msg.source_url || '').trim().slice(0, 500);
+  if (rawSourceUrl) {
+    try {
+      const parsedUrl = new URL(rawSourceUrl);
+      if (parsedUrl.protocol === 'https:' && (parsedUrl.hostname === 'quizlet.com' || parsedUrl.hostname.endsWith('.quizlet.com'))) {
+        safeSourceUrl = parsedUrl.href.slice(0, 500);
+      }
+    } catch (_) {}
+  }
   let res;
   try {
     res = await fetch(apiBase + '/api/extension/import-set', {
@@ -1002,11 +1068,19 @@ async function handleImportQuizletSet(msg, sender) {
   const openUrl = openPath.startsWith('http://') || openPath.startsWith('https://')
     ? openPath
     : `${apiBase}${openPath.startsWith('/') ? '' : '/'}${openPath}`;
+  const warnings = [];
+  if (truncatedCardCount > 0) {
+    warnings.push(`Học phần vượt giới hạn 2000 thẻ: ${truncatedCardCount} thẻ cuối chưa được nhập.`);
+  }
+  if (truncatedFieldCount > 0) {
+    warnings.push(`${truncatedFieldCount} trường nội dung vượt độ dài tối đa đã được rút gọn.`);
+  }
   return {
     ok: true,
     set: data.set,
     count: (data.set && typeof data.set.cards === 'number') ? data.set.cards : cards.length,
     openUrl,
+    ...(warnings.length > 0 ? { warning: warnings.join(' ') } : {}),
   };
 }
 
@@ -1064,7 +1138,7 @@ async function handleScrapeQuizletUrlInTab(msg, sender) {
           return { ok: true, title: extracted.title || '', cards: extracted.cards, mode: 'background_tab' };
         }
       }
-      return { ok: false, error: 'Quizlet yêu cầu xác minh trình duyệt. Vui lòng thử lại hoặc mở trực tiếp trang Quizlet để bấm ⚡ Nhập vào QuizFast.' };
+      return { ok: false, error: 'Quizlet yêu cầu xác minh trình duyệt. Vui lòng thử lại hoặc mở trực tiếp trang Quizlet rồi bấm "Nhập vào QuizFast".' };
     }
 
     if (lastIncompleteError) {
@@ -1300,6 +1374,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (host && disabled.includes(host)) { sendResponse({ disabled: true }); return; }
         const text = String(msg.text || '').replace(/\s+/g, ' ').trim().replace(/^[“”"'‘’.,!?;:()[\]{}]+|[“”"'‘’.,!?;:()[\]{}]+$/g, '').trim();
         if (!text || text.length > 500) { sendResponse({ ok: false, errorCode: 'INVALID_TEXT', error: 'Chọn từ hoặc đoạn tối đa 500 ký tự.' }); return; }
+        if (hasVietnameseDiacritics(text)) {
+          sendResponse(await lookupVietnameseToEnglish(text));
+          return;
+        }
         const wordCount = text ? text.split(/\s+/).length : 0;
         const isWord = (wordCount === 1 || (wordCount <= 3 && text.length <= 35));
         let res = null;
@@ -1435,13 +1513,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const setId = msg.setId || '';
         const setTitle = msg.setTitle || DEFAULT_EXT_SET_TITLE;
         const folderName = msg.folderName || '';
-        const nextRecent = setId ? normalizeRecentIds(st.qfRecentTargets?.[identity], setId) : normalizeRecentIds(st.qfRecentTargets?.[identity]);
         await chrome.storage.local.set({
           qfTargetSetId: setId,
           qfTargetSetTitle: setTitle,
           qfTargets: { ...(st.qfTargets || {}), [identity]: { setId, setTitle, folderName } },
-          qfRecentTargets: { ...(st.qfRecentTargets || {}), [identity]: nextRecent },
         });
+        const nextRecent = setId
+          ? (await enqueueRecentTargetUpdate(identity, setId))
+          : normalizeRecentIds(st.qfRecentTargets?.[identity]);
         sendResponse({ ok: true, recentIds: nextRecent });
         return;
       }
@@ -1522,27 +1601,45 @@ ensureContextMenu();
 if (chrome.contextMenus && chrome.contextMenus.onClicked) {
   chrome.contextMenus.onClicked.addListener(async (info) => {
     if (!info || info.menuItemId !== 'qf-save-selection') return;
-    const text = (info.selectionText || '').trim();
+    const text = String(info.selectionText || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/^[“”"'‘’.,!?;:()[\]{}]+|[“”"'‘’.,!?;:()[\]{}]+$/g, '')
+      .trim();
     if (!text) return;
+    if (text.length > 500) {
+      notify('Đoạn văn quá dài (tối đa 500 ký tự).');
+      return;
+    }
     const token = await getToken();
     if (!token) {
       notify('Cần kết nối tài khoản trước — bấm icon QuizFast rồi bấm "Kết nối QuizFast".');
       return;
     }
-    const res = await lookupWord(text).catch(() => null);
+    if (hasVietnameseDiacritics(text)) {
+      const viRes = await lookupVietnameseToEnglish(text).catch(() => null);
+      notify(viRes?.ok ? `"${text.slice(0, 40)}" → ${String(viRes.translation || '').slice(0, 120)}` : 'Chưa dịch được đoạn này.');
+      return;
+    }
+    const wordCount = text.split(/\s+/).length;
+    const isWord = wordCount === 1 || (wordCount <= 3 && text.length <= 35);
+    const res = isWord
+      ? await lookupWord(text).catch(() => null)
+      : await lookupPhrase(text).catch(() => null);
     if (!res || !res.ok) {
       notify('Chưa tra được "' + text.slice(0, 40) + '".');
       return;
     }
     if (res.mode !== 'word') {
-      notify('"' + (res.term || text) + '" — ' + (res.translation || res.meaningVi || res.definitionEn || 'chưa có nghĩa.'));
+      notify('"' + (res.term || text.slice(0, 40)) + '" — ' + String(res.translation || res.meaningVi || res.definitionEn || 'chưa có nghĩa.').slice(0, 140));
       return;
     }
-    const sv = await saveCard(res);
+    const sv = await saveCard(res).catch(() => ({ ok: false, error: 'Lưu chưa được.' }));
+    const targetName = !sv.setTitle ? 'Từ đã lưu trên web' : sv.setTitle;
     if (sv.ok) {
       notify(sv.duplicate
-        ? 'Đã có "' + res.term + '" trong bộ ' + (sv.setTitle || '') + ' rồi.'
-        : '\u2713 Đã lưu "' + res.term + '" vào bộ ' + (sv.setTitle || '') + '.');
+        ? 'Đã có "' + res.term + '" trong bộ ' + targetName + ' rồi.'
+        : '\u2713 Đã lưu "' + res.term + '" vào bộ ' + targetName + '.');
     } else {
       notify(sv.error || 'Lưu chưa được.');
     }
