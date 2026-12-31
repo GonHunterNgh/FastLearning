@@ -9,7 +9,6 @@ from models import (
     DeletedFolder,
     DeletedSet,
     Folder,
-    QuizletCache,
     StudySet,
     User,
     UserActivityLog,

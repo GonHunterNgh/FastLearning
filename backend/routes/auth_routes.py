@@ -40,7 +40,7 @@ from fastapi import (
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from middleware.rate_limiter import limiter, rate_limit, resolve_client_ip
-from models import Folder, StudySet, UsedApprovalToken, User, UserActivityLog
+from models import CURRENT_PRIVACY_VERSION, Folder, StudySet, UsedApprovalToken, User, UserActivityLog
 from pydantic import BaseModel, Field
 from services.email_service import (
     send_new_user_notification_sync,
@@ -60,7 +60,7 @@ class RegisterRequest(BaseModel):
     full_name: str | None = Field("", max_length=100)
     invite_code: str | None = Field(None)
     privacy_accepted: bool | None = Field(None)
-    privacy_version: str = Field("v2.0", max_length=20)
+    privacy_version: str | None = Field(None)
 
 class LoginRequest(BaseModel):
     username: str = Field(..., min_length=1)
@@ -84,7 +84,7 @@ class ApproveByTokenRequest(BaseModel):
 class GoogleAuthRequest(BaseModel):
     credential: str = Field(..., min_length=10)
     privacy_accepted: bool = Field(False)
-    privacy_version: str = Field("v2.0", max_length=20)
+    privacy_version: str | None = Field(None)
 
 class LinkLegacyAccountRequest(BaseModel):
     legacy_username: str = Field(..., min_length=1)
@@ -97,7 +97,6 @@ def _sync_upsert_google_user(
     email: str,
     full_name: str,
     avatar_url: str,
-    privacy_version: str = "v2.0",
 ) -> dict[str, Any]:
     """Isolated unit-of-work handling Google OAuth user creation or update (BN3).
     Ensures safe, threadpool-dispatched sync database access without cross-thread session leakage.
@@ -146,7 +145,7 @@ def _sync_upsert_google_user(
                     is_approved=True,
                     class_name="Tự do",
                     privacy_accepted_at=datetime.now(UTC),
-                    privacy_version=privacy_version or "v2.0",
+                    privacy_version=CURRENT_PRIVACY_VERSION,
                 )
                 try:
                     db.add(user)
@@ -173,9 +172,9 @@ def _sync_upsert_google_user(
                 if full_name and not user.full_name:
                     user.full_name = full_name
                     updated = True
-                if not user.privacy_accepted_at or user.privacy_version != (privacy_version or "v2.0"):
+                if not user.privacy_accepted_at or user.privacy_version != CURRENT_PRIVACY_VERSION:
                     user.privacy_accepted_at = datetime.now(UTC)
-                    user.privacy_version = privacy_version or "v2.0"
+                    user.privacy_version = CURRENT_PRIVACY_VERSION
                     updated = True
                 if updated:
                     try:
@@ -269,7 +268,6 @@ async def google_auth(req: GoogleAuthRequest, request: Request):
         email=email,
         full_name=full_name,
         avatar_url=avatar_url,
-        privacy_version=req.privacy_version or "v2.0",
     )
 
     if not user_data.get("is_approved"):
@@ -589,6 +587,11 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, reque
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Bạn cần đánh dấu đồng ý với Điều khoản sử dụng và Chính sách bảo vệ dữ liệu cá nhân để tiếp tục.",
         )
+    if req.privacy_accepted is not True:
+        logger.warning(
+            "Non-production registration without explicit privacy_accepted for username=%s",
+            clean_username,
+        )
     has_valid_invite = bool(
         config.INVITE_CODE
         and req.invite_code
@@ -641,7 +644,7 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, reque
                 role=role,
                 is_approved=is_approved,
                 privacy_accepted_at=datetime.now(UTC) if req.privacy_accepted is True else None,
-                privacy_version=(req.privacy_version or "v2.0") if req.privacy_accepted is True else None,
+                privacy_version=CURRENT_PRIVACY_VERSION if req.privacy_accepted is True else None,
             )
             db.add(new_user)
             db.commit()
