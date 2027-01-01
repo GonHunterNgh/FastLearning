@@ -40,7 +40,8 @@ reports/
 !extension/icons/*.png
 hermes/
 
-# AI planning & exchange logs
+# AI planning, local skills & exchange logs
+.agents/
 PLAN.md
 DUAL_BRAIN_EXCHANGE_LOG.md
 DUAL_BRAIN_MUSE_EXCHANGE_LOG.md
@@ -49,11 +50,11 @@ TRI_BRAIN_ARENA_LOG.md
 TRI_BRAIN_DEBATE.json
 UI_DESIGN_DEBATE.json
 UI_DESIGN_DEBATE_LOG.md
+frontend/reports/
 
-# Agent Domain Docs & ADR
+# Public Docs & ADR (keep local scratch docs ignored)
 !docs/
 docs/*
-!docs/agents/
-!docs/agents/**
+!docs/ARCHITECTURE.md
 !docs/adr/
 !docs/adr/**
