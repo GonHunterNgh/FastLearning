@@ -224,7 +224,7 @@ ATTRIBUTION_SOURCES = [
         "authors": "Wikimedia Commons & Wiktionary Contributors (incl. Peter Isotalo, Lingua Libre)",
         "license": "CC BY-SA 3.0 / 4.0, CC0 & Public domain (tùy tệp)",
         "url": "https://commons.wikimedia.org/",
-        "usage": "Bản ghi âm giọng người bản xứ cho từ đơn tiếng Anh (Anh-Anh / Anh-Mỹ) và bộ âm vị IPA (giấy phép khác nhau theo từng tệp, gồm CC BY-SA 3.0/4.0, CC0 và Public domain — xem chi tiết tại /audio/ipa/ATTRIBUTION.md).",
+        "usage": "Bản ghi âm giọng người bản xứ cho 44 âm vị IPA (xem tác giả và giấy phép từng tệp IPA tại /audio/ipa/ATTRIBUTION.md) và bản ghi âm từ đơn tiếng Anh tải trực tiếp từ Wikimedia Commons / English Wiktionary theo giấy phép gốc của từng tệp trên commons.wikimedia.org.",
     },
     {
         "name": "Nghĩa tiếng Việt & Câu ví dụ song ngữ QuizFast",

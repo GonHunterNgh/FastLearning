@@ -2,7 +2,6 @@ import { useEffect, useCallback, useRef } from 'react';
 import {
   getQuizletImportStatus,
   cancelQuizletImport,
-  enqueueQuizletImport,
   pollQuizletImportUntilDone,
   fetchBatchPhonetics,
 } from '../services/api.js';

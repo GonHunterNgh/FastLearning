@@ -438,7 +438,7 @@ test('useBackgroundImportQueue.js: wires sequential extension-only batch scrape 
   assert.match(src, /detectQuizFastExtension\(\d+\)/);
   assert.match(src, /scrapeQuizletViaExtension\(item\.quizletUrl,\s*60000,\s*abortController\.signal\)/);
   assert.match(src, /2500/);
-  assert.doesNotMatch(src, /const enq = await enqueueQuizletImport\(/);
+  assert.doesNotMatch(src, /enqueueQuizletImport\s*\(/);
 });
 
 // Helper to run background.js SCRAPE_QUIZLET_URL_IN_TAB in an isolated module environment
