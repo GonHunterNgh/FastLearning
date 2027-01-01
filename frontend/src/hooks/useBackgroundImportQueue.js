@@ -2,7 +2,6 @@ import { useEffect, useCallback, useRef } from 'react';
 import {
   getQuizletImportStatus,
   cancelQuizletImport,
-  enqueueQuizletImport,
   pollQuizletImportUntilDone,
   fetchBatchPhonetics,
 } from '../services/api.js';
@@ -250,12 +249,13 @@ export function useBackgroundImportQueue({
 
     let ext = { available: false, version: null };
     try {
-      ext = await detectQuizFastExtension(300);
+      ext = await detectQuizFastExtension(800);
     } catch {
       ext = { available: false, version: null };
     }
     if (!isRunAlive()) return;
     const useExtension = Boolean(ext && ext.available);
+    let notifiedMissingExtension = false;
 
     for (let i = 0; i < total; i++) {
       if (!isRunAlive()) break;
@@ -315,43 +315,33 @@ export function useBackgroundImportQueue({
         continue;
       }
 
+      if (!useExtension) {
+        const missingExtMsg = 'Nhập bộ mới từ link Quizlet yêu cầu Extension QuizFast trên trình duyệt của bạn (máy chủ không quét link hộ).';
+        failed.push({ title: item.title || `Bộ từ #${i + 1}`, url: item.quizletUrl || '', error: missingExtMsg });
+        if (canUpdateUi() && !notifiedMissingExtension) {
+          notifiedMissingExtension = true;
+          toast(`⚠️ ${missingExtMsg}`, { type: 'error', duration: 6000 });
+        }
+        const endPercent = Math.round(((i + 1) / total) * 100);
+        if (canUpdateUi()) {
+          setActiveBatchJob((prev) => (prev && isRunAlive()
+            ? { ...prev, current: i + 1, percent: endPercent, completedSets: [...completed], failedSets: [...failed] }
+            : prev));
+        }
+        continue;
+      }
+
       let usedExtensionThisItem = false;
       try {
         let cards = [];
         let scrapedTitle = '';
 
-        if (useExtension) {
-          try {
-            const extResult = await scrapeQuizletViaExtension(item.quizletUrl, 60000, abortController.signal);
-            if (!isRunAlive()) break;
-            if (extResult && Array.isArray(extResult.cards) && extResult.cards.length > 0) {
-              usedExtensionThisItem = true;
-              scrapedTitle = extResult.title || '';
-              cards = normalizeExtensionCards(extResult.cards, `c-${Date.now()}-${i}`);
-            }
-          } catch (extErr) {
-            if (!isRunAlive()) break;
-            console.warn(`Extension batch scrape fallback to VPS for ${item.quizletUrl}:`, extErr);
-          }
-        }
-
-        if (cards.length === 0) {
-          const enq = await enqueueQuizletImport(item.quizletUrl, autoGenerateIpa, selectedFolderId || null, abortController.signal);
-          if (!isRunAlive()) {
-            if (enq?.job_id) cancelQuizletImport(enq.job_id).catch(() => {});
-            break;
-          }
-          activeBatchServerJobIdRef.current = enq?.job_id || null;
-          const scraped = await pollQuizletImportUntilDone(enq.job_id, { signal: abortController.signal });
-          if (activeBatchServerJobIdRef.current === enq?.job_id) {
-            activeBatchServerJobIdRef.current = null;
-          }
-          if (!isRunAlive()) break;
-
-          if (scraped && scraped.terms && scraped.terms.length > 0) {
-            scrapedTitle = scraped.title || '';
-            cards = mapQuizletTermsToCards(scraped.terms, `c-${Date.now()}-${i}`, parseCardTerm, { useInlineIpa: true });
-          }
+        const extResult = await scrapeQuizletViaExtension(item.quizletUrl, 60000, abortController.signal);
+        if (!isRunAlive()) break;
+        if (extResult && Array.isArray(extResult.cards) && extResult.cards.length > 0) {
+          usedExtensionThisItem = true;
+          scrapedTitle = extResult.title || '';
+          cards = normalizeExtensionCards(extResult.cards, `c-${Date.now()}-${i}`);
         }
 
         if (cards.length > 0) {

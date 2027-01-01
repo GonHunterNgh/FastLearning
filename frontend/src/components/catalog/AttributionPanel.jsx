@@ -30,6 +30,13 @@ const FALLBACK_SOURCES = [
     url: 'https://github.com/open-dict-data/ipa-dict',
     usage: 'Phiên âm quốc tế IPA (Anh-Anh RP & Anh-Mỹ) và đối chiếu loại từ.',
   },
+  {
+    name: 'Wikimedia Commons & English Wiktionary Audio',
+    authors: 'Wikimedia Commons & Wiktionary Contributors (incl. Peter Isotalo, Lingua Libre)',
+    license: 'CC BY-SA 3.0 / 4.0, CC0 & Public domain (tùy tệp)',
+    url: 'https://commons.wikimedia.org/',
+    usage: 'Bản ghi âm giọng người bản xứ cho 44 âm vị IPA (xem tác giả và giấy phép từng tệp IPA tại /audio/ipa/ATTRIBUTION.md) và bản ghi âm từ đơn tiếng Anh tải trực tiếp từ Wikimedia Commons / English Wiktionary theo giấy phép gốc của từng tệp trên commons.wikimedia.org.',
+  },
 ];
 
 export default function AttributionPanel({ onBackToCatalog }) {

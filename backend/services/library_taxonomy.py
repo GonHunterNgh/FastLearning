@@ -220,11 +220,18 @@ ATTRIBUTION_SOURCES = [
         "usage": "Phiên âm quốc tế IPA (chuẩn Anh-Anh RP en_UK và dự phòng Anh-Mỹ en_US).",
     },
     {
+        "name": "Wikimedia Commons & English Wiktionary Audio",
+        "authors": "Wikimedia Commons & Wiktionary Contributors (incl. Peter Isotalo, Lingua Libre)",
+        "license": "CC BY-SA 3.0 / 4.0, CC0 & Public domain (tùy tệp)",
+        "url": "https://commons.wikimedia.org/",
+        "usage": "Bản ghi âm giọng người bản xứ cho 44 âm vị IPA (xem tác giả và giấy phép từng tệp IPA tại /audio/ipa/ATTRIBUTION.md) và bản ghi âm từ đơn tiếng Anh tải trực tiếp từ Wikimedia Commons / English Wiktionary theo giấy phép gốc của từng tệp trên commons.wikimedia.org.",
+    },
+    {
         "name": "Nghĩa tiếng Việt & Câu ví dụ song ngữ QuizFast",
         "authors": "QuizFast Original Content",
         "license": "QuizFast Original",
         "url": "",
-        "usage": "Định nghĩa tiếng Việt, câu ví dụ tiếng Anh/tiếng Việt được biên soạn độc lập, không sao chép từ điển hay sách thương mại.",
+        "usage": "Định nghĩa tiếng Việt, câu ví dụ tiếng Anh/tiếng Việt được biên soạn độc lập (có hỗ trợ gợi ý từ AI), không sao chép từ điển hay sách thương mại.",
     },
 ]
 

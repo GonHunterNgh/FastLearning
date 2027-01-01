@@ -110,9 +110,16 @@ def test_payload_size_limits():
 
 
 # 5. Scrape Endpoint Rejects Malicious URLs
-def test_scrape_endpoint_rejects_ssrf():
+def test_scrape_endpoint_rejects_ssrf(monkeypatch):
     token = create_access_token({"sub": "1", "username": "admin", "role": "admin"})
     headers = {"Authorization": f"Bearer {token}"}
+    # Disabled by default (410 Gone)
+    monkeypatch.delenv("ENABLE_SERVER_QUIZLET_SCRAPER", raising=False)
+    disabled = client.post("/api/scrape-quizlet", json={"url": "file:///etc/passwd"}, headers=headers)
+    assert disabled.status_code == 410
+
+    # Even when explicitly opted in, SSRF must still be rejected
+    monkeypatch.setenv("ENABLE_SERVER_QUIZLET_SCRAPER", "1")
     response = client.post("/api/scrape-quizlet", json={"url": "file:///etc/passwd"}, headers=headers)
     assert response.status_code in (400, 422)
 
@@ -192,7 +199,7 @@ def test_security_txt_served_successfully():
     response = client.get("/.well-known/security.txt")
     assert response.status_code == 200
     assert "text/plain" in response.headers.get("content-type", "")
-    assert "Contact: mailto:calonnuotcabe1010@gmail.com" in response.text
+    assert "Contact: mailto:nguyenthoai.tech@gmail.com" in response.text
     assert "Expires:" in response.text
     assert "Canonical: https://quizfast.nntz.tech/.well-known/security.txt" in response.text
 

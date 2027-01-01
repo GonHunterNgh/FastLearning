@@ -652,25 +652,48 @@ test('useCardCrudActions.handleDeleteSet aborts cleanly without mutating folders
   assert.deepEqual(foldersRef.current[0].setIds, ['a']);
 });
 
-test('useBackgroundImportQueue: starting batch B or cancelling A never clears B state and cancels A server job', async () => {
+function installExtensionBridgeMock() {
+  const deferredScrapes = [];
+  const prevPostMessage = globalThis.window.postMessage;
+  globalThis.window.postMessage = (msg) => {
+    if (!msg || msg.source !== 'QUIZFAST_WEB') return;
+    if (msg.type === 'PING_EXTENSION') {
+      queueMicrotask(() => {
+        globalThis.window.dispatchEvent({
+          source: globalThis.window,
+          type: 'message',
+          data: { source: 'QUIZFAST_EXT', type: 'PONG_EXTENSION', requestId: msg.requestId, version: '1.7.2' },
+        });
+      });
+    } else if (msg.type === 'SCRAPE_QUIZLET_VIA_EXTENSION') {
+      deferredScrapes.push({
+        url: msg.url,
+        requestId: msg.requestId,
+        resolve(title, cards) {
+          globalThis.window.dispatchEvent({
+            source: globalThis.window,
+            type: 'message',
+            data: { source: 'QUIZFAST_EXT', type: 'SCRAPE_QUIZLET_RESULT', requestId: msg.requestId, ok: true, title, cards },
+          });
+        },
+      });
+    }
+  };
+  return {
+    deferredScrapes,
+    restore() {
+      globalThis.window.postMessage = prevPostMessage;
+    },
+  };
+}
+
+test('useBackgroundImportQueue: starting batch B or cancelling A never clears B state (extension-only)', async () => {
   const origFetch = globalThis.fetch;
   env.localStorage.clear();
   env.localStorage.setItem('quizfast_token_v1', 'tok-batch');
 
-  const deferredPolls = [];
-  const canceledJobs = [];
+  const extMock = installExtensionBridgeMock();
   globalThis.fetch = async (url) => {
-    if (url === '/api/import-quizlet/enqueue') {
-      const id = `job-${deferredPolls.length + 1}`;
-      return { ok: true, status: 200, json: async () => ({ job_id: id }) };
-    }
-    if (String(url).startsWith('/api/import-quizlet/status/')) {
-      return new Promise((resolve) => deferredPolls.push({ url, resolve }));
-    }
-    if (String(url).startsWith('/api/import-quizlet/cancel/')) {
-      canceledJobs.push(String(url).split('/').pop());
-      return { ok: true, status: 200, json: async () => ({ success: true }) };
-    }
     if (url === '/api/phonetics/batch') {
       return { ok: true, status: 200, json: async () => ({ phonetics: {} }) };
     }
@@ -705,13 +728,13 @@ test('useBackgroundImportQueue: starting batch B or cancelling A never clears B 
       greetingDismissedKey: (id) => `k_${id}`,
     });
 
-    // Start Batch A -> pauses on poll 0
+    // Start Batch A -> pauses on extension scrape 0
     const batchA = mounted.result.handleStartBatchImport({
       items: [{ quizletUrl: 'https://quizlet.com/111/a', title: 'Batch A' }],
       autoGenerateIpa: false,
     });
     await new Promise((r) => setTimeout(r, 15));
-    assert.equal(deferredPolls.length, 1);
+    assert.equal(extMock.deferredScrapes.length, 1);
     const ctrlA = batchAbortControllerRef.current;
 
     // Supersede by starting Batch B immediately
@@ -720,35 +743,25 @@ test('useBackgroundImportQueue: starting batch B or cancelling A never clears B 
       autoGenerateIpa: false,
     });
     assert.equal(ctrlA.signal.aborted, true);
-    assert.ok(canceledJobs.includes('job-1'), 'Supersede must cancel previous server job');
     assert.equal(batchState?.status, 'processing');
 
-    // Late resolution of A's poll must NOT wipe or overwrite B's processing state
-    deferredPolls[0].resolve({
-      ok: true,
-      status: 200,
-      json: async () => ({ status: 'completed', result: { title: 'Batch A', terms: [{ term: 'a', definition: 'a' }] } }),
-    });
+    // Late resolution of A's scrape must NOT wipe or overwrite B's processing state
+    extMock.deferredScrapes[0].resolve('Batch A', [{ term: 'a', definition: 'a' }]);
     await batchA;
     assert.equal(batchState?.status, 'processing', 'Late A exit must never clear B activeBatchJob');
     assert.equal(setsRef.current.length, 0, 'Superseded A must not write sets after abort');
 
-    // Wait for B's poll, then resolve B -> B completes cleanly
+    // Wait for B's scrape, then resolve B -> B completes cleanly
     await new Promise((r) => setTimeout(r, 15));
-    assert.equal(deferredPolls.length, 2);
-    deferredPolls[1].resolve({
-      ok: true,
-      status: 200,
-      json: async () => ({ status: 'completed', result: { title: 'Batch B', terms: [{ term: 'b', definition: 'b' }] } }),
-    });
+    assert.equal(extMock.deferredScrapes.length, 2);
+    extMock.deferredScrapes[1].resolve('Batch B', [{ term: 'b', definition: 'b' }]);
     await batchB;
     assert.equal(batchState?.status, 'completed');
     assert.equal(setsRef.current.length, 1);
     assert.equal(setsRef.current[0].title, 'Batch B');
 
     // Explicit cancel of Batch B2 followed immediately by Batch B3 never lets late B2 affect B3
-    deferredPolls.length = 0;
-    canceledJobs.length = 0;
+    extMock.deferredScrapes.length = 0;
     const batchB2 = mounted.result.handleStartBatchImport({
       items: [{ quizletUrl: 'https://quizlet.com/555/b2', title: 'Batch B2' }],
       autoGenerateIpa: false,
@@ -756,31 +769,21 @@ test('useBackgroundImportQueue: starting batch B or cancelling A never clears B 
     await new Promise((r) => setTimeout(r, 15));
     mounted.result.handleCancelBatchImport();
     assert.equal(batchState, null);
-    assert.ok(canceledJobs.length >= 1);
     const batchB3 = mounted.result.handleStartBatchImport({
       items: [{ quizletUrl: 'https://quizlet.com/666/b3', title: 'Batch B3' }],
       autoGenerateIpa: false,
     });
     assert.equal(batchState?.status, 'processing');
-    deferredPolls[0]?.resolve({
-      ok: true,
-      status: 200,
-      json: async () => ({ status: 'completed', result: { title: 'Batch B2', terms: [{ term: 'x', definition: 'y' }] } }),
-    });
+    extMock.deferredScrapes[0]?.resolve('Batch B2', [{ term: 'x', definition: 'y' }]);
     await batchB2;
     assert.equal(batchState?.status, 'processing', 'Cancelled B2 must not disturb running B3');
     await new Promise((r) => setTimeout(r, 15));
-    deferredPolls[1]?.resolve({
-      ok: true,
-      status: 200,
-      json: async () => ({ status: 'completed', result: { title: 'Batch B3', terms: [{ term: 'z', definition: 'w' }] } }),
-    });
+    extMock.deferredScrapes[1]?.resolve('Batch B3', [{ term: 'z', definition: 'w' }]);
     await batchB3;
     assert.equal(batchState?.status, 'completed');
 
-    // Unmount while Batch C is in-flight cancels C server job and ignores late UI updates
-    deferredPolls.length = 0;
-    canceledJobs.length = 0;
+    // Unmount while Batch C is in-flight aborts C and ignores late UI updates
+    extMock.deferredScrapes.length = 0;
     const batchC = mounted.result.handleStartBatchImport({
       items: [{ quizletUrl: 'https://quizlet.com/333/c', title: 'Batch C' }],
       autoGenerateIpa: false,
@@ -789,35 +792,21 @@ test('useBackgroundImportQueue: starting batch B or cancelling A never clears B 
     const ctrlC = batchAbortControllerRef.current;
     mounted.unmount();
     assert.equal(ctrlC.signal.aborted, true);
-    assert.ok(canceledJobs.includes('job-1'));
 
     const stateBeforeLateC = batchState;
-    deferredPolls[0]?.resolve({
-      ok: true,
-      status: 200,
-      json: async () => ({ status: 'completed', result: { title: 'Batch C', terms: [{ term: 'c', definition: 'c' }] } }),
-    });
+    extMock.deferredScrapes[0]?.resolve('Batch C', [{ term: 'c', definition: 'c' }]);
     await batchC;
     assert.equal(batchState, stateBeforeLateC);
   } finally {
+    extMock.restore();
     globalThis.fetch = origFetch;
   }
 });
 
 test('useBackgroundImportQueue: handleDismissImportToast suppresses progress re-opening for same run', async () => {
   const origFetch = globalThis.fetch;
-  let releasePoll;
-  globalThis.fetch = async (url) => {
-    if (url === '/api/import-quizlet/enqueue') {
-      return { ok: true, status: 200, json: async () => ({ job_id: 'job-dismiss' }) };
-    }
-    if (String(url).startsWith('/api/import-quizlet/status/')) {
-      return new Promise((resolve) => {
-        releasePoll = resolve;
-      });
-    }
-    return { ok: true, status: 200, json: async () => ({}) };
-  };
+  const extMock = installExtensionBridgeMock();
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({}) });
 
   try {
     let batchState = null;
@@ -857,16 +846,13 @@ test('useBackgroundImportQueue: handleDismissImportToast suppresses progress re-
     assert.equal(batchState, null);
     assert.deepEqual(activeIds, []);
 
-    releasePoll({
-      ok: true,
-      status: 200,
-      json: async () => ({ status: 'completed', result: { title: 'Dismiss Run', terms: [{ term: 'd', definition: 'd' }] } }),
-    });
+    extMock.deferredScrapes[0].resolve('Dismiss Run', [{ term: 'd', definition: 'd' }]);
     await p;
     assert.equal(batchState, null, 'Dismissed run must not resurrect batch progress toast');
     assert.deepEqual(activeIds, [], 'Dismissed run must not yank user to imported set');
     assert.deepEqual(activeFolderIds, [], 'Dismissed run must not switch user folder');
   } finally {
+    extMock.restore();
     globalThis.fetch = origFetch;
   }
 });
@@ -877,18 +863,9 @@ test('useBackgroundImportQueue: owner-change clears UI cleanly and cancel after 
   env.localStorage.setItem('quizfast_token_v1', 'tok-owner');
   env.localStorage.setItem('quizfast_user_v1', JSON.stringify({ id: 901, username: 'u901' }));
 
-  const deferredPolls = [];
+  const extMock = installExtensionBridgeMock();
   const syncCalls = [];
   globalThis.fetch = async (url, opts = {}) => {
-    if (url === '/api/import-quizlet/enqueue') {
-      return { ok: true, status: 200, json: async () => ({ job_id: `job-${deferredPolls.length + 1}` }) };
-    }
-    if (String(url).startsWith('/api/import-quizlet/status/')) {
-      return new Promise((resolve, reject) => {
-        deferredPolls.push(resolve);
-        opts?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
-      });
-    }
     if (url === '/api/sync/delta') {
       syncCalls.push(JSON.parse(opts.body));
       return { ok: true, status: 200, json: async () => ({ success: true }) };
@@ -931,11 +908,7 @@ test('useBackgroundImportQueue: owner-change clears UI cleanly and cancel after 
       autoGenerateIpa: false,
     });
     await new Promise((r) => setTimeout(r, 15));
-    deferredPolls[0]({
-      ok: true,
-      status: 200,
-      json: async () => ({ status: 'completed', result: { title: 'A1', terms: [{ term: 'a', definition: 'a' }] } }),
-    });
+    extMock.deferredScrapes[0].resolve('A1', [{ term: 'a', definition: 'a' }]);
     await new Promise((r) => setTimeout(r, 25));
     assert.equal(setsRef.current.length, 1);
 
@@ -951,7 +924,7 @@ test('useBackgroundImportQueue: owner-change clears UI cleanly and cancel after 
     assert.ok(syncCalls.length >= 1, 'Canceling B after superseding A must still sync A persisted sets');
 
     // 3. Owner change mid-run triggers abort branch and clears activeBatchJob(null)
-    deferredPolls.length = 0;
+    extMock.deferredScrapes.length = 0;
     const batchOwner = mounted.result.handleStartBatchImport({
       items: [{ quizletUrl: 'https://quizlet.com/704/o1', title: 'O1' }],
       autoGenerateIpa: false,
@@ -959,13 +932,79 @@ test('useBackgroundImportQueue: owner-change clears UI cleanly and cancel after 
     await new Promise((r) => setTimeout(r, 15));
     assert.equal(batchState?.status, 'processing');
     currentUserRef.current = { id: 902, username: 'u902' };
-    deferredPolls[0]({
-      ok: true,
-      status: 200,
-      json: async () => ({ status: 'completed', result: { title: 'O1', terms: [{ term: 'o', definition: 'o' }] } }),
-    });
+    extMock.deferredScrapes[0].resolve('O1', [{ term: 'o', definition: 'o' }]);
     await batchOwner;
     assert.equal(batchState, null, 'Owner-change abort must clear activeBatchJob cleanly');
+  } finally {
+    extMock.restore();
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('useBackgroundImportQueue: reuses existing saved sets into folder without Extension and only fails new unscraped links', async () => {
+  const origFetch = globalThis.fetch;
+  env.localStorage.clear();
+  env.localStorage.setItem('quizfast_token_v1', 'tok-reuse');
+  env.localStorage.setItem('quizfast_user_v1', JSON.stringify({ id: 905, username: 'u905' }));
+
+  const scrapeRequests = [];
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('/api/scrape-quizlet') || String(url).includes('/api/import-quizlet')) {
+      scrapeRequests.push(url);
+    }
+    return { ok: true, status: 200, json: async () => ({ success: true }) };
+  };
+
+  try {
+    let batchState = null;
+    const savedSet = {
+      id: 'set-saved-999',
+      title: 'Saved IELTS Set',
+      quizletId: '999888',
+      quizletUrl: 'https://quizlet.com/999888/saved-ielts-set/',
+      cards: [{ id: 'c1', term: 'persist', definition: 'kiên trì' }],
+    };
+    const setsRef = { current: [savedSet] };
+    const foldersRef = { current: [{ id: 'f-target', name: 'Target', setIds: [] }] };
+    const currentUserRef = { current: { id: 905, username: 'u905' } };
+
+    const mounted = mountHook(modBgImport.useBackgroundImportQueue, {
+      activeImportJob: null,
+      setActiveImportJob: () => {},
+      setActiveBatchJob: (v) => {
+        batchState = typeof v === 'function' ? v(batchState) : v;
+      },
+      batchAbortControllerRef: { current: null },
+      setsRef,
+      foldersRef,
+      setSets: (s) => { setsRef.current = s; },
+      setFolders: (f) => { foldersRef.current = f; },
+      setActiveId: () => {},
+      setActiveFolderId: () => {},
+      currentUserRef,
+      setIsDailyGreetingOpen: () => {},
+      setActiveMode: () => {},
+      setShowLibrary: () => {},
+      handleImportSet: () => {},
+      handleSelectSet: () => {},
+      greetingDismissedKey: (id) => `k_${id}`,
+    });
+
+    // No Extension installed -> existing saved set must still be assigned to f-target; new URL fails gracefully without VPS scrape
+    await mounted.result.handleStartBatchImport({
+      items: [
+        { quizletUrl: 'https://quizlet.com/999888/saved-ielts-set/', title: 'Saved IELTS Set' },
+        { quizletUrl: 'https://quizlet.com/777666/brand-new-set/', title: 'Brand New Set' },
+      ],
+      selectedFolderId: 'f-target',
+      autoGenerateIpa: false,
+    });
+
+    assert.equal(scrapeRequests.length, 0, 'Must never call VPS scrape endpoints');
+    assert.ok(foldersRef.current[0].setIds.includes('set-saved-999'), 'Existing set must still be assigned to target folder without Extension');
+    assert.equal(batchState?.status, 'completed');
+    assert.equal(batchState?.completedSets?.length, 1);
+    assert.equal(batchState?.failedSets?.length, 1);
   } finally {
     globalThis.fetch = origFetch;
   }
