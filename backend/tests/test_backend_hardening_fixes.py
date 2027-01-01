@@ -123,7 +123,10 @@ def test_p0_delete_account_cleans_all_7_omitted_tables():
     finally:
         db.close()
 
-    resp = client.delete("/api/auth/me", headers={"Authorization": f"Bearer {tok}"})
+    resp = client.delete(
+        "/api/auth/me",
+        headers={"Authorization": f"Bearer {tok}", "X-Confirm-Delete": "DELETE_MY_ACCOUNT"},
+    )
     assert resp.status_code == 200, resp.text
 
     db = SessionLocal()
@@ -139,57 +142,6 @@ def test_p0_delete_account_cleans_all_7_omitted_tables():
             models.ExtensionImport,
         ):
             assert db.query(model_cls).filter(model_cls.user_id == uid).count() == 0
-    finally:
-        db.close()
-
-
-def test_p0_link_legacy_truncates_long_username_and_migrates_all_tables():
-    db = SessionLocal()
-    try:
-        suffix = uuid.uuid4().hex[:6]
-        long_legacy_name = ("a" * 42) + "_" + suffix  # 49 chars -> appending _migrated_<id> would exceed 50!
-        legacy = _create_user(db, long_legacy_name, auth_provider="local", password="legacy_pw_123")
-        target = _create_user(db, f"google_tgt_{suffix}", auth_provider="google", password="random_pw")
-        lid = f"linkw_{suffix}#n"
-        sid = f"lib-link-{suffix}"
-        db.add(models.WordBankLemma(lemma_id=lid, word=f"linkw_{suffix}", pos="n", status="published"))
-        db.add(models.LibrarySet(id=sid, slug=f"link-slug-{suffix}", title="Link Set", track="essential_1000", is_published=True))
-        db.flush()
-        # Same-day activity on BOTH accounts to verify UNIQUE(user_id, activity_date) merge!
-        db.add(models.UserActivityLog(user_id=legacy.id, activity_date="2026-12-10", cards_studied=5, reviews_count=5))
-        db.add(models.UserActivityLog(user_id=target.id, activity_date="2026-12-10", cards_studied=7, reviews_count=7))
-        db.add(models.UserLibraryEnrollment(user_id=legacy.id, set_id=sid, last_position=4))
-        db.add(models.UserLemmaProgress(user_id=legacy.id, lemma_id=lid, stage=3, state="learning", lapse_count=2))
-        db.add(models.UserLemmaStar(user_id=legacy.id, lemma_id=lid))
-        db.add(models.ExtensionImport(user_id=legacy.id, card_id=f"extc-{suffix}", set_id="s-ext"))
-        db.add(models.StudyPreference(user_id=legacy.id, daily_new_limit=35))
-        db.commit()
-        legacy_id, target_id = legacy.id, target.id
-        target_tok = _make_token(target)
-    finally:
-        db.close()
-
-    resp = client.post(
-        "/api/auth/link-legacy-account",
-        headers={"Authorization": f"Bearer {target_tok}"},
-        json={"legacy_username": long_legacy_name, "legacy_password": "legacy_pw_123"},
-    )
-    assert resp.status_code == 200, resp.text
-
-    db = SessionLocal()
-    try:
-        legacy_after = db.get(models.User, legacy_id)
-        assert len(legacy_after.username) <= 50
-        assert legacy_after.is_approved is False
-        merged_act = db.query(models.UserActivityLog).filter_by(user_id=target_id, activity_date="2026-12-10").one()
-        assert merged_act.cards_studied == 12
-        assert db.get(models.UserLibraryEnrollment, (target_id, sid)) is not None
-        migrated_lp = db.get(models.UserLemmaProgress, (target_id, lid))
-        assert migrated_lp is not None and migrated_lp.stage == 3 and migrated_lp.lapse_count == 2
-        assert db.get(models.UserLemmaStar, (target_id, lid)) is not None
-        assert db.query(models.ExtensionImport).filter_by(user_id=target_id, card_id=f"extc-{suffix}").count() == 1
-        pref = db.get(models.StudyPreference, target_id)
-        assert pref is not None and pref.daily_new_limit == 35
     finally:
         db.close()
 
@@ -330,8 +282,11 @@ def test_p1_rate_limits_and_input_validation(monkeypatch):
     assert r_fb.status_code == 400
 
     # 3. /api/admin/schedules rejects invalid YYYY-MM-DD
-    admin_login = client.post("/api/auth/login", json={"username": "admin", "password": "123456789"})
-    admin_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
+    with SessionLocal() as db:
+        admin = db.query(models.User).filter(models.User.username == "admin").first()
+        if not admin:
+            admin = _create_user(db, "admin_p1_rl", role="admin")
+        admin_headers = {"Authorization": f"Bearer {_make_token(admin)}"}
     r_sched = client.post(
         "/api/admin/schedules",
         headers=admin_headers,
@@ -883,33 +838,6 @@ def test_cr_pr60_lapse_cap_multidevice_undo_and_equal_stage_link(tmp_path):
             },
         )
         assert r_linked.status_code == 200 and r_linked.json()["srs"]["lapseCount"] == 2
-
-        # Equal-stage legacy link keeps newer last_advanced_date & due_date
-        with TestingSession() as db:
-            legacy = _create_user(db, "eq_legacy", auth_provider="local", password="legacy_pw_123")
-            target = _create_user(db, "eq_target", auth_provider="google", password="random_pw")
-            db.add(models.UserLemmaProgress(
-                user_id=target.id, lemma_id="grit#n", stage=2, state="learning",
-                last_advanced_date="2026-12-11", due_date="2026-12-13",
-            ))
-            db.add(models.UserLemmaProgress(
-                user_id=legacy.id, lemma_id="grit#n", stage=2, state="learning",
-                last_advanced_date="2026-12-13", due_date="2026-12-15",
-            ))
-            db.commit()
-            tgt_id = target.id
-            tgt_tok = _make_token(target)
-
-        r_link = client.post(
-            "/api/auth/link-legacy-account",
-            headers={"Authorization": f"Bearer {tgt_tok}"},
-            json={"legacy_username": "eq_legacy", "legacy_password": "legacy_pw_123"},
-        )
-        assert r_link.status_code == 200
-        with TestingSession() as db:
-            merged = db.get(models.UserLemmaProgress, (tgt_id, "grit#n"))
-            assert merged.last_advanced_date == "2026-12-13"
-            assert merged.due_date == "2026-12-15"
     finally:
         app.dependency_overrides.pop(get_db, None)
         eng.dispose()

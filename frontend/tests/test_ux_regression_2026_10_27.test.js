@@ -58,7 +58,8 @@ test('Regression A3 & A4: AuthModal.jsx đã gỡ bỏ và landing page xử lý
   const landingPath = path.join(ROOT, 'public/landing-quizfast-public.html');
   const landingHtml = fs.readFileSync(landingPath, 'utf-8');
   assert.ok(landingHtml.includes('Đăng nhập thành công!'), 'Landing page phải có thông báo đăng nhập thành công');
-  assert.ok(landingHtml.includes('Đăng ký thành công!'), 'Landing page phải có thông báo đăng ký thành công');
+  assert.ok(landingHtml.includes('/api/auth/google'), 'Landing page phải đăng nhập qua Google OAuth');
+  assert.equal(landingHtml.includes('/api/auth/register'), false, 'Landing page không còn gọi /api/auth/register');
 });
 
 test('Regression A5 & A6: LearnMode.jsx có nhãn chữ nút thuộc, toast shuffle, loa cả 2 mặt và nút thoát Focus', () => {

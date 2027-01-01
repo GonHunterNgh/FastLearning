@@ -320,7 +320,10 @@ def test_delete_user_and_me_after_creating_schedule_revoked_token_and_pair_code(
     res1 = client.delete(f"/api/admin/users/{u1_id}", headers={"Authorization": f"Bearer {admin_token}"})
     assert res1.status_code == 200, res1.text
 
-    res2 = client.delete("/api/auth/me", headers={"Authorization": f"Bearer {user2_token}"})
+    res2 = client.delete(
+        "/api/auth/me",
+        headers={"Authorization": f"Bearer {user2_token}", "X-Confirm-Delete": "DELETE_MY_ACCOUNT"},
+    )
     assert res2.status_code == 200, res2.text
 
     with SessionLocal() as verify_db:
@@ -389,45 +392,6 @@ def test_google_auth_signature_and_upsert_integrity_error_recovery(monkeypatch):
         with real_session_local() as db:
             db.query(User).filter(User.google_sub == sub).delete()
             db.commit()
-
-
-def test_register_user_concurrent_integrity_error_returns_400_and_lockout_uses_lock(monkeypatch):
-    assert hasattr(auth_routes, "_lockout_lock")
-    assert isinstance(auth_routes._lockout_lock, type(threading.Lock()))
-
-    tag = uuid.uuid4().hex[:8]
-    uname = f"reg_race_{tag}"
-    db = SessionLocal()
-    try:
-        db.query(User).filter(User.username == uname).delete()
-        db.commit()
-
-        orig_commit = db.commit
-        injected = {"done": False}
-
-        def race_commit():
-            if not injected["done"]:
-                injected["done"] = True
-                with SessionLocal() as other_db:
-                    other_db.add(User(username=uname, hashed_password="pw", role="user", is_approved=True))
-                    other_db.commit()
-                raise IntegrityError("INSERT INTO users", {}, Exception("UNIQUE constraint failed"))
-            return orig_commit()
-
-        monkeypatch.setattr(db, "commit", race_commit)
-        backend_main.app.dependency_overrides[get_db] = lambda: db
-        res = client_lenient.post(
-            "/api/auth/register",
-            json={"username": uname, "password": "password123", "full_name": "Race"},
-        )
-        assert res.status_code == 400, f"Expected 400 on concurrent duplicate registration, got {res.status_code}: {res.text}"
-        assert "đã được sử dụng" in res.json()["detail"]
-    finally:
-        backend_main.app.dependency_overrides.pop(get_db, None)
-        db.rollback()
-        db.query(User).filter(User.username == uname).delete()
-        db.commit()
-        db.close()
 
 
 def test_feedback_with_deleted_user_token_falls_back_to_anonymous():

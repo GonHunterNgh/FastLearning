@@ -352,6 +352,7 @@ export async function deleteCurrentAccount() {
     method: 'DELETE',
     headers: {
       Authorization: `Bearer ${token}`,
+      'X-Confirm-Delete': 'DELETE_MY_ACCOUNT',
     },
   });
 

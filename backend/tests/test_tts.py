@@ -289,10 +289,16 @@ def test_request_is_admin_rejects_revoked_token():
 
     client = TestClient(app)
 
-    # Login admin
-    login = client.post("/api/auth/login", json={"username": "admin", "password": "123456789"})
-    assert login.status_code == 200
-    admin_token = login.json()["access_token"]
+    # Issue admin token directly (Google-only auth; /api/auth/login removed)
+    from auth import create_access_token
+    from database import SessionLocal
+    from models import User
+    db_adm = SessionLocal()
+    try:
+        adm = db_adm.query(User).filter(User.username == "admin").first()
+        admin_token = create_access_token({"sub": str(adm.id), "username": adm.username, "role": adm.role, "tv": adm.token_version or 0})
+    finally:
+        db_adm.close()
     headers = {"Authorization": f"Bearer {admin_token}"}
 
     # Pre-create disk files cho cả local và Sonia
@@ -336,10 +342,14 @@ def test_admin_toggle_role_revokes_old_token_local_voice():
 
     client = TestClient(app)
 
-    login = client.post("/api/auth/login", json={"username": "admin", "password": "123456789"})
-    assert login.status_code == 200
-    admin_token = login.json()["access_token"]
-    admin_id = login.json()["user"]["id"]
+    from auth import create_access_token
+    db_adm = SessionLocal()
+    try:
+        adm = db_adm.query(models.User).filter(models.User.username == "admin").first()
+        admin_id = adm.id
+        admin_token = create_access_token({"sub": str(adm.id), "username": adm.username, "role": adm.role, "tv": adm.token_version or 0})
+    finally:
+        db_adm.close()
     headers = {"Authorization": f"Bearer {admin_token}"}
 
     word = "h1b_toggle_role_test"

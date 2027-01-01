@@ -198,6 +198,7 @@ export async function ensurePushSubscription(userId) {
   if (getNotificationPermissionState() !== 'granted') return null;
 
   const startToken = getAuthToken();
+  if (!startToken) return null;
   const startUserId = String(userId ?? getCurrentUser()?.id ?? '');
   const isSamePushSession = () => {
     const nowToken = getAuthToken();

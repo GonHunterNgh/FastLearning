@@ -1,98 +1,10 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
-import config
-import pytest
 from database import apply_schema_migrations, engine
-from fastapi.testclient import TestClient
-from main import app
-from middleware.rate_limiter import limiter
 from models import User
 from services.email_service import send_new_user_notification_sync
 from sqlalchemy import text
 
-client = TestClient(app)
-
-@pytest.fixture(autouse=True)
-def clear_rate_limiter():
-    limiter._requests.clear()
-    yield
-    limiter._requests.clear()
-
-def test_v1_registration_mode_closed(monkeypatch):
-    monkeypatch.setenv("REGISTRATION_MODE", "closed")
-    u = f"closed_{int(datetime.now().timestamp())}"
-    res = client.post("/api/auth/register", json={
-        "username": u,
-        "password": "Password123!",
-        "full_name": "Test Closed"
-    })
-    assert res.status_code == 403
-    assert "tạm đóng" in res.json()["detail"]
-
-def test_v1_registration_mode_invite_only(monkeypatch):
-    monkeypatch.setenv("REGISTRATION_MODE", "invite_only")
-    monkeypatch.setenv("MAX_HOURLY_REGISTRATIONS", "500")
-    monkeypatch.setattr(config, "INVITE_CODE", "SECRET123")
-    
-    ts = int(datetime.now().timestamp())
-    u1 = f"inv_no_{ts}"
-    u2 = f"inv_yes_{ts}"
-    
-    # Without valid invite -> 403
-    res = client.post("/api/auth/register", json={
-        "username": u1,
-        "password": "Password123!",
-        "full_name": "Test Invite Only"
-    })
-    assert res.status_code == 403
-    assert "yêu cầu mã mời" in res.json()["detail"]
-
-    # With valid invite -> 200
-    res_ok = client.post("/api/auth/register", json={
-        "username": u2,
-        "password": "Password123!",
-        "full_name": "Test Invite Only",
-        "invite_code": "SECRET123"
-    })
-    assert res_ok.status_code == 200
-    assert res_ok.json()["success"] is True
-
-def test_v1_hourly_registration_circuit_breaker(monkeypatch):
-    monkeypatch.setenv("REGISTRATION_MODE", "open")
-    
-    # Check invalid non-integer env string falls back gracefully to default without 500
-    monkeypatch.setenv("MAX_HOURLY_REGISTRATIONS", "invalid_num")
-    res_fallback = client.post("/api/auth/register", json={
-        "username": f"fallback_reg_{int(datetime.now().timestamp())}",
-        "password": "Password123!",
-        "full_name": "Fallback User"
-    })
-    assert res_fallback.status_code == 200
-
-    # Check current count in last hour
-    with engine.begin() as conn:
-        one_hour_ago = datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=1)
-        res = conn.execute(text("SELECT COUNT(id) FROM users WHERE created_at >= :t"), {"t": one_hour_ago}).fetchone()
-        current_count = res[0] if res else 0
-
-    # Set limit to current_count + 2
-    monkeypatch.setenv("MAX_HOURLY_REGISTRATIONS", str(current_count + 2))
-    
-    # Register 2 users successfully
-    u1 = f"breaker1_{int(datetime.now().timestamp())}"
-    u2 = f"breaker2_{int(datetime.now().timestamp())}"
-    u3 = f"breaker3_{int(datetime.now().timestamp())}"
-    
-    res1 = client.post("/api/auth/register", json={"username": u1, "password": "Password123!"})
-    assert res1.status_code == 200
-    
-    res2 = client.post("/api/auth/register", json={"username": u2, "password": "Password123!"})
-    assert res2.status_code == 200
-    
-    # 3rd user exceeds MAX_HOURLY_REGISTRATIONS -> 429
-    res3 = client.post("/api/auth/register", json={"username": u3, "password": "Password123!"})
-    assert res3.status_code == 429
-    assert "tiếp nhận lượng đăng ký lớn" in res3.json()["detail"]
 
 def test_v2_one_time_migration_preserves_banned_users():
     # Ensure tables exist and migration has run once

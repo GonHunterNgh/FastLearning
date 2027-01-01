@@ -517,5 +517,7 @@ def test_extension_import_set_cleans_cards_deduplicates_title_and_skips_global_c
     assert body2["set"]["id"] != body1["set"]["id"]
 
     with SessionLocal() as db:
-        assert db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).first() is None
-        assert db.query(QuizletCache).count() == cache_before
+        cached = db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).first()
+        assert cached is not None
+        assert cached.title == "TOEIC Core Vocabulary"
+        assert db.query(QuizletCache).count() == cache_before + 1

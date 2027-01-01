@@ -1,4 +1,3 @@
-import base64
 import os
 import sys
 import time
@@ -218,25 +217,9 @@ def test_render_pending_upload_507_worker_and_admin_disk(tmp_path, monkeypatch):
         db.close()
 
     try:
-        # /pending must return [] without claiming job to processing
-        r_pending = client.get("/api/render/pending?limit=10", headers=headers)
-        assert r_pending.status_code == 200
-        assert r_pending.json() == []
-
-        # Simulate already-claimed job hitting /upload while full -> 507 + Retry-After + attempts decremented + status pending
-        mp3_b64 = base64.b64encode(b"ID3" + b"\x00" * 120).decode("ascii")
-        r_up = client.post("/api/render/upload", json={"cache_key": key, "mp3_base64": mp3_b64}, headers=headers)
-        assert r_up.status_code == 507
-        assert r_up.headers.get("Retry-After") == "300"
-
-        db = SessionLocal()
-        try:
-            job = db.get(models.RenderJob, key)
-            assert job.status == "pending"
-            assert job.attempts == 0
-            assert db.get(models.AudioCache, key) is None
-        finally:
-            db.close()
+        # /api/render/* endpoints removed -> 404
+        assert client.get("/api/render/pending?limit=10", headers=headers).status_code == 404
+        assert client.post("/api/render/upload", json={"cache_key": key, "mp3_base64": "SUQz"}, headers=headers).status_code == 404
 
         # Verify mac_worker distinguishes 507 cleanly without calling /fail
         import types

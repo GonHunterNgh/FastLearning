@@ -41,24 +41,24 @@ def test_cf_connecting_ip_when_x_real_ip_absent():
     assert get_client_ip(req) == "103.21.244.2"
 
 
-def test_x_forwarded_for_first_valid_ip():
+def test_x_forwarded_for_ignored_even_from_loopback():
     req = _mock_request(
         headers={
             "X-Forwarded-For": "  203.0.113.195 , 198.51.100.10  ",
         },
         client_host="127.0.0.1",
     )
-    assert get_client_ip(req) == "203.0.113.195"
+    assert get_client_ip(req) == "127.0.0.1"
 
 
-def test_x_forwarded_for_skips_invalid_ips():
+def test_x_forwarded_for_invalid_ips_ignored():
     req = _mock_request(
         headers={
             "X-Forwarded-For": "spoofed_injection, 192.0.2.45, 198.51.100.10",
         },
         client_host="127.0.0.1",
     )
-    assert get_client_ip(req) == "192.0.2.45"
+    assert get_client_ip(req) == "127.0.0.1"
 
 
 def test_cf_connecting_ip_skips_invalid_value():

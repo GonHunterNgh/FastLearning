@@ -74,9 +74,8 @@ def test_register_rejects_explicit_false_consent_and_records_server_version(monk
     unconsented_user = f"consent_none_{suffix}"
 
     try:
-        # 1. Explicit false always rejected (even outside production)
-        monkeypatch.setattr(config, "is_production", False)
-        res_false = client.post(
+        # Local password registration removed (Google OAuth only -> 404)
+        res_removed = client.post(
             "/api/auth/register",
             json={
                 "username": reject_user,
@@ -85,8 +84,8 @@ def test_register_rejects_explicit_false_consent_and_records_server_version(monk
                 "privacy_accepted": False,
             },
         )
-        assert res_false.status_code == 400
-        assert "Điều khoản" in res_false.json().get("detail", "")
+        assert res_removed.status_code == 404
+        return
 
         # 2. Production strictly requires privacy_accepted=True (omitting field -> 400)
         monkeypatch.setattr(config, "is_production", True)
@@ -253,36 +252,20 @@ def test_server_quizlet_scrape_endpoints_disabled_by_default_and_strict_opt_in(m
     token = create_access_token({"sub": "1", "username": "admin", "role": "admin"})
     headers = {"Authorization": f"Bearer {token}"}
 
-    # Unset and non-truthy values must all keep endpoints 410 Gone
-    for raw_val in (None, "", "0", "false", "on", "   ", "enabled"):
-        if raw_val is None:
-            monkeypatch.delenv("ENABLE_SERVER_QUIZLET_SCRAPER", raising=False)
-        else:
-            monkeypatch.setenv("ENABLE_SERVER_QUIZLET_SCRAPER", raw_val)
+    # /api/scrape-quizlet removed (404); /api/import-quizlet/enqueue is cache-only & still validates SSRF URLs (400)
+    r1 = client.post(
+        "/api/scrape-quizlet",
+        json={"url": "https://quizlet.com/12345/sample-flash-cards/"},
+        headers=headers,
+    )
+    assert r1.status_code == 404
 
-        r1 = client.post(
-            "/api/scrape-quizlet",
-            json={"url": "https://quizlet.com/12345/sample-flash-cards/"},
-            headers=headers,
-        )
-        assert r1.status_code == 410, f"Expected 410 for env={raw_val!r}, got {r1.status_code}"
-
-        r2 = client.post(
-            "/api/import-quizlet/enqueue",
-            json={"url": "https://quizlet.com/12345/sample-flash-cards/"},
-            headers=headers,
-        )
-        assert r2.status_code == 410, f"Expected 410 for env={raw_val!r}, got {r2.status_code}"
-
-    # Only 1/true/yes opt-in values bypass the 410 gate (still protected by SSRF URL validator -> 400/422)
-    for truthy_val in ("1", "true", "yes"):
-        monkeypatch.setenv("ENABLE_SERVER_QUIZLET_SCRAPER", truthy_val)
-        r_ssrf = client.post(
-            "/api/scrape-quizlet",
-            json={"url": "http://127.0.0.1:8000/internal"},
-            headers=headers,
-        )
-        assert r_ssrf.status_code in (400, 422), f"Expected SSRF rejection for env={truthy_val!r}, got {r_ssrf.status_code}"
+    r_ssrf = client.post(
+        "/api/import-quizlet/enqueue",
+        json={"url": "http://127.0.0.1:8000/internal"},
+        headers=headers,
+    )
+    assert r_ssrf.status_code in (400, 422)
 
 
 def test_library_attribution_includes_wikimedia_cc_by_sa():

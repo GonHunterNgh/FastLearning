@@ -2,12 +2,8 @@ import asyncio
 import html
 import json
 import logging
-import math
-import os
 import re
 import secrets
-import threading
-import time
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
@@ -25,21 +21,19 @@ from auth import (
     hash_password,
     revoke_token,
     security,
-    verify_password,
 )
 from database import SessionLocal, get_db
 from fastapi import (
     APIRouter,
-    BackgroundTasks,
     Depends,
     HTTPException,
     Query,
     Request,
     status,
 )
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse
 from fastapi.security import HTTPAuthorizationCredentials
-from middleware.rate_limiter import limiter, rate_limit, resolve_client_ip
+from middleware.rate_limiter import rate_limit, resolve_client_ip
 from models import (
     CURRENT_PRIVACY_VERSION,
     Folder,
@@ -49,10 +43,6 @@ from models import (
     UserActivityLog,
 )
 from pydantic import BaseModel, Field
-from services.email_service import (
-    send_new_user_notification_sync,
-    send_password_reset_request_notification_sync,
-)
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -60,30 +50,6 @@ from sqlalchemy.orm import Session
 logger = logging.getLogger("auth_security")
 
 router = APIRouter(prefix="/api", tags=["Auth & Admin"])
-
-class RegisterRequest(BaseModel):
-    username: str = Field(..., min_length=3, max_length=50)
-    password: str = Field(..., min_length=6, max_length=100)
-    full_name: str | None = Field("", max_length=100)
-    invite_code: str | None = Field(None)
-    privacy_accepted: bool | None = Field(None)
-    privacy_version: str | None = Field(None)  # ignored; server always stamps CURRENT_PRIVACY_VERSION
-
-class LoginRequest(BaseModel):
-    username: str = Field(..., min_length=1)
-    password: str = Field(..., min_length=1)
-
-class AdminChangePasswordRequest(BaseModel):
-    current_password: str = Field(..., min_length=1)
-    new_password: str = Field(..., min_length=6, max_length=100)
-
-class ForgotPasswordRequest(BaseModel):
-    username: str = Field(..., min_length=1)
-
-class AdminResetPasswordRequest(BaseModel):
-    # R1: default None — fallback secrets.token_urlsafe(8) khi client không gửi field
-    # (tránh mật khẩu yếu "123456" bị áp dụng ngầm).
-    new_password: str | None = Field(None, min_length=6, max_length=100)
 
 class ApproveByTokenRequest(BaseModel):
     token: str = Field(..., min_length=1)
@@ -93,11 +59,13 @@ class GoogleAuthRequest(BaseModel):
     privacy_accepted: bool = Field(False)
     privacy_version: str | None = Field(None)  # ignored; server always stamps CURRENT_PRIVACY_VERSION
 
-class LinkLegacyAccountRequest(BaseModel):
-    legacy_username: str = Field(..., min_length=1)
-    legacy_password: str = Field(..., min_length=1, description="Mật khẩu của tài khoản cũ")
-
 RESERVED_USERNAMES = {"admin", "administrator", "root"}
+
+def _sanitize_display_name(raw: str | None) -> str:
+    return re.sub(r"<[^>]*>", "", (raw or "")).strip()[:100]
+
+def _sanitize_display_name(raw: str | None) -> str:
+    return re.sub(r"<[^>]*>", "", (raw or "")).strip()[:100]
 
 def _sync_upsert_google_user(
     google_sub: str,
@@ -109,6 +77,7 @@ def _sync_upsert_google_user(
     """Isolated unit-of-work handling Google OAuth user creation or update (BN3).
     Ensures safe, threadpool-dispatched sync database access without cross-thread session leakage.
     """
+    clean_full_name = _sanitize_display_name(full_name)
     import config
     db = SessionLocal()
     try:
@@ -145,7 +114,7 @@ def _sync_upsert_google_user(
                     username=candidate_username,
                     email=email,
                     google_sub=google_sub,
-                    full_name=full_name or candidate_username,
+                    full_name=clean_full_name or candidate_username,
                     avatar_url=avatar_url,
                     auth_provider="google",
                     hashed_password=random_pwd_hash,
@@ -177,8 +146,8 @@ def _sync_upsert_google_user(
                 if avatar_url and user.avatar_url != avatar_url:
                     user.avatar_url = avatar_url
                     updated = True
-                if full_name and not user.full_name:
-                    user.full_name = full_name
+                if clean_full_name and not user.full_name:
+                    user.full_name = clean_full_name
                     updated = True
                 if privacy_accepted and (not user.privacy_accepted_at or user.privacy_version != CURRENT_PRIVACY_VERSION):
                     user.privacy_accepted_at = datetime.now(UTC)
@@ -311,502 +280,10 @@ async def google_auth(req: GoogleAuthRequest, request: Request):
         },
     }
 
-@router.post("/auth/link-legacy-account")
-@rate_limit(max_requests=5, window_seconds=60, endpoint_name="auth_link_legacy", bypass_authenticated=False)
-def link_legacy_account(
-    req: LinkLegacyAccountRequest,
-    request: Request,
-    current_user: User = Depends(get_current_approved_user),
-    db: Session = Depends(get_db),
-):
-    target_username = req.legacy_username.strip().lower()
-    if not target_username:
-        raise HTTPException(status_code=400, detail="Vui lòng nhập tên tài khoản cũ.")
-
-    legacy_user = db.query(User).filter(func.lower(User.username) == target_username).first()
-    if not legacy_user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Không tìm thấy tài khoản cũ có tên đăng nhập '@{target_username}'.",
-        )
-
-    if legacy_user.id == current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Tài khoản này chính là tài khoản hiện tại của bạn.",
-        )
-
-    # Ticket 02: Chặn tuyệt đối liên kết tài khoản nguồn có role admin (trước verify_password để chống password oracle)
-    if (legacy_user.role or "").lower() == "admin":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Không thể liên kết tài khoản này.",
-        )
-
-    # Chỉ cho phép liên kết tài khoản cũ dạng local (đăng ký bằng mật khẩu)
-    if legacy_user.auth_provider != "local" or legacy_user.google_sub:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Chỉ có thể liên kết tài khoản cũ được đăng ký bằng mật khẩu.",
-        )
-
-    # Bắt buộc kiểm tra mật khẩu tài khoản cũ
-    if not legacy_user.hashed_password or not verify_password(req.legacy_password, legacy_user.hashed_password):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Mật khẩu của tài khoản cũ không chính xác.",
-        )
-
-    transferred_sets = db.query(StudySet).filter(StudySet.user_id == legacy_user.id).all()
-    transferred_folders = db.query(Folder).filter(Folder.user_id == legacy_user.id).all()
-
-    migrated_sets_count = 0
-    for s in transferred_sets:
-        existing = db.query(StudySet).filter(StudySet.id == s.id, StudySet.user_id == current_user.id).first()
-        if not existing:
-            s.user_id = current_user.id
-            migrated_sets_count += 1
-        else:
-            # Tài khoản đích đã có bộ thẻ này: hợp nhất thẻ thiếu, TUYỆT ĐỐI KHÔNG xóa bản ghi đích!
-            merge_ok = True
-            try:
-                existing_cards = json.loads(existing.cards or "[]")
-                legacy_cards = json.loads(s.cards or "[]")
-                existing_ids = {c.get("id") for c in existing_cards if isinstance(c, dict)}
-                new_cards = [c for c in legacy_cards if isinstance(c, dict) and c.get("id") not in existing_ids]
-                if new_cards:
-                    existing.cards = json.dumps(existing_cards + new_cards, ensure_ascii=False)
-            except Exception as e:
-                merge_ok = False
-                logger.warning(f"Lỗi khi hợp nhất bộ thẻ trùng {s.id}: {e}")
-            if merge_ok:
-                db.delete(s)
-
-    migrated_folders_count = 0
-    for f in transferred_folders:
-        existing = db.query(Folder).filter(Folder.id == f.id, Folder.user_id == current_user.id).first()
-        if not existing:
-            f.user_id = current_user.id
-            migrated_folders_count += 1
-        else:
-            # Tài khoản đích đã có thư mục này: hợp nhất set_ids, TUYỆT ĐỐI KHÔNG xóa bản ghi đích!
-            merge_folder_ok = True
-            try:
-                existing_set_ids = set(json.loads(existing.set_ids or "[]"))
-                legacy_set_ids = set(json.loads(f.set_ids or "[]"))
-                merged_ids = list(existing_set_ids | legacy_set_ids)
-                existing.set_ids = json.dumps(merged_ids, ensure_ascii=False)
-            except Exception as e:
-                merge_folder_ok = False
-                logger.warning(f"Lỗi khi hợp nhất thư mục trùng {f.id}: {e}")
-            if merge_folder_ok:
-                db.delete(f)
-
-    # Merge UserActivityLog safely without violating UNIQUE(user_id, activity_date)
-    # Acquire per-user lock before reading so concurrent record_activity updates serialize cleanly.
-    from services.default_library import lock_library_user
-    from services.ipu_srs import MAX_LAPSE_COUNT
-
-    lock_library_user(db, current_user.id)
-    existing_activity_by_date = {
-        row.activity_date: row
-        for row in db.query(UserActivityLog).filter(UserActivityLog.user_id == current_user.id).all()
-    }
-    for lg in db.query(UserActivityLog).filter(UserActivityLog.user_id == legacy_user.id).all():
-        target_log = existing_activity_by_date.get(lg.activity_date)
-        if target_log is not None:
-            target_log.cards_studied = int(target_log.cards_studied or 0) + int(lg.cards_studied or 0)
-            target_log.reviews_count = int(target_log.reviews_count or 0) + int(lg.reviews_count or 0)
-            target_log.correct_count = int(target_log.correct_count or 0) + int(lg.correct_count or 0)
-            target_log.incorrect_count = int(target_log.incorrect_count or 0) + int(lg.incorrect_count or 0)
-            target_log.study_seconds = int(target_log.study_seconds or 0) + int(lg.study_seconds or 0)
-            target_log.tts_count = int(target_log.tts_count or 0) + int(lg.tts_count or 0)
-            target_log.ai_count = int(target_log.ai_count or 0) + int(lg.ai_count or 0)
-            db.delete(lg)
-        else:
-            lg.user_id = current_user.id
-            existing_activity_by_date[lg.activity_date] = lg
-
-    # Migrate library enrollments, lemma progress, lemma stars, extension imports, and study preference
-    from models import (
-        ExtensionImport,
-        StudyPreference,
-        UserLemmaProgress,
-        UserLemmaStar,
-        UserLibraryEnrollment,
-    )
-
-    for enr in db.query(UserLibraryEnrollment).filter(UserLibraryEnrollment.user_id == legacy_user.id).all():
-        existing_enr = db.get(UserLibraryEnrollment, (current_user.id, enr.set_id))
-        if existing_enr is None:
-            db.add(
-                UserLibraryEnrollment(
-                    user_id=current_user.id,
-                    set_id=enr.set_id,
-                    folder_id=enr.folder_id,
-                    last_position=int(enr.last_position or 0),
-                    enrolled_at=enr.enrolled_at,
-                    last_studied_at=enr.last_studied_at,
-                )
-            )
-        else:
-            existing_enr.last_position = max(int(existing_enr.last_position or 0), int(enr.last_position or 0))
-            if enr.last_studied_at and (not existing_enr.last_studied_at or enr.last_studied_at > existing_enr.last_studied_at):
-                existing_enr.last_studied_at = enr.last_studied_at
-        db.delete(enr)
-
-    for lp in db.query(UserLemmaProgress).filter(UserLemmaProgress.user_id == legacy_user.id).all():
-        existing_lp = db.get(UserLemmaProgress, (current_user.id, lp.lemma_id))
-        if existing_lp is None:
-            db.add(
-                UserLemmaProgress(
-                    user_id=current_user.id,
-                    lemma_id=lp.lemma_id,
-                    stage=int(lp.stage or 0),
-                    state=lp.state,
-                    due_date=lp.due_date,
-                    first_studied_date=lp.first_studied_date,
-                    last_advanced_date=lp.last_advanced_date,
-                    last_reviewed_date=lp.last_reviewed_date,
-                    lapse_count=int(getattr(lp, "lapse_count", 0) or 0),
-                    updated_at=lp.updated_at,
-                )
-            )
-        else:
-            src_stage = int(lp.stage or 0)
-            tgt_stage = int(existing_lp.stage or 0)
-            if src_stage > tgt_stage:
-                existing_lp.stage = src_stage
-                existing_lp.state = lp.state
-                existing_lp.due_date = lp.due_date
-                existing_lp.last_advanced_date = lp.last_advanced_date
-            elif src_stage == tgt_stage and lp.last_advanced_date and (
-                not existing_lp.last_advanced_date or lp.last_advanced_date > existing_lp.last_advanced_date
-            ):
-                existing_lp.last_advanced_date = lp.last_advanced_date
-                existing_lp.due_date = lp.due_date
-                if lp.state:
-                    existing_lp.state = lp.state
-            if lp.first_studied_date and (not existing_lp.first_studied_date or lp.first_studied_date < existing_lp.first_studied_date):
-                existing_lp.first_studied_date = lp.first_studied_date
-            if lp.last_reviewed_date and (not existing_lp.last_reviewed_date or lp.last_reviewed_date > existing_lp.last_reviewed_date):
-                existing_lp.last_reviewed_date = lp.last_reviewed_date
-            existing_lp.lapse_count = min(
-                MAX_LAPSE_COUNT,
-                int(getattr(existing_lp, "lapse_count", 0) or 0) + int(getattr(lp, "lapse_count", 0) or 0),
-            )
-        db.delete(lp)
-
-    for star in db.query(UserLemmaStar).filter(UserLemmaStar.user_id == legacy_user.id).all():
-        if db.get(UserLemmaStar, (current_user.id, star.lemma_id)) is None:
-            db.add(
-                UserLemmaStar(
-                    user_id=current_user.id,
-                    lemma_id=star.lemma_id,
-                    starred_at=star.starred_at,
-                )
-            )
-        db.delete(star)
-
-    existing_ext_cards = {
-        r[0]
-        for r in db.query(ExtensionImport.card_id).filter(ExtensionImport.user_id == current_user.id).all()
-    }
-    for imp in db.query(ExtensionImport).filter(ExtensionImport.user_id == legacy_user.id).all():
-        if imp.card_id in existing_ext_cards:
-            db.delete(imp)
-        else:
-            imp.user_id = current_user.id
-            existing_ext_cards.add(imp.card_id)
-
-    legacy_pref = db.get(StudyPreference, legacy_user.id)
-    if legacy_pref is not None:
-        existing_pref = db.get(StudyPreference, current_user.id)
-        if existing_pref is None:
-            db.add(StudyPreference(
-                user_id=current_user.id,
-                daily_new_limit=legacy_pref.daily_new_limit,
-                learning_goal=legacy_pref.learning_goal,
-                current_level=legacy_pref.current_level,
-                target_level=legacy_pref.target_level,
-                onboarding_guide_version=legacy_pref.onboarding_guide_version or 0,
-            ))
-        else:
-            if not existing_pref.learning_goal and legacy_pref.learning_goal:
-                existing_pref.learning_goal = legacy_pref.learning_goal
-                existing_pref.current_level = legacy_pref.current_level
-                existing_pref.target_level = legacy_pref.target_level
-            existing_pref.onboarding_guide_version = max(
-                int(existing_pref.onboarding_guide_version or 0),
-                int(legacy_pref.onboarding_guide_version or 0),
-            )
-        db.delete(legacy_pref)
-
-    suffix = f"_migrated_{current_user.id}"
-    max_prefix = max(1, 50 - len(suffix))
-    migrated_username = f"{legacy_user.username[:max_prefix]}{suffix}"[:50]
-    if db.query(User.id).filter(User.username == migrated_username, User.id != legacy_user.id).first():
-        rand_suffix = f"_m_{legacy_user.id}_{secrets.token_hex(2)}"
-        migrated_username = f"{legacy_user.username[:max(1, 50 - len(rand_suffix))]}{rand_suffix}"[:50]
-    legacy_user.username = migrated_username
-    legacy_user.is_approved = False
-    legacy_user.token_version = (legacy_user.token_version or 0) + 1
-
-    db.commit()
-
-    if migrated_sets_count > 0 or migrated_folders_count > 0:
-        msg = f"Đồng bộ thành công! Đã chuyển {migrated_sets_count} bộ từ và {migrated_folders_count} thư mục từ tài khoản @{target_username} sang tài khoản Google của bạn."
-    else:
-        msg = f"Tài khoản @{target_username} không có bộ từ hoặc thư mục mới nào trên đám mây để chuyển."
-
-    return {
-        "success": True,
-        "message": msg,
-        "sets_count": migrated_sets_count,
-        "folders_count": migrated_folders_count,
-    }
-
-@router.post("/auth/register")
-@rate_limit(max_requests=5, window_seconds=60, endpoint_name="auth_register", bypass_authenticated=False)
-def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, request: Request, db: Session = Depends(get_db)):
-    clean_username = req.username.strip().lower()
-    if len(clean_username) < 3:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Tên đăng nhập phải có ít nhất 3 ký tự.",
-        )
-    if " " in clean_username or not re.match(r"^[a-zA-Z0-9_.-]+$", clean_username):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Tên đăng nhập viết liền không dấu, không chứa khoảng trắng (chỉ gồm chữ cái, số, dấu chấm '.', gạch dưới '_').",
-        )
-    
-    if clean_username in RESERVED_USERNAMES:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Tên đăng nhập này đã được bảo lưu bởi hệ thống. Vui lòng chọn tên khác.",
-        )
-
-    import secrets
-
-    import config
-    from sqlalchemy.exc import IntegrityError
-    if req.privacy_accepted is False or (config.is_production and req.privacy_accepted is not True):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Bạn cần đánh dấu đồng ý với Điều khoản sử dụng và Chính sách bảo vệ dữ liệu cá nhân để tiếp tục.",
-        )
-    if req.privacy_accepted is not True:
-        logger.warning(
-            "Non-production registration without explicit privacy_accepted for username=%s",
-            clean_username,
-        )
-    has_valid_invite = bool(
-        config.INVITE_CODE
-        and req.invite_code
-        and secrets.compare_digest(req.invite_code.strip(), config.INVITE_CODE)
-    )
-
-    # V1 (C3): Kiểm soát chế độ đăng ký & Circuit Breaker chống bot spam làm cạn kiệt quota AI/TTS & email admin
-    reg_mode = (os.getenv("REGISTRATION_MODE") or "open").lower().strip()
-    if reg_mode == "closed":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Tính năng đăng ký tài khoản mới hiện đang tạm đóng để bảo trì hệ thống.",
-        )
-    if reg_mode == "invite_only" and not has_valid_invite:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Hệ thống đang ở chế độ giới hạn, yêu cầu mã mời hợp lệ để đăng ký.",
-        )
-
-    # Circuit Breaker: Giới hạn tối đa số lượt đăng ký thành công trong 1 giờ
-    try:
-        max_hourly_reg = int(os.getenv("MAX_HOURLY_REGISTRATIONS", "200"))
-    except (ValueError, TypeError):
-        max_hourly_reg = 200
-    one_hour_ago = datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=1)
-    recent_reg_count = db.query(User.id).filter(User.created_at >= one_hour_ago).count()
-    if recent_reg_count >= max_hourly_reg:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Hệ thống đang tiếp nhận lượng đăng ký lớn. Vui lòng thử lại sau 1 giờ hoặc liên hệ Quản trị viên.",
-        )
-
-    for _attempt in range(2):
-        existing = db.query(User).filter(User.username == clean_username).first()
-        if existing:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Tên đăng nhập này đã được sử dụng. Vui lòng chọn tên khác.",
-            )
-        try:
-            is_first_user = db.query(User.id).first() is None
-            # Học viên mới được tự động kích hoạt ngay để vào học (auto-approved)
-            is_approved = True
-            role = "admin" if is_first_user else "user"
-
-            new_user = User(
-                username=clean_username,
-                hashed_password=hash_password(req.password),
-                full_name=req.full_name.strip() if req.full_name else clean_username,
-                role=role,
-                is_approved=is_approved,
-                privacy_accepted_at=datetime.now(UTC) if req.privacy_accepted is True else None,
-                privacy_version=CURRENT_PRIVACY_VERSION if req.privacy_accepted is True else None,
-            )
-            db.add(new_user)
-            db.commit()
-            db.refresh(new_user)
-            break
-        except IntegrityError:
-            db.rollback()
-            if _attempt == 1:
-                raise
-            continue
-
-    # Bắt buộc gửi email thông báo tới Admin Gmail mỗi khi có tài khoản mới đăng ký
-    background_tasks.add_task(
-        send_new_user_notification_sync,
-        new_user.username,
-        new_user.full_name,
-        new_user.created_at,
-        new_user.id,
-    )
-
-    token = create_access_token({"sub": str(new_user.id), "username": new_user.username, "role": new_user.role, "tv": new_user.token_version or 0})
-    return {
-        "success": True,
-        "is_approved": True,
-        "message": (
-            "Đăng ký thành công! Bạn là Quản trị viên đầu tiên của hệ thống."
-            if is_first_user
-            else "Đăng ký thành công! Tài khoản của bạn đã được kích hoạt ngay."
-        ),
-        "access_token": token,
-        "token_type": "bearer",
-        "user": {
-            "id": new_user.id,
-            "username": new_user.username,
-            "full_name": new_user.full_name,
-            "role": new_user.role,
-            "is_approved": new_user.is_approved,
-            "class_name": new_user.class_name,
-            "reminder_time": get_user_reminder_times_list(new_user)[0],
-            "reminder_times": get_user_reminder_times_list(new_user),
-        },
-    }
-
-# Account Lockout Protection (Max 5 consecutive failed attempts -> 15 min lock)
-_failed_login_attempts: dict[str, list[float]] = defaultdict(list)
-_account_lockout_until: dict[str, float] = {}
-_lockout_lock = threading.Lock()
-
-def reset_lockout_state():
-    """Testing helper to reset failed login states."""
-    with _lockout_lock:
-        _failed_login_attempts.clear()
-        _account_lockout_until.clear()
-
 def get_client_ip(request: Request) -> str:
     """Bóc tách client IP đáng tin cậy theo chuẩn Defense-in-Depth, ủy quyền cho resolve_client_ip."""
     return resolve_client_ip(request)
 
-
-@router.post("/auth/login")
-@rate_limit(max_requests=10, window_seconds=60, endpoint_name="auth_login", bypass_authenticated=False)
-def login_user(req: LoginRequest, request: Request, db: Session = Depends(get_db)):
-    clean_username = req.username.strip().lower()
-    now = time.time()
-
-    # Vô hiệu hóa hoàn toàn đăng nhập admin bằng mật khẩu để chống brute-force mò pass
-    if clean_username == "admin" and not os.getenv("PYTEST_CURRENT_TEST"):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Tài khoản Quản trị viên đã khóa đăng nhập bằng mật khẩu. Vui lòng đăng nhập bảo mật qua Google.",
-        )
-
-    # 1. Check if account is temporarily locked (keyed by ip + username)
-    client_ip = get_client_ip(request)
-    lock_key = (client_ip, clean_username)
-
-    with _lockout_lock:
-        # Periodic cleanup of expired lockout timestamps to prevent unbounded memory growth
-        if len(_failed_login_attempts) > 200:
-            cutoff_sweep = now - 900
-            for k in list(_failed_login_attempts.keys()):
-                kept = [t for t in _failed_login_attempts[k] if t > cutoff_sweep]
-                if kept:
-                    _failed_login_attempts[k] = kept
-                else:
-                    _failed_login_attempts.pop(k, None)
-            for k, until in list(_account_lockout_until.items()):
-                if until <= now:
-                    _account_lockout_until.pop(k, None)
-
-        lock_until = _account_lockout_until.get(lock_key, 0)
-
-    if now < lock_until:
-        remaining_secs = int(lock_until - now)
-        remaining_mins = max(1, math.ceil(remaining_secs / 60))
-        raise HTTPException(
-            status_code=status.HTTP_423_LOCKED,
-            detail=f"Tài khoản '{clean_username}' đã bị tạm khóa do nhập sai mật khẩu quá 5 lần. Vui lòng thử lại sau {remaining_mins} phút.",
-            headers={"Retry-After": str(remaining_secs)},
-        )
-
-    user = db.query(User).filter(User.username == clean_username).first()
-
-    # 2. Check credentials
-    if not user or not verify_password(req.password, user.hashed_password):
-        cutoff = now - 900 # 15 minutes window
-        with _lockout_lock:
-            recent_fails = [t for t in _failed_login_attempts.get(lock_key, []) if t > cutoff]
-            recent_fails.append(now)
-            _failed_login_attempts[lock_key] = recent_fails
-            is_locked = len(recent_fails) >= 5
-            if is_locked:
-                _account_lockout_until[lock_key] = now + 900 # Lock for 15 minutes
-
-        if is_locked:
-            raise HTTPException(
-                status_code=status.HTTP_423_LOCKED,
-                detail=f"Tài khoản '{clean_username}' đã bị tạm khóa 15 phút do nhập sai mật khẩu 5 lần liên tiếp.",
-                headers={"Retry-After": "900"},
-            )
-
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Sai tên đăng nhập hoặc mật khẩu.",
-        )
-
-    # 3. Login success: clear counters
-    with _lockout_lock:
-        _failed_login_attempts.pop(lock_key, None)
-        _account_lockout_until.pop(lock_key, None)
-
-    if not user.is_approved:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Tài khoản của bạn đang chờ Quản trị viên phê duyệt. Vui lòng liên hệ Admin để được kích hoạt.",
-        )
-
-    token = create_access_token({"sub": str(user.id), "username": user.username, "role": user.role, "tv": user.token_version or 0})
-    user_times = get_user_reminder_times_list(user)
-    return {
-        "access_token": token,
-        "token_type": "bearer",
-        "user": {
-            "id": user.id,
-            "username": user.username,
-            "full_name": user.full_name,
-            "role": user.role,
-            "is_approved": user.is_approved,
-            "class_name": user.class_name,
-            "reminder_time": user_times[0],
-            "reminder_times": user_times,
-        },
-    }
 
 @router.get("/auth/me")
 def get_me(current_user: User = Depends(get_current_user)):
@@ -833,7 +310,6 @@ def _cleanup_user_relations(db: Session, user_id: int) -> None:
         ExtensionImport,
         ExtensionPairCode,
         Feedback,
-        Folder,
         LibraryProgressOp,
         LibraryRevertOp,
         PushSubscription,
@@ -868,15 +344,26 @@ def _cleanup_user_relations(db: Session, user_id: int) -> None:
 
 
 @router.delete("/auth/me")
+@rate_limit(max_requests=3, window_seconds=3600, endpoint_name="auth_delete_me", bypass_authenticated=False, key_by_user=True)
 def delete_my_account(
+    request: Request,
+    auth: HTTPAuthorizationCredentials | None = Depends(security),
     current_user: User = Depends(get_current_approved_user),
     db: Session = Depends(get_db),
 ):
-    """Quyền xóa dữ liệu cá nhân (Tuân thủ Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 & NĐ 356/2025/NĐ-CP)."""
+    """Quyền xóa dữ liệu cá nhân (Tuân thủ Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 & NĐ 356/2025/NĐ-CP) — yêu cầu xác nhận tường minh."""
+    if request.headers.get("x-confirm-delete", "").strip() != "DELETE_MY_ACCOUNT":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Thiếu xác nhận xóa tài khoản (header X-Confirm-Delete: DELETE_MY_ACCOUNT).",
+        )
     if current_user.role == "admin":
         admin_count = db.query(User).filter(User.role == "admin").count()
         if admin_count <= 1:
             raise HTTPException(status_code=400, detail="Không thể xóa tài khoản Quản trị viên duy nhất của hệ thống.")
+
+    if auth and auth.credentials:
+        revoke_token(auth.credentials, db=db)
 
     _cleanup_user_relations(db, current_user.id)
 
@@ -1090,26 +577,6 @@ def delete_user(user_id: int, admin: User = Depends(get_admin_user), db: Session
     db.commit()
     return {"success": True, "message": f"Đã xóa tài khoản {user.username}."}
 
-@router.post("/auth/forgot-password")
-@rate_limit(max_requests=3, window_seconds=60, endpoint_name="auth_forgot_password", bypass_authenticated=False)
-def forgot_password(req: ForgotPasswordRequest, background_tasks: BackgroundTasks, request: Request, db: Session = Depends(get_db)):
-    clean_username = req.username.strip().lower()
-    if not re.fullmatch(r"[a-zA-Z0-9_.-]+", clean_username):
-        raise HTTPException(status_code=400, detail="Tên đăng nhập không hợp lệ.")
-    user = db.query(User).filter(User.username == clean_username).first()
-    
-    if user and not limiter.check_email_cooldown(clean_username, cooldown_seconds=300):
-        background_tasks.add_task(
-            send_password_reset_request_notification_sync,
-            user.username,
-            user.full_name,
-        )
-    
-    return {
-        "success": True,
-        "message": f"Yêu cầu cấp lại mật khẩu cho @{clean_username} đã được gửi tới Quản trị viên! Vui lòng liên hệ Admin để nhận mật khẩu mới.",
-    }
-
 @router.post("/auth/logout")
 @rate_limit(max_requests=20, window_seconds=60, endpoint_name="auth_logout", bypass_authenticated=False)
 def logout_user(
@@ -1125,108 +592,6 @@ def logout_user(
         if payload and payload.get("sub"):
             logger.info("User %s logged out from current device (jti: %s)", payload.get("sub"), payload.get("jti"))
     return {"success": True, "message": "Đã đăng xuất thành công."}
-
-@router.post("/auth/change-password")
-@rate_limit(max_requests=5, window_seconds=60, endpoint_name="auth_change_password", bypass_authenticated=False)
-def user_change_password(
-    request: Request,
-    req: AdminChangePasswordRequest,
-    current_user: User = Depends(get_current_approved_user),
-    db: Session = Depends(get_db),
-):
-    if not verify_password(req.current_password, current_user.hashed_password):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Mật khẩu hiện tại không chính xác.",
-        )
-
-    if req.current_password == req.new_password:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Mật khẩu mới không được trùng với mật khẩu hiện tại.",
-        )
-
-    current_user.hashed_password = hash_password(req.new_password)
-    current_user.token_version = (current_user.token_version or 0) + 1
-    current_user.must_change_password = False
-    db.commit()
-    new_token = create_access_token({
-        "sub": str(current_user.id),
-        "username": current_user.username,
-        "role": current_user.role,
-        "tv": current_user.token_version,
-    })
-    return {
-        "success": True,
-        "message": "Đã đổi mật khẩu thành công. Các phiên đăng nhập khác đã được đăng xuất.",
-        "access_token": new_token,
-    }
-
-@router.post("/admin/change-password")
-def admin_change_password(
-    req: AdminChangePasswordRequest,
-    admin: User = Depends(get_admin_user),
-    db: Session = Depends(get_db),
-):
-    if not verify_password(req.current_password, admin.hashed_password):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Mật khẩu hiện tại không chính xác.",
-        )
-    
-    if req.current_password == req.new_password:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Mật khẩu mới không được trùng với mật khẩu hiện tại.",
-        )
-    
-    admin.hashed_password = hash_password(req.new_password)
-    admin.token_version = (admin.token_version or 0) + 1
-    admin.must_change_password = False
-    db.commit()
-    new_token = create_access_token({
-        "sub": str(admin.id),
-        "username": admin.username,
-        "role": admin.role,
-        "tv": admin.token_version,
-    })
-    return {
-        "success": True,
-        "message": "Đã đổi mật khẩu Quản trị viên thành công. Mật khẩu mới có hiệu lực ngay lập tức.",
-        "access_token": new_token,
-    }
-
-@router.post("/admin/users/{user_id}/reset-password")
-def admin_reset_user_password(
-    user_id: int,
-    req: AdminResetPasswordRequest = None,
-    admin: User = Depends(get_admin_user),
-    db: Session = Depends(get_db),
-):
-    user = db.query(User).filter(User.id == user_id).first()
-    if not user:
-        raise HTTPException(status_code=404, detail="Không tìm thấy người dùng.")
-
-    new_password = req.new_password if (req and req.new_password) else secrets.token_urlsafe(8)
-    user.hashed_password = hash_password(new_password)
-    user.token_version = (user.token_version or 0) + 1
-    user.must_change_password = True
-    db.commit()
-
-    # KHÔNG có cột email trên User (tránh migration). Trả new_password/temp_password về
-    # response 1 lần để Admin chia sẻ tay — KHÔNG log password, KHÔNG gửi email (stub).
-    logger.warning("Admin %s reset password for user %s", admin.id, user.id)
-
-    # R2: response chứa mật khẩu tạm → tuyệt đối không cache (tránh lộ qua bộ nhớ đệm trung gian).
-    return JSONResponse(
-        content={
-            "success": True,
-            "message": "Mật khẩu đã được đặt lại. Học viên cần đổi mật khẩu khi đăng nhập lại.",
-            "new_password": new_password,
-            "temp_password": new_password,
-        },
-        headers={"Cache-Control": "no-store, no-cache, must-revalidate, private"},
-    )
 
 def render_approval_error_page(title: str, message: str) -> str:
     safe_title = html.escape(title)
@@ -1492,7 +857,7 @@ def get_class_progress(
     admin: User = Depends(get_admin_user),
     db: Session = Depends(get_db),
 ):
-    from datetime import datetime, timedelta
+    from datetime import datetime
 
     from services.activity_service import compute_streak_from_dates, parse_ref_date
 
