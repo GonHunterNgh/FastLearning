@@ -10,11 +10,11 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from auth import create_access_token  # noqa: E402
-from database import SessionLocal  # noqa: E402
-from main import app  # noqa: E402
-from models import CURRENT_PRIVACY_VERSION, User  # noqa: E402
-from routes.auth_routes import _sync_upsert_google_user  # noqa: E402
+from auth import create_access_token
+from database import SessionLocal
+from main import app
+from models import CURRENT_PRIVACY_VERSION, User
+from routes.auth_routes import _sync_upsert_google_user
 
 client = TestClient(app)
 

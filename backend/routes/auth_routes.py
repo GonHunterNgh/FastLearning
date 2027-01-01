@@ -40,7 +40,14 @@ from fastapi import (
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from middleware.rate_limiter import limiter, rate_limit, resolve_client_ip
-from models import CURRENT_PRIVACY_VERSION, Folder, StudySet, UsedApprovalToken, User, UserActivityLog
+from models import (
+    CURRENT_PRIVACY_VERSION,
+    Folder,
+    StudySet,
+    UsedApprovalToken,
+    User,
+    UserActivityLog,
+)
 from pydantic import BaseModel, Field
 from services.email_service import (
     send_new_user_notification_sync,
