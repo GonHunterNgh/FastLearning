@@ -29,14 +29,14 @@ cp .env.example .env  # cấu hình biến môi trường cục bộ
 uvicorn main:app --reload --port 8000
 ```
 
-### 2. Frontend
+### 2. Frontend *(mở terminal mới ở thư mục gốc repo)*
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
 
-### 3. Kiểm thử
+### 3. Kiểm thử *(từ thư mục gốc repo)*
 ```bash
 # Backend unit tests
 backend/venv/bin/pytest backend/tests -q

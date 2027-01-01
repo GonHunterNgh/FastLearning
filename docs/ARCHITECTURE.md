@@ -12,17 +12,17 @@
 
 ## Directory Layout
 
-| Directory | Purpose | Scale (Verified) |
-|---|---|---|
-| `backend/routes/` | Modular FastAPI routers (`auth`, `sets`, `sync`, `tts`, `dictionary`, `quizlet`, `library`, `feedback`, `admin`, `reports`, `legal`, etc.) | 15 route modules |
-| `backend/services/` | Domain logic: auth/JWT revocation, sync version & ID normalization, TTS orchestration, dictionary/ECDICT lookup, library seeding | 23 services |
-| `backend/tools/` | Background workers & pipelines (`kokoro_tts_server.py`, `pregen_audio_worker.py`, vocabulary enrichment) | 9 tools |
-| `frontend/src/components/` | Study modes (Flashcard, Quiz, Match, Spelling, Shadowing), Catalog, Dictionary, Modals, Community Feedback | 49 components |
-| `frontend/src/hooks/` | Shared React hooks (study session state, keyboard/gesture controls, theme, auth) | 10 hooks |
-| `frontend/src/services/` | API clients, audio engine, IndexedDB/storage adapter, sync queue, card parser | 48 services |
-| `extension/src/` | Manifest V3 extension (popup, content scripts, background service worker, Folder-First picker & import bridge) | 7 files |
-| `shared/` | Cross-target shared helpers/contracts | 2 files |
-| `deploy/` | Deployment scripts and Nginx configuration templates | 4 scripts + `nginx/` |
+| Directory | Purpose |
+|---|---|
+| `backend/routes/` | Modular FastAPI routers (`auth`, `sets`, `sync`, `tts`, `dictionary`, `quizlet`, `library`, `feedback`, `admin`, `reports`, `legal`, etc.) |
+| `backend/services/` | Domain logic: auth/JWT revocation, sync version & ID normalization, TTS orchestration, dictionary/ECDICT lookup, library seeding |
+| `backend/tools/` | Background workers & pipelines (`kokoro_tts_server.py`, `pregen_audio_worker.py`, vocabulary enrichment) |
+| `frontend/src/components/` | Study modes (Flashcard, Quiz, Match, Spelling, Shadowing), Catalog, Dictionary, Modals, Community Feedback |
+| `frontend/src/hooks/` | Shared React hooks (study session state, keyboard/gesture controls, theme, auth) |
+| `frontend/src/services/` | API clients, audio engine, IndexedDB/storage adapter, sync queue, card parser |
+| `extension/src/` | Manifest V3 extension (popup, content scripts, background service worker, Folder-First picker & import bridge) |
+| `shared/` | Cross-target shared helpers/contracts |
+| `deploy/` | Deployment scripts and Nginx configuration templates |
 
 ## Core Subsystems
 
