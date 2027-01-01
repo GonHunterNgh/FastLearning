@@ -65,7 +65,7 @@ async def test_import_queue_worker_execution():
         ]
     )
 
-    with patch("services.import_queue.scrape_quizlet_url", return_value=mock_result):
+    with patch("services.import_queue.get_cached_quizlet_set", return_value=mock_result):
         with patch("services.import_queue.get_batch_ipa", return_value={"diligent (adj)": "/ˈdɪl.ə.dʒənt/", "pragmatic (adj)": "/præɡˈmæt.ɪk/"}):
             j = await queue_mgr.enqueue("https://quizlet.com/66666/set-six-flash-cards/", auto_ipa=True)
             job_id = j["job_id"]
@@ -88,24 +88,13 @@ async def test_import_queue_worker_execution():
 
     await queue_mgr.stop_worker()
 
-def test_api_enqueue_and_status_endpoints(monkeypatch):
+def test_api_enqueue_and_status_endpoints():
     from auth import create_access_token
     client = TestClient(app)
     token = create_access_token({"sub": "1", "username": "admin", "role": "admin"})
     headers = {"Authorization": f"Bearer {token}"}
 
-    # 0. By default server-side Quizlet scraping is disabled (410 Gone, Extension-only policy)
-    monkeypatch.delenv("ENABLE_SERVER_QUIZLET_SCRAPER", raising=False)
-    disabled_resp = client.post("/api/import-quizlet/enqueue", json={
-        "url": "https://quizlet.com/77777/ielts-vocab-flash-cards/",
-        "auto_ipa": True
-    }, headers=headers)
-    assert disabled_resp.status_code == 410
-
-    # Enable opt-in flag to verify internal queue behavior
-    monkeypatch.setenv("ENABLE_SERVER_QUIZLET_SCRAPER", "1")
-
-    # 1. Enqueue valid Quizlet URL
+    # 1. Enqueue valid Quizlet URL (cache-only queue accepts request)
     resp = client.post("/api/import-quizlet/enqueue", json={
         "url": "https://quizlet.com/77777/ielts-vocab-flash-cards/",
         "auto_ipa": True
@@ -114,7 +103,7 @@ def test_api_enqueue_and_status_endpoints(monkeypatch):
     data = resp.json()
     assert data["success"] is True
     assert "job_id" in data
-    assert data["status"] in ["queued", "processing", "completed"]
+    assert data["status"] in ["queued", "processing", "completed", "failed"]
     assert "eta_seconds" in data
     assert "position" in data
     job_id = data["job_id"]
@@ -136,48 +125,21 @@ def test_api_enqueue_and_status_endpoints(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_import_job_timeout_releases_worker(monkeypatch):
-    import services.import_queue as iq
-    assert hasattr(iq, "IMPORT_JOB_TIMEOUT_SEC"), "chưa có timeout"
-    monkeypatch.setattr(iq, "IMPORT_JOB_TIMEOUT_SEC", 0.05)
-
+async def test_import_queue_cache_miss_fails_gracefully():
     queue_mgr = ImportQueueManager()
     queue_mgr.start_worker()
 
-    async def _slow_scrape(url, *args, **kwargs):
-        await asyncio.sleep(1.0)
-        return QuizletScrapeResult(title="Slow", terms=[{"term": "a", "definition": "b"}])
+    with patch("services.import_queue.get_cached_quizlet_set", return_value=None):
+        j1 = await queue_mgr.enqueue("https://quizlet.com/88888/uncached-flash-cards/")
 
-    fast_result = QuizletScrapeResult(
-        title="Fast",
-        terms=[{"term": "quick", "definition": "nhanh"}]
-    )
-
-    call_count = 0
-    async def _mock_scrape(url, *args, **kwargs):
-        nonlocal call_count
-        call_count += 1
-        if call_count == 1:
-            return await _slow_scrape(url)
-        return fast_result
-
-    with patch("services.import_queue.scrape_quizlet_url", side_effect=_mock_scrape):
-        j1 = await queue_mgr.enqueue("https://quizlet.com/88888/slow-flash-cards/")
-        j2 = await queue_mgr.enqueue("https://quizlet.com/99999/fast-flash-cards/")
-
-        for _ in range(40):
+        for _ in range(30):
             await asyncio.sleep(0.05)
             s1 = queue_mgr.get_status(j1["job_id"])
-            s2 = queue_mgr.get_status(j2["job_id"])
-            if s1 and s1["status"] == "failed" and s2 and s2["status"] == "completed":
+            if s1 and s1["status"] == "failed":
                 break
 
         s1 = queue_mgr.get_status(j1["job_id"])
-        s2 = queue_mgr.get_status(j2["job_id"])
-
         assert s1["status"] == "failed"
-        assert f"Quá {iq.IMPORT_JOB_TIMEOUT_SEC}s chưa cào xong" in s1["error"]
-        assert s2["status"] == "completed"
-        assert s2["result"]["title"] == "Fast"
+        assert "Extension" in s1["error"]
 
     await queue_mgr.stop_worker()

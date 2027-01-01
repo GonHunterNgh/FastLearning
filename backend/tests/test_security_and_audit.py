@@ -109,21 +109,16 @@ def test_payload_size_limits():
     assert response.status_code == 422
 
 
-# 5. Scrape Endpoint Rejects Malicious URLs
-def test_scrape_endpoint_rejects_ssrf(monkeypatch):
+# 5. Legacy scrape removed (404); enqueue endpoint rejects malicious SSRF URLs
+def test_scrape_endpoint_rejects_ssrf():
     token = create_access_token({"sub": "1", "username": "admin", "role": "admin"})
     headers = {"Authorization": f"Bearer {token}"}
-    # Disabled by default (410 Gone)
-    monkeypatch.delenv("ENABLE_SERVER_QUIZLET_SCRAPER", raising=False)
-    disabled = client.post("/api/scrape-quizlet", json={"url": "file:///etc/passwd"}, headers=headers)
-    assert disabled.status_code == 410
+    assert client.post("/api/scrape-quizlet", json={"url": "file:///etc/passwd"}, headers=headers).status_code == 404
 
-    # Even when explicitly opted in, SSRF must still be rejected
-    monkeypatch.setenv("ENABLE_SERVER_QUIZLET_SCRAPER", "1")
-    response = client.post("/api/scrape-quizlet", json={"url": "file:///etc/passwd"}, headers=headers)
+    response = client.post("/api/import-quizlet/enqueue", json={"url": "file:///etc/passwd"}, headers=headers)
     assert response.status_code in (400, 422)
 
-    response = client.post("/api/scrape-quizlet", json={"url": "http://169.254.169.254/meta-data"}, headers=headers)
+    response = client.post("/api/import-quizlet/enqueue", json={"url": "http://169.254.169.254/meta-data"}, headers=headers)
     assert response.status_code in (400, 422)
 
 

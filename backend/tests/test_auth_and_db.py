@@ -20,57 +20,39 @@ client = TestClient(app)
 
 def test_auth_full_flow():
     # Clean up student_an if exists from prior tests to ensure test isolation
+    from auth import create_access_token
     from database import SessionLocal
-    cleanup_db = SessionLocal()
-    try:
-        existing_user = cleanup_db.query(models.User).filter(models.User.username == "student_an").first()
-        if existing_user:
-            cleanup_db.delete(existing_user)
-            cleanup_db.commit()
-    finally:
-        cleanup_db.close()
-
-    # 1. Login with Pre-seeded Admin
-    res = client.post("/api/auth/login", json={
-        "username": "admin",
-        "password": "123456789",
-    })
-    assert res.status_code == 200, res.text
-    data = res.json()
-    assert data["user"]["role"] == "admin"
-    assert data["user"]["is_approved"] is True
-    admin_token = data["access_token"]
-    assert admin_token is not None
-
-    # 2. Register Student User -> Should be User & Auto-Approved
-    res2 = client.post("/api/auth/register", json={
-        "username": "student_an",
-        "password": "password123",
-        "full_name": "Nguyen Van An",
-    })
-    assert res2.status_code == 200, res2.text
-    data2 = res2.json()
-    assert data2["success"] is True
-    assert data2["is_approved"] is True
-    assert data2["user"]["role"] == "user"
-    student_id = data2["user"]["id"]
-
-    # Giả lập tài khoản bị unapproved để kiểm thử luồng admin phê duyệt và quản lý tài khoản
     db = SessionLocal()
     try:
-        st_user = db.query(models.User).filter(models.User.id == student_id).first()
-        st_user.is_approved = False
+        existing_user = db.query(models.User).filter(models.User.username == "student_an").first()
+        if existing_user:
+            db.delete(existing_user)
+            db.commit()
+
+        admin = db.query(models.User).filter(models.User.username == "admin").first()
+        assert admin is not None
+        admin_token = create_access_token({
+            "sub": str(admin.id),
+            "username": admin.username,
+            "role": admin.role,
+            "tv": admin.token_version or 0,
+        })
+
+        # Create unapproved student to test admin approval workflow
+        st_user = models.User(
+            username="student_an",
+            hashed_password="unused_oauth_only_pw",
+            full_name="Nguyen Van An",
+            role="user",
+            is_approved=False,
+            token_version=0,
+        )
+        db.add(st_user)
         db.commit()
+        db.refresh(st_user)
+        student_id = st_user.id
     finally:
         db.close()
-
-    # 3. Student tries to login before approval -> Should get 403 Forbidden
-    login_res = client.post("/api/auth/login", json={
-        "username": "student_an",
-        "password": "password123",
-    })
-    assert login_res.status_code == 403
-    assert "chờ Quản trị viên phê duyệt" in login_res.json()["detail"]
 
     # 4. Admin views pending users list
     users_res = client.get("/api/admin/users", headers={"Authorization": f"Bearer {admin_token}"})
@@ -85,14 +67,19 @@ def test_auth_full_flow():
     assert approve_res.status_code == 200
     assert approve_res.json()["success"] is True
 
-    # 6. Student logs in after approval -> Should succeed
-    login_success_res = client.post("/api/auth/login", json={
-        "username": "student_an",
-        "password": "password123",
-    })
-    assert login_success_res.status_code == 200
-    student_token = login_success_res.json()["access_token"]
-    assert student_token is not None
+    # 6. Issue token for approved student (Google-only auth; /api/auth/login removed)
+    db = SessionLocal()
+    try:
+        st_user = db.get(models.User, student_id)
+        assert st_user is not None and st_user.is_approved is True
+        student_token = create_access_token({
+            "sub": str(st_user.id),
+            "username": st_user.username,
+            "role": st_user.role,
+            "tv": st_user.token_version or 0,
+        })
+    finally:
+        db.close()
 
     # 7. Student syncs sets and folders
     sync_payload = {
@@ -379,46 +366,18 @@ def test_apply_schema_migrations_idempotent():
     assert "is_shared" in set_cols
 
 
-def test_link_legacy_account_migrates_data():
-    """Kiểm tra tính năng chuyển dữ liệu từ nick cũ sang tài khoản Google mới."""
-    import models
+def test_link_legacy_account_removed_and_delete_me_gdpr():
+    """Legacy /api/auth/link-legacy-account returns 404; DELETE /api/auth/me requires confirmation header."""
     from auth import create_access_token, hash_password
     from database import SessionLocal
 
     db = SessionLocal()
     try:
-        # 1. Tạo nick cũ
-        old_user = models.User(
-            username="old_friend_123",
-            hashed_password=hash_password("secret123"),
-            full_name="Old Friend",
-            role="user",
-            is_approved=True,
-        )
-        db.add(old_user)
-        db.commit()
-        db.refresh(old_user)
+        old_new = db.query(models.User).filter(models.User.username == "google_user_999").first()
+        if old_new:
+            db.delete(old_new)
+            db.commit()
 
-        # Tạo học phần cho nick cũ
-        study_set = models.StudySet(
-            id="set_legacy_001",
-            user_id=old_user.id,
-            title="Bộ từ cũ của bạn",
-            cards="[]",
-        )
-        db.add(study_set)
-
-        # Tạo thư mục cho nick cũ
-        folder = models.Folder(
-            id="folder_legacy_001",
-            user_id=old_user.id,
-            name="Thư mục cũ",
-            set_ids='["set_legacy_001"]',
-        )
-        db.add(folder)
-        db.commit()
-
-        # 2. Tạo nick mới (đăng nhập Google)
         new_user = models.User(
             username="google_user_999",
             email="google_user_999@gmail.com",
@@ -440,102 +399,19 @@ def test_link_legacy_account_migrates_data():
             "tv": 0,
         })
 
-        # 3a. Gọi API không gửi mật khẩu -> Phải bị từ chối (422 Unprocessable Entity)
-        res_no_pass = client.post(
-            "/api/auth/link-legacy-account",
-            headers={"Authorization": f"Bearer {new_token}"},
-            json={"legacy_username": "old_friend_123"},
-        )
-        assert res_no_pass.status_code == 422
-
-        # 3b. Gọi API với mật khẩu sai -> Phải bị từ chối 400
-        res_wrong_pass = client.post(
-            "/api/auth/link-legacy-account",
-            headers={"Authorization": f"Bearer {new_token}"},
-            json={"legacy_username": "old_friend_123", "legacy_password": "wrong_password"},
-        )
-        assert res_wrong_pass.status_code == 400
-        assert "Mật khẩu của tài khoản cũ không chính xác" in res_wrong_pass.json()["detail"]
-
-        # 3b-admin. Ticket 02: Liên kết tài khoản nguồn role admin phải bị chặn 403 (trước verify_password) và bảo toàn dữ liệu
-        admin_source = models.User(
-            username="legacy_admin_root",
-            hashed_password=hash_password("admin_secret_123"),
-            auth_provider="local",
-            role="admin",
-            is_approved=True,
-            token_version=7,
-        )
-        db.add(admin_source)
-        db.commit()
-        db.refresh(admin_source)
-        admin_set = models.StudySet(
-            id="set_admin_001",
-            user_id=admin_source.id,
-            title="Bộ thẻ của Admin",
-            cards='[{"id":"card_a","term":"admin"}]',
-        )
-        db.add(admin_set)
-        db.commit()
-
-        for candidate_pwd in ("wrong_password", "admin_secret_123"):
-            res_admin_link = client.post(
-                "/api/auth/link-legacy-account",
-                headers={"Authorization": f"Bearer {new_token}"},
-                json={"legacy_username": "legacy_admin_root", "legacy_password": candidate_pwd},
-            )
-            assert res_admin_link.status_code == 403, res_admin_link.text
-
-        db.refresh(admin_source)
-        db.refresh(new_user)
-        db.refresh(admin_set)
-        assert admin_source.username == "legacy_admin_root"
-        assert admin_source.role == "admin"
-        assert admin_source.is_approved is True
-        assert admin_source.token_version == 7
-        assert new_user.role == "user"
-        assert admin_set.user_id == admin_source.id
-
-        # 3c. Thêm một bộ thẻ trùng ID trên nick mới để kiểm tra KHÔNG bị xóa (Mục 31)
-        collision_set = models.StudySet(
-            id="set_legacy_001",
-            user_id=new_user.id,
-            title="Bộ thẻ sẵn có của New User",
-            cards='[{"id":"card_1","term":"new"}]',
-        )
-        db.add(collision_set)
-        db.commit()
-
-        # 3d. Gọi API với đúng mật khẩu -> Thành công 200
-        res = client.post(
+        res_removed = client.post(
             "/api/auth/link-legacy-account",
             headers={"Authorization": f"Bearer {new_token}"},
             json={"legacy_username": "old_friend_123", "legacy_password": "secret123"},
         )
-        assert res.status_code == 200, res.text
-        data = res.json()
-        assert data["success"] is True
-        # Do set_legacy_001 đã có trên new_user nên giữ nguyên (migrated 0), folder migrated 1
-        assert data["sets_count"] == 0
-        assert data["folders_count"] == 1
+        assert res_removed.status_code == 404
 
-        # 4. Xác nhận học phần của new_user KHÔNG bị xóa và được hợp nhất thẻ an toàn
-        preserved_set = db.query(models.StudySet).filter(
-            models.StudySet.id == "set_legacy_001",
-            models.StudySet.user_id == new_user.id,
-        ).first()
-        assert preserved_set is not None
-        assert preserved_set.user_id == new_user.id
-        assert preserved_set.title == "Bộ thẻ sẵn có của New User"
-
-        transferred_folder = db.query(models.Folder).filter(models.Folder.id == "folder_legacy_001").first()
-        assert transferred_folder is not None
-        assert transferred_folder.user_id == new_user.id
-
-        # 5. Kiểm tra tự xóa tài khoản theo Nghị định 13
         res_del = client.delete(
             "/api/auth/me",
-            headers={"Authorization": f"Bearer {new_token}"},
+            headers={
+                "Authorization": f"Bearer {new_token}",
+                "X-Confirm-Delete": "DELETE_MY_ACCOUNT",
+            },
         )
         assert res_del.status_code == 200
         assert res_del.json()["success"] is True

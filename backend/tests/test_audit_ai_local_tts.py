@@ -211,22 +211,14 @@ async def test_b22_valid_word_uses_local_ipa_if_omitted_by_ai():
 # =====================================================================
 
 
-def test_b44_scrape_quizlet_internal_exception_sanitized(auth_headers, monkeypatch):
-    """Unexpected exception with internal database/host details is sanitized to generic Vietnamese 500."""
-    monkeypatch.setenv("ENABLE_SERVER_QUIZLET_SCRAPER", "1")
-    secret_leak = "postgres://admin:SUPER_SECRET_DB_PASS@internal.cluster.local:5432/main"
-    with patch("routes.import_routes.import_queue_manager.enqueue", side_effect=RuntimeError(f"Connection error {secret_leak}")):
-        resp = client.post("/api/scrape-quizlet", json={"url": "https://quizlet.com/12345/test-set/"}, headers=auth_headers)
-
-    assert resp.status_code == 500
-    assert "SUPER_SECRET_DB_PASS" not in resp.text
-    assert "internal.cluster.local" not in resp.text
-    assert "Lỗi máy chủ nội bộ. Vui lòng thử lại sau." in resp.json().get("detail", "")
+def test_b44_scrape_quizlet_endpoint_removed(auth_headers):
+    """Legacy /api/scrape-quizlet endpoint has been removed and returns 404."""
+    resp = client.post("/api/scrape-quizlet", json={"url": "https://quizlet.com/12345/test-set/"}, headers=auth_headers)
+    assert resp.status_code == 404
 
 
-def test_b44_enqueue_quizlet_internal_exception_sanitized(auth_headers, monkeypatch):
+def test_b44_enqueue_quizlet_internal_exception_sanitized(auth_headers):
     """Unexpected exception in enqueue_quizlet_import does not leak secrets."""
-    monkeypatch.setenv("ENABLE_SERVER_QUIZLET_SCRAPER", "1")
     secret_leak = "redis://:SECRET_TOKEN_XYZ@192.168.1.99:6379/0"
     with patch("routes.import_routes.import_queue_manager.enqueue", side_effect=Exception(f"Redis pool error {secret_leak}")):
         resp = client.post("/api/import-quizlet/enqueue", json={"url": "https://quizlet.com/12345/test-set/"}, headers=auth_headers)
@@ -248,18 +240,17 @@ def test_b44_parse_google_sheet_internal_exception_sanitized(auth_headers):
     assert "Lỗi máy chủ nội bộ. Vui lòng thử lại sau." in resp.json().get("detail", "")
 
 
-def test_b44_import_routes_preserve_value_error_and_http_exception(auth_headers, monkeypatch):
+def test_b44_import_routes_preserve_value_error_and_http_exception(auth_headers):
     """Locally controlled ValueError messages are preserved as 400; HTTPException statuses preserved."""
-    monkeypatch.setenv("ENABLE_SERVER_QUIZLET_SCRAPER", "1")
     # ValueError -> 400
     with patch("routes.import_routes.import_queue_manager.enqueue", side_effect=ValueError("Đường dẫn không hợp lệ")):
-        resp = client.post("/api/scrape-quizlet", json={"url": "https://quizlet.com/12345/test-set/"}, headers=auth_headers)
+        resp = client.post("/api/import-quizlet/enqueue", json={"url": "https://quizlet.com/12345/test-set/"}, headers=auth_headers)
     assert resp.status_code == 400
     assert resp.json().get("detail") == "Đường dẫn không hợp lệ"
 
     # HTTPException -> preserved
     with patch("routes.import_routes.import_queue_manager.enqueue", side_effect=HTTPException(status_code=403, detail="Chưa có quyền")):
-        resp = client.post("/api/scrape-quizlet", json={"url": "https://quizlet.com/12345/test-set/"}, headers=auth_headers)
+        resp = client.post("/api/import-quizlet/enqueue", json={"url": "https://quizlet.com/12345/test-set/"}, headers=auth_headers)
     assert resp.status_code == 403
     assert resp.json().get("detail") == "Chưa có quyền"
 

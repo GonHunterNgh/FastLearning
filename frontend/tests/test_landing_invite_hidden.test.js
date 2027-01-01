@@ -9,15 +9,16 @@ function resolvePath(rel) {
   return path.resolve(process.cwd(), rel);
 }
 
-test('Landing page: invite code input is hidden and auto-approval redirect is active', () => {
+test('Landing page: invite code and legacy local auth removed, Google OAuth redirect active', () => {
   const landingPath = resolvePath('public/landing-quizfast-public.html');
   const landingHtml = fs.readFileSync(landingPath, 'utf8');
 
-  // Verify invite input group is hidden with display: none
-  assert.match(landingHtml, /id=["']regInvite["']/);
-  assert.match(landingHtml, /display:\s*none;[^>]*>[^<]*<label[^>]*>Mã mời/);
+  // Legacy invite/password inputs must be completely removed
+  assert.doesNotMatch(landingHtml, /id=["']regInvite["']/);
+  assert.doesNotMatch(landingHtml, /\/api\/auth\/register/);
 
-  // Verify handleRegisterSubmit stores session and redirects to /home
+  // Verify Google OAuth handler stores session and redirects to /home
+  assert.match(landingHtml, /\/api\/auth\/google/);
   assert.match(landingHtml, /localStorage\.setItem\(['"]quizfast_token_v1['"],\s*data\.access_token\)/);
   assert.match(landingHtml, /localStorage\.setItem\(['"]quizfast_user_v1['"],\s*JSON\.stringify\(data\.user\)\)/);
   assert.match(landingHtml, /window\.location\.replace\(targetUrl\)/);
