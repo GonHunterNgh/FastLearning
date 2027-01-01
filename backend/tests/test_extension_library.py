@@ -60,7 +60,7 @@ def test_default_import_links_folder_and_counts_only_new_cards(library):
     client, headers, uid = library
     payload = {'term': 'hello', 'definition': 'xin chào'}
     first = client.post('/api/extension/cards', headers=headers, json=payload).json()
-    assert first['setTitle'] == 'import'
+    assert first['setTitle'] == 'Từ lưu nhanh'
     assert first['setCardCount'] == 1
     assert first['stats']['todayAdded'] >= 1
     assert first['stats']['retained'] == 1
@@ -70,7 +70,7 @@ def test_default_import_links_folder_and_counts_only_new_cards(library):
     assert duplicate['stats'] == first['stats']
     with SessionLocal() as db:
         folder = db.get(Folder, (first['folderId'], uid))
-        assert folder.name == 'import từ extension'
+        assert folder.name == 'Sổ tay Extension'
         assert first['setId'] in json.loads(folder.set_ids)
         study_set = db.get(StudySet, (first['setId'], uid))
         study_set.cards = '[]'
@@ -88,7 +88,7 @@ def test_deleted_import_target_is_recreated_only_on_save(library):
         db.delete(db.get(StudySet, (first['setId'], uid)))
         db.delete(db.get(Folder, (first['folderId'], uid)))
         db.add(DeletedSet(user_id=uid, set_id=first['setId']))
-        db.add(DeletedFolder(user_id=uid, folder_id=first['folderId'], name='import từ extension', set_ids='[]'))
+        db.add(DeletedFolder(user_id=uid, folder_id=first['folderId'], name='Sổ tay Extension', set_ids='[]'))
         db.commit()
     assert client.get('/api/extension/sets', headers=headers).json()['sets'] == []
     second = client.post('/api/extension/cards', headers=headers, json={'term': 'two', 'definition': 'hai'}).json()
@@ -490,7 +490,7 @@ def test_extension_import_set_cleans_cards_deduplicates_title_and_skips_global_c
     with SessionLocal() as db:
         folder = db.get(Folder, (body1["set"]["folderIds"][0], uid))
         assert folder is not None
-        assert folder.name == "import từ extension"
+        assert folder.name == "Sổ tay Extension"
         assert body1["set"]["id"] in json.loads(folder.set_ids)
 
         saved_set = db.get(StudySet, (body1["set"]["id"], uid))
