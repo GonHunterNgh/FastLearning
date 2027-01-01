@@ -40,7 +40,7 @@ from fastapi import (
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from middleware.rate_limiter import limiter, rate_limit, resolve_client_ip
-from models import Folder, StudySet, UsedApprovalToken, User, UserActivityLog
+from models import CURRENT_PRIVACY_VERSION, Folder, StudySet, UsedApprovalToken, User, UserActivityLog
 from pydantic import BaseModel, Field
 from services.email_service import (
     send_new_user_notification_sync,
@@ -59,6 +59,8 @@ class RegisterRequest(BaseModel):
     password: str = Field(..., min_length=6, max_length=100)
     full_name: str | None = Field("", max_length=100)
     invite_code: str | None = Field(None)
+    privacy_accepted: bool | None = Field(None)
+    privacy_version: str | None = Field(None)  # ignored; server always stamps CURRENT_PRIVACY_VERSION
 
 class LoginRequest(BaseModel):
     username: str = Field(..., min_length=1)
@@ -81,7 +83,8 @@ class ApproveByTokenRequest(BaseModel):
 
 class GoogleAuthRequest(BaseModel):
     credential: str = Field(..., min_length=10)
-    privacy_accepted: bool = Field(True)
+    privacy_accepted: bool = Field(False)
+    privacy_version: str | None = Field(None)  # ignored; server always stamps CURRENT_PRIVACY_VERSION
 
 class LinkLegacyAccountRequest(BaseModel):
     legacy_username: str = Field(..., min_length=1)
@@ -94,6 +97,7 @@ def _sync_upsert_google_user(
     email: str,
     full_name: str,
     avatar_url: str,
+    privacy_accepted: bool = False,
 ) -> dict[str, Any]:
     """Isolated unit-of-work handling Google OAuth user creation or update (BN3).
     Ensures safe, threadpool-dispatched sync database access without cross-thread session leakage.
@@ -141,8 +145,8 @@ def _sync_upsert_google_user(
                     role=role,
                     is_approved=True,
                     class_name="Tự do",
-                    privacy_accepted_at=datetime.now(UTC),
-                    privacy_version="v1.0",
+                    privacy_accepted_at=datetime.now(UTC) if privacy_accepted else None,
+                    privacy_version=CURRENT_PRIVACY_VERSION if privacy_accepted else None,
                 )
                 try:
                     db.add(user)
@@ -169,8 +173,9 @@ def _sync_upsert_google_user(
                 if full_name and not user.full_name:
                     user.full_name = full_name
                     updated = True
-                if not user.privacy_accepted_at:
+                if privacy_accepted and (not user.privacy_accepted_at or user.privacy_version != CURRENT_PRIVACY_VERSION):
                     user.privacy_accepted_at = datetime.now(UTC)
+                    user.privacy_version = CURRENT_PRIVACY_VERSION
                     updated = True
                 if updated:
                     try:
@@ -264,6 +269,7 @@ async def google_auth(req: GoogleAuthRequest, request: Request):
         email=email,
         full_name=full_name,
         avatar_url=avatar_url,
+        privacy_accepted=req.privacy_accepted,
     )
 
     if not user_data.get("is_approved"):
@@ -578,6 +584,16 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, reque
 
     import config
     from sqlalchemy.exc import IntegrityError
+    if req.privacy_accepted is False or (config.is_production and req.privacy_accepted is not True):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Bạn cần đánh dấu đồng ý với Điều khoản sử dụng và Chính sách bảo vệ dữ liệu cá nhân để tiếp tục.",
+        )
+    if req.privacy_accepted is not True:
+        logger.warning(
+            "Non-production registration without explicit privacy_accepted for username=%s",
+            clean_username,
+        )
     has_valid_invite = bool(
         config.INVITE_CODE
         and req.invite_code
@@ -629,6 +645,8 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, reque
                 full_name=req.full_name.strip() if req.full_name else clean_username,
                 role=role,
                 is_approved=is_approved,
+                privacy_accepted_at=datetime.now(UTC) if req.privacy_accepted is True else None,
+                privacy_version=CURRENT_PRIVACY_VERSION if req.privacy_accepted is True else None,
             )
             db.add(new_user)
             db.commit()
@@ -847,7 +865,7 @@ def delete_my_account(
     current_user: User = Depends(get_current_approved_user),
     db: Session = Depends(get_db),
 ):
-    """Quyền xóa dữ liệu cá nhân (Tuân thủ Nghị định 13/2023/NĐ-CP)."""
+    """Quyền xóa dữ liệu cá nhân (Tuân thủ Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 & NĐ 356/2025/NĐ-CP)."""
     if current_user.role == "admin":
         admin_count = db.query(User).filter(User.role == "admin").count()
         if admin_count <= 1:

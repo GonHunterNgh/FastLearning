@@ -23,6 +23,9 @@ def utcnow():
     return datetime.now(UTC)
 
 
+CURRENT_PRIVACY_VERSION = "v2.0"
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -35,7 +38,7 @@ class User(Base):
     avatar_url = Column(String(500), nullable=True)
     auth_provider = Column(String(20), nullable=False, default="local") # "google" | "local"
     privacy_accepted_at = Column(DateTime, nullable=True)
-    privacy_version = Column(String(20), nullable=True, default="v1.0")
+    privacy_version = Column(String(20), nullable=True, default=None)
     role = Column(String(20), nullable=False, default="user") # "admin" | "user"
     is_approved = Column(Boolean, nullable=False, default=False)
     token_version = Column(Integer, default=0, nullable=False)

@@ -2188,13 +2188,13 @@
         </div>
       </div>
 
-      <!-- Quizlet 1-link import banner -->
+      <!-- Vocab import banner (Text / CSV / Extension) -->
       <div class="quizlet-import-banner">
         <div>
-          <div class="quizlet-import-title">Đã có sẵn bộ từ vựng trên Quizlet?</div>
-          <div class="quizlet-import-desc">Chỉ cần dán link bộ từ vào QuizFast, hệ thống tự động đồng bộ sang tài khoản của bạn để học ngay.</div>
+          <div class="quizlet-import-title">Đã có sẵn bộ từ vựng cá nhân?</div>
+          <div class="quizlet-import-desc">Dán nhanh danh sách từ hoặc dùng Tiện ích trình duyệt QuizFast để đưa bộ thẻ của bạn vào học ngay.</div>
         </div>
-        <button type="button" onclick="openRegister(); switchAuthTab('login');" class="btn-quizlet-import">Nhập link học ngay →</button>
+        <button type="button" onclick="openRegister(); switchAuthTab('login');" class="btn-quizlet-import">Bắt đầu nhập từ →</button>
       </div>
     </section>
   </div>
@@ -2203,13 +2203,16 @@
   <footer class="public-footer" style="border-top: 1px solid var(--border-subtle); background: var(--bg-card); padding: 48px 0 32px; margin-top: 48px;">
     <div class="container" style="display: flex; flex-direction: column; gap: 24px;">
       <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 24px;">
-        <div style="max-width: 360px;">
+        <div style="max-width: 380px;">
           <div style="display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 800; color: var(--text-main); margin-bottom: 8px;">
             <img src="/favicon.svg" alt="QuizFast Logo" style="width: 24px; height: 24px; object-fit: contain;" />
             <span>QuizFast</span>
           </div>
-          <p style="font-size: 13px; color: var(--text-muted); line-height: 1.6; margin: 0;">
-            Nền tảng học từ vựng tiếng Anh thông minh với chu kỳ ôn tập khoa học và phát âm bản xứ chuẩn xác.
+          <p style="font-size: 13px; color: var(--text-muted); line-height: 1.6; margin: 0 0 8px;">
+            Dự án học từ vựng tiếng Anh cộng đồng với chu kỳ ôn tập khoa học và phát âm bản xứ.
+          </p>
+          <p style="font-size: 12px; color: var(--text-muted); line-height: 1.55; margin: 0;">
+            Chủ quản vận hành: Quản trị viên QuizFast (Việt Nam) • Email: <a href="mailto:nguyenthoai.tech@gmail.com" style="color: var(--orange-accent); text-decoration: none; font-weight: 600;">nguyenthoai.tech@gmail.com</a>
           </p>
         </div>
 
@@ -2220,23 +2223,24 @@
               <li><a href="#features" style="color: var(--text-muted); text-decoration: none;">Phương pháp học</a></li>
               <li><a href="#compare" style="color: var(--text-muted); text-decoration: none;">So sánh tính năng</a></li>
               <li><a href="#decks" style="color: var(--text-muted); text-decoration: none;">4 Chế độ học tập</a></li>
+              <li><a href="/extension/" style="color: var(--text-muted); text-decoration: none;">Tiện ích trình duyệt</a></li>
             </ul>
           </div>
           <div>
-            <h5 style="font-size: 13px; font-weight: 700; color: var(--text-main); margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.5px;">Pháp lý & Bảo mật</h5>
+            <h5 style="font-size: 13px; font-weight: 700; color: var(--text-main); margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.5px;">Pháp lý &amp; Bảo mật</h5>
             <ul style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13px;">
-              <li><a href="javascript:void(0)" onclick="openLandingPrivacyModal('privacy')" style="color: var(--text-muted); text-decoration: none;">Bảo vệ dữ liệu (NĐ 13)</a></li>
-              <li><a href="javascript:void(0)" onclick="openLandingPrivacyModal('terms')" style="color: var(--text-muted); text-decoration: none;">Điều khoản sử dụng</a></li>
-              <li><a href="mailto:calonnuotcabe1010@gmail.com" style="color: var(--text-muted); text-decoration: none;">Liên hệ hỗ trợ</a></li>
+              <li><a href="/privacy" style="color: var(--text-muted); text-decoration: none;">Chính sách bảo mật (Luật 91/2025)</a></li>
+              <li><a href="/terms" style="color: var(--text-muted); text-decoration: none;">Điều khoản sử dụng</a></li>
+              <li><a href="mailto:nguyenthoai.tech@gmail.com" style="color: var(--text-muted); text-decoration: none;">Liên hệ hỗ trợ &amp; Gỡ vi phạm</a></li>
             </ul>
           </div>
         </div>
       </div>
 
       <div style="border-top: 1px solid var(--border-subtle); padding-top: 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--text-muted);">
-        <div>© 2026 QuizFast. Bảo lưu mọi quyền.</div>
+        <div>© 2026 QuizFast. Dự án học tập phi thương mại.</div>
         <div style="display: flex; gap: 16px;">
-          <span>Phát triển cho người học tiếng Anh Việt Nam</span>
+          <span>Tuân thủ Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15</span>
         </div>
       </div>
     </div>
@@ -2257,29 +2261,35 @@
       </div>
       
       <h3 style="font-size: 21px; font-weight: 800; color: #0f172a; margin: 0 0 6px 0; letter-spacing: -0.3px;">Đăng nhập QuizFast</h3>
-      <p style="font-size: 13.5px; color: #64748b; margin: 0 0 16px 0; line-height: 1.55;">
-        Đăng nhập 1-chạm bảo mật bằng Google để lưu tiến độ và học từ vựng mọi lúc mọi nơi.
+      <p style="font-size: 13.5px; color: #64748b; margin: 0 0 18px 0; line-height: 1.55;">
+        Đăng nhập nhanh bằng tài khoản Google để lưu tiến độ và học từ vựng trên mọi thiết bị.
       </p>
-
-      <!-- Trust highlights -->
-      <div style="display: flex; justify-content: center; gap: 8px; margin-bottom: 18px;">
-        <span style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: #475569; background: #f1f5f9; padding: 4px 10px; border-radius: 12px;">🔒 Bảo mật Google GIS</span>
-        <span style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: #475569; background: #f1f5f9; padding: 4px 10px; border-radius: 12px;">Đồng bộ đám mây</span>
-      </div>
 
       <!-- In-app browser warning -->
       <div id="landingInAppNotice" style="display: none; background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.3); border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; font-size: 12px; color: #b45309; text-align: left; line-height: 1.4;">
         ⚠️ Bạn đang mở trên ứng dụng (Zalo/Facebook). Google có thể chặn đăng nhập. Vui lòng bấm menu (•••) chọn <strong>Mở bằng trình duyệt ngoài (Chrome / Safari)</strong>.
       </div>
 
-      <!-- Google Button Container -->
-      <div id="landingGoogleBtnWrapper" style="display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 46px; margin-bottom: 14px;">
-        <div id="landingGoogleBtnSlot" style="opacity: 1; pointer-events: auto;"></div>
+      <!-- Explicit opt-in consent checkbox (Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP) -->
+      <div id="landingConsentBox" style="text-align: left; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 11px 13px; margin-bottom: 16px; transition: border-color 0.2s ease, background 0.2s ease;">
+        <label for="landingPrivacyCheckbox" style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 12.5px; color: #334155; line-height: 1.5; user-select: none;">
+          <input type="checkbox" id="landingPrivacyCheckbox" onchange="toggleLandingGoogleState()" style="margin-top: 3px; width: 16px; height: 16px; flex-shrink: 0; accent-color: #c0392b; cursor: pointer;">
+          <span>
+            Tôi đồng ý với <a href="/terms" target="_blank" rel="noopener noreferrer" style="color: #c0392b; text-decoration: underline; font-weight: 600;">Điều khoản sử dụng</a> và <a href="/privacy" target="_blank" rel="noopener noreferrer" style="color: #c0392b; text-decoration: underline; font-weight: 600;">Chính sách bảo mật</a> (Luật 91/2025/QH15).
+          </span>
+        </label>
       </div>
 
-      <!-- Legal consent notice (Clickwrap - Nghị định 13/2023/NĐ-CP) -->
-      <div style="font-size: 12px; color: #64748b; line-height: 1.5; text-align: center;">
-        Bằng việc tiếp tục với Google, bạn đồng ý với <a href="javascript:void(0)" onclick="openLandingPrivacyModal()" style="color: #c0392b; text-decoration: underline; font-weight: 600;">Điều khoản &amp; Chính sách bảo mật</a> của QuizFast.
+      <!-- Google Button Container -->
+      <div id="landingGoogleBtnWrapper" onclick="handleConsentGateClick()" style="display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 46px; margin-bottom: 14px; cursor: pointer;">
+        <div id="landingGoogleBtnSlot" style="opacity: 0.55; pointer-events: none; transition: opacity 0.2s ease;"></div>
+      </div>
+
+      <div style="font-size: 12px; color: #64748b; line-height: 1.55; text-align: center;">
+        <div>Không quảng cáo. Bạn có thể xóa tài khoản bất cứ lúc nào.</div>
+        <div style="margin-top: 3px;">
+          <a href="javascript:void(0)" onclick="openLandingPrivacyModal('privacy')" style="color: #475569; text-decoration: underline; font-weight: 500;">Xem nhanh tóm tắt quyền riêng tư</a>
+        </div>
       </div>
 
       <!-- Hidden legacy inputs for automated compatibility -->
@@ -2296,7 +2306,7 @@
     </div>
   </div>
 
-  <!-- Modal: Điều khoản dịch vụ & Chính sách bảo mật dữ liệu (Nghị định 13/2023/NĐ-CP) -->
+  <!-- Modal: Điều khoản dịch vụ & Chính sách bảo vệ dữ liệu (Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP) -->
   <div class="modal-backdrop" id="landingPrivacyModal" onclick="closeLandingPrivacyModal()" style="display: none; z-index: 10000; background: rgba(15, 23, 42, 0.75);">
     <div class="modal-dialog" onclick="event.stopPropagation()" style="max-width: 620px; width: 92%; max-height: 88vh; display: flex; flex-direction: column; padding: 0; text-align: left; border-radius: 20px; overflow: hidden; background: #ffffff !important; border: 1px solid #e2e8f0; box-shadow: 0 25px 60px -15px rgba(15, 23, 42, 0.35);">
       <div style="padding: 16px 20px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; background: #ffffff;">
@@ -2305,8 +2315,8 @@
             🛡️
           </div>
           <div>
-            <h3 style="font-size: 16.5px; font-weight: 800; color: #0f172a; margin: 0 0 2px 0;">Pháp lý &amp; Bảo mật QuizFast</h3>
-            <span style="font-size: 12px; color: #64748b;">Điều khoản dịch vụ &amp; Tuân thủ Nghị định 13/2023/NĐ-CP</span>
+            <h3 style="font-size: 16.5px; font-weight: 800; color: #0f172a; margin: 0 0 2px 0;">Pháp lý &amp; Bảo mật QuizFast (v2.0)</h3>
+            <span style="font-size: 12px; color: #64748b;">Điều khoản sử dụng &amp; Tuân thủ Luật 91/2025/QH15</span>
           </div>
         </div>
         <button class="modal-close" onclick="closeLandingPrivacyModal()" style="position: static; width: 32px; height: 32px; border-radius: 50%; border: none; background: #f1f5f9; color: #64748b; font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.15s ease;" onmouseover="this.style.background='#e2e8f0';this.style.color='#0f172a'" onmouseout="this.style.background='#f1f5f9';this.style.color='#64748b'">✕</button>
@@ -2315,66 +2325,55 @@
       <!-- Segmented Tab Controls -->
       <div style="display: flex; background: #f1f5f9; padding: 4px; border-bottom: 1px solid #e2e8f0; gap: 4px;">
         <button type="button" id="landingTermsTabBtn" onclick="switchLandingLegalTab('terms')" style="flex: 1; padding: 8px 12px; border-radius: 8px; border: none; background: #ffffff; color: #c0392b; font-size: 13px; font-weight: 700; cursor: pointer; transition: all 0.15s ease; box-shadow: 0 1px 3px rgba(0,0,0,0.06);">
-          📄 Điều khoản dịch vụ
+          📄 Điều khoản sử dụng
         </button>
         <button type="button" id="landingPrivacyTabBtn" onclick="switchLandingLegalTab('privacy')" style="flex: 1; padding: 8px 12px; border-radius: 8px; border: none; background: transparent; color: #64748b; font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.15s ease;">
-          🔒 Bảo vệ dữ liệu (NĐ 13)
+          🔒 Bảo vệ dữ liệu (Luật 91/2025)
         </button>
       </div>
       
-      <!-- Tab Content 1: Điều khoản dịch vụ -->
+      <!-- Tab Content 1: Điều khoản sử dụng -->
       <div id="landingTermsTabContent" style="padding: 22px; overflow-y: auto; font-size: 13.5px; line-height: 1.7; color: #334155; display: flex; flex-direction: column; gap: 14px; background: #ffffff;">
         <div style="background: #f0fdf4; padding: 12px 14px; border-radius: 10px; border-left: 4px solid #16a34a; color: #166534; font-size: 13px; line-height: 1.55;">
-          <strong>Chào mừng bạn đến với QuizFast!</strong> Khi tạo tài khoản hoặc sử dụng dịch vụ, bạn đồng ý với các điều khoản minh bạch sau đây nhằm xây dựng một môi trường học tập hiệu quả và văn minh.
+          Tóm tắt Điều khoản sử dụng (v2.0). Xem bản đầy đủ tại <a href="/terms" target="_blank" rel="noopener noreferrer" style="color: #166534; font-weight: 700; text-decoration: underline;">/terms</a>.
         </div>
         <div>
-          <strong style="color: #0f172a; font-size: 14px; font-weight: 700; display: block; margin-bottom: 4px;">1. Quyền sử dụng dịch vụ</strong>
-          QuizFast cung cấp nền tảng học tiếng Anh theo phương pháp ghi nhớ khoa học (SRS) cho mục đích học tập cá nhân và phi thương mại. Bạn chịu trách nhiệm bảo mật thiết bị đăng nhập của mình.
+          <strong style="color: #0f172a; font-size: 14px; font-weight: 700; display: block; margin-bottom: 4px;">1. Mục đích &amp; Độ tuổi</strong>
+          QuizFast là dự án học tiếng Anh cộng đồng, phi thương mại. Người dưới 16 tuổi cần sự đồng ý của phụ huynh trước khi tạo tài khoản.
         </div>
         <div>
-          <strong style="color: #0f172a; font-size: 14px; font-weight: 700; display: block; margin-bottom: 4px;">2. Quyền sở hữu nội dung người dùng</strong>
-          Toàn bộ danh sách từ vựng, flashcard, câu ví dụ và ghi chú cá nhân do bạn tạo ra thuộc toàn quyền sở hữu của bạn. QuizFast tôn trọng bản quyền nội dung và không bao giờ chiếm đoạt dữ liệu học tập của học viên.
+          <strong style="color: #0f172a; font-size: 14px; font-weight: 700; display: block; margin-bottom: 4px;">2. Minh bạch nội dung &amp; Giọng đọc AI (Luật 134/2025/QH15)</strong>
+          Các câu ví dụ gợi ý và giọng đọc tổng hợp trên hệ thống có ứng dụng AI để hỗ trợ học tập và chỉ mang tính tham khảo.
         </div>
         <div>
-          <strong style="color: #0f172a; font-size: 14px; font-weight: 700; display: block; margin-bottom: 4px;">3. Hành vi nghiêm cấm</strong>
-          Nghiêm cấm: (a) Sử dụng bot, crawler tự động gây quá tải hoặc tấn công DDoS hệ thống; (b) Đảo ngược mã nguồn (reverse-engineering) trái phép; (c) Tải lên nội dung xúc phạm, đồi trụy hoặc vi phạm pháp luật Việt Nam.
-        </div>
-        <div>
-          <strong style="color: #0f172a; font-size: 14px; font-weight: 700; display: block; margin-bottom: 4px;">4. Giới hạn trách nhiệm</strong>
-          Dịch vụ được cung cấp trên tinh thần nỗ lực tối đa vì người học. QuizFast không chịu trách nhiệm bồi thường cho các trục trặc ngoài ý muốn do sự cố viễn thông diện rộng hoặc nguyên nhân bất khả kháng.
-        </div>
-        <div>
-          <strong style="color: #0f172a; font-size: 14px; font-weight: 700; display: block; margin-bottom: 4px;">5. Chấm dứt &amp; Quyền xóa tài khoản</strong>
-          Bạn có toàn quyền ngừng sử dụng và yêu cầu xóa toàn bộ dữ liệu tài khoản vĩnh viễn bất kỳ lúc nào ngay trong phần Cài đặt ứng dụng.
+          <strong style="color: #0f172a; font-size: 14px; font-weight: 700; display: block; margin-bottom: 4px;">3. Bản quyền &amp; Nội dung tự nhập</strong>
+          Dữ liệu nguồn mở dùng theo giấy phép CC BY-SA / CC BY / MIT. Khi tự nhập từ vựng cá nhân, bạn cam kết tôn trọng bản quyền; mọi yêu cầu gỡ bỏ vi phạm được xử lý trong 24–72 giờ qua email hỗ trợ.
         </div>
       </div>
 
-      <!-- Tab Content 2: Chính sách bảo vệ dữ liệu (Nghị định 13/2023/NĐ-CP) -->
+      <!-- Tab Content 2: Chính sách bảo vệ dữ liệu (Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP) -->
       <div id="landingPrivacyTabContent" style="padding: 22px; overflow-y: auto; font-size: 13.5px; line-height: 1.7; color: #334155; display: none; flex-direction: column; gap: 14px; background: #ffffff;">
         <div style="background: #fdf2f2; padding: 12px 14px; border-radius: 10px; border-left: 4px solid #c0392b; color: #1e293b; font-size: 13px; line-height: 1.55;">
-          <strong style="color: #c0392b;">QuizFast</strong> tôn trọng và bảo vệ quyền riêng tư tuyệt đối của người dùng theo Nghị định 13/2023/NĐ-CP.
+          Tuân thủ <strong>Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15</strong> và <strong>Nghị định 356/2025/NĐ-CP</strong>. Xem bản đầy đủ tại <a href="/privacy" target="_blank" rel="noopener noreferrer" style="color: #c0392b; font-weight: 700; text-decoration: underline;">/privacy</a>.
         </div>
         <div>
-          <strong style="color: #0f172a; font-size: 14px; font-weight: 700; display: block; margin-bottom: 4px;">1. Dữ liệu Google chúng tôi thu thập</strong>
-          Khi bạn đăng nhập bằng Google, hệ thống chỉ nhận thông tin cơ bản: <strong style="color: #0f172a;">Email</strong>, <strong style="color: #0f172a;">Họ tên</strong> và <strong style="color: #0f172a;">Ảnh đại diện</strong>. QuizFast <u style="color: #c0392b; font-weight: 600;">tuyệt đối không</u> yêu cầu quyền xem Google Drive, Danh bạ, tin nhắn hay mật khẩu Google của bạn.
+          <strong style="color: #0f172a; font-size: 14px; font-weight: 700; display: block; margin-bottom: 4px;">1. Dữ liệu thu thập</strong>
+          Tài khoản (Email, Họ tên, Ảnh đại diện Google), bộ từ &amp; tiến độ học tập, Web Push/góp ý kỹ thuật khi bạn bật, và âm thanh micro tức thời khi bạn tự bấm luyện nói (không lưu bản ghi âm, không nhận dạng sinh trắc học).
         </div>
         <div>
-          <strong style="color: #0f172a; font-size: 14px; font-weight: 700; display: block; margin-bottom: 4px;">2. Mục đích sử dụng dữ liệu</strong>
-          Thông tin được dùng duy nhất để định danh tài khoản, đồng bộ từ vựng và tiến độ ôn tập ghi nhớ trên mọi thiết bị. QuizFast <u style="color: #c0392b; font-weight: 600;">không bao giờ</u> bán, cho thuê hay chia sẻ dữ liệu cho bên thứ ba.
+          <strong style="color: #0f172a; font-size: 14px; font-weight: 700; display: block; margin-bottom: 4px;">2. Không quảng cáo &amp; Không bán dữ liệu</strong>
+          QuizFast không gắn mã theo dõi quảng cáo và không bán dữ liệu cá nhân. Dữ liệu kỹ thuật tối thiểu chỉ đi qua Google đăng nhập và hạ tầng máy chủ vận hành.
         </div>
         <div>
-          <strong style="color: #0f172a; font-size: 14px; font-weight: 700; display: block; margin-bottom: 4px;">3. Bảo mật &amp; Quyền xóa dữ liệu (Điều 9 NĐ 13/2023/NĐ-CP)</strong>
-          Dữ liệu của bạn được mã hóa an toàn trên máy chủ. Bạn có quyền yêu cầu trích xuất hoặc xóa hoàn toàn dữ liệu và tài khoản bất cứ lúc nào trong mục Cài đặt hoặc liên hệ qua email hỗ trợ.
-        </div>
-        <div>
-          <strong style="color: #0f172a; font-size: 14px; font-weight: 700; display: block; margin-bottom: 4px;">4. Thông tin liên hệ Ban Quản trị</strong>
-          Email hỗ trợ: <a href="mailto:calonnuotcabe1010@gmail.com" style="color: #c0392b; text-decoration: underline; font-weight: 600;">calonnuotcabe1010@gmail.com</a>
+          <strong style="color: #0f172a; font-size: 14px; font-weight: 700; display: block; margin-bottom: 4px;">3. Quyền xuất, rút đồng ý &amp; xóa dữ liệu (Điều 4, 10 Luật 91/2025)</strong>
+          Bạn có thể tự xuất dữ liệu hoặc xóa vĩnh viễn tài khoản ngay trong Cài đặt, hoặc gửi yêu cầu qua email <a href="mailto:nguyenthoai.tech@gmail.com" style="color: #c0392b; text-decoration: underline; font-weight: 600;">nguyenthoai.tech@gmail.com</a> (phản hồi trong 2 ngày làm việc theo Điều 5 NĐ 356/2025).
         </div>
       </div>
 
-      <div style="padding: 14px 20px; border-top: 1px solid #e2e8f0; display: flex; justify-content: flex-end; background: #f8fafc;">
+      <div style="padding: 14px 20px; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; gap: 10px; background: #f8fafc;">
+        <a href="/privacy" target="_blank" rel="noopener noreferrer" style="font-size: 12.5px; color: #c0392b; font-weight: 600; text-decoration: underline;">Mở bản đầy đủ →</a>
         <button style="padding: 9px 22px; font-size: 13.5px; font-weight: 700; border-radius: 10px; background: #c0392b; color: #ffffff; border: none; cursor: pointer; box-shadow: 0 4px 12px rgba(192, 57, 43, 0.28); transition: all 0.15s ease;" onmouseover="this.style.background='#96281b'" onmouseout="this.style.background='#c0392b'" onclick="closeLandingPrivacyModal()">
-          Tôi đã hiểu và đồng ý
+          Đóng
         </button>
       </div>
     </div>
@@ -3642,16 +3641,40 @@
     }
 
     function toggleLandingGoogleState() {
+      var cb = document.getElementById('landingPrivacyCheckbox');
       var slot = document.getElementById('landingGoogleBtnSlot');
+      var box = document.getElementById('landingConsentBox');
+      var accepted = !!(cb && cb.checked);
       if (slot) {
-        slot.style.pointerEvents = 'auto';
-        slot.style.opacity = '1';
+        slot.style.pointerEvents = accepted ? 'auto' : 'none';
+        slot.style.opacity = accepted ? '1' : '0.55';
+      }
+      if (box && accepted) {
+        box.style.borderColor = '#e2e8f0';
+        box.style.background = '#f8fafc';
+      }
+    }
+
+    function handleConsentGateClick() {
+      var cb = document.getElementById('landingPrivacyCheckbox');
+      var box = document.getElementById('landingConsentBox');
+      if (cb && !cb.checked) {
+        cb.focus();
+        if (box) {
+          box.style.borderColor = '#dc2626';
+          box.style.background = '#fef2f2';
+        }
       }
     }
 
     async function handleLandingGoogleCredential(response) {
       var credential = response.credential;
       if (!credential) return;
+      var cb = document.getElementById('landingPrivacyCheckbox');
+      if (!cb || !cb.checked) {
+        alert('Vui lòng đánh dấu đồng ý với Điều khoản sử dụng và Chính sách bảo vệ dữ liệu cá nhân trước khi tiếp tục.');
+        return;
+      }
 
       var slot = document.getElementById('landingGoogleBtnSlot');
       if (slot) slot.innerHTML = '<div style="font-size: 13px; color: #c0392b; font-weight: 600;">⏳ Đang xác thực với Google...</div>';
@@ -3660,7 +3683,7 @@
         var res = await fetch('/api/auth/google', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ credential: credential })
+          body: JSON.stringify({ credential: credential, privacy_accepted: true, privacy_version: 'v2.0' })
         });
         var data = await res.json().catch(function() { return {}; });
         if (!res.ok) {
@@ -3736,6 +3759,12 @@
     }
     async function handleRegisterSubmit(e) {
       e.preventDefault();
+      const cb = document.getElementById('landingPrivacyCheckbox');
+      if (!cb || !cb.checked) {
+        handleConsentGateClick();
+        alert('Vui lòng đánh dấu đồng ý với Điều khoản sử dụng và Chính sách bảo vệ dữ liệu cá nhân trước khi tiếp tục.');
+        return;
+      }
       const username = document.getElementById('regUsername').value.trim();
       const password = document.getElementById('regPassword').value;
       const full_name = document.getElementById('regFullName').value.trim();
@@ -3751,7 +3780,7 @@
         const res = await fetch('/api/auth/register', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username, password, full_name, invite_code })
+          body: JSON.stringify({ username, password, full_name, invite_code, privacy_accepted: true, privacy_version: 'v2.0' })
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {

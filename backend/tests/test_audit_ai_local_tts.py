@@ -211,8 +211,9 @@ async def test_b22_valid_word_uses_local_ipa_if_omitted_by_ai():
 # =====================================================================
 
 
-def test_b44_scrape_quizlet_internal_exception_sanitized(auth_headers):
+def test_b44_scrape_quizlet_internal_exception_sanitized(auth_headers, monkeypatch):
     """Unexpected exception with internal database/host details is sanitized to generic Vietnamese 500."""
+    monkeypatch.setenv("ENABLE_SERVER_QUIZLET_SCRAPER", "1")
     secret_leak = "postgres://admin:SUPER_SECRET_DB_PASS@internal.cluster.local:5432/main"
     with patch("routes.import_routes.import_queue_manager.enqueue", side_effect=RuntimeError(f"Connection error {secret_leak}")):
         resp = client.post("/api/scrape-quizlet", json={"url": "https://quizlet.com/12345/test-set/"}, headers=auth_headers)
@@ -223,8 +224,9 @@ def test_b44_scrape_quizlet_internal_exception_sanitized(auth_headers):
     assert "Lỗi máy chủ nội bộ. Vui lòng thử lại sau." in resp.json().get("detail", "")
 
 
-def test_b44_enqueue_quizlet_internal_exception_sanitized(auth_headers):
+def test_b44_enqueue_quizlet_internal_exception_sanitized(auth_headers, monkeypatch):
     """Unexpected exception in enqueue_quizlet_import does not leak secrets."""
+    monkeypatch.setenv("ENABLE_SERVER_QUIZLET_SCRAPER", "1")
     secret_leak = "redis://:SECRET_TOKEN_XYZ@192.168.1.99:6379/0"
     with patch("routes.import_routes.import_queue_manager.enqueue", side_effect=Exception(f"Redis pool error {secret_leak}")):
         resp = client.post("/api/import-quizlet/enqueue", json={"url": "https://quizlet.com/12345/test-set/"}, headers=auth_headers)
@@ -246,8 +248,9 @@ def test_b44_parse_google_sheet_internal_exception_sanitized(auth_headers):
     assert "Lỗi máy chủ nội bộ. Vui lòng thử lại sau." in resp.json().get("detail", "")
 
 
-def test_b44_import_routes_preserve_value_error_and_http_exception(auth_headers):
+def test_b44_import_routes_preserve_value_error_and_http_exception(auth_headers, monkeypatch):
     """Locally controlled ValueError messages are preserved as 400; HTTPException statuses preserved."""
+    monkeypatch.setenv("ENABLE_SERVER_QUIZLET_SCRAPER", "1")
     # ValueError -> 400
     with patch("routes.import_routes.import_queue_manager.enqueue", side_effect=ValueError("Đường dẫn không hợp lệ")):
         resp = client.post("/api/scrape-quizlet", json={"url": "https://quizlet.com/12345/test-set/"}, headers=auth_headers)

@@ -593,6 +593,32 @@ async def serve_security_txt():
         return FileResponse(path, media_type="text/plain; charset=utf-8", headers={"Cache-Control": "public, max-age=3600"})
     return Response(status_code=404)
 
+def _resolve_legal_html(filename: str) -> str | None:
+    for base in (frontend_public, frontend_dist):
+        if base and os.path.isdir(base):
+            candidate = os.path.join(base, filename)
+            if os.path.isfile(candidate):
+                return candidate
+    return None
+
+@app.get("/privacy")
+@app.get("/privacy.html")
+@app.get("/chinh-sach-bao-mat")
+async def serve_privacy_policy():
+    path = _resolve_legal_html("privacy.html")
+    if path:
+        return FileResponse(path, media_type="text/html; charset=utf-8", headers={"Cache-Control": "public, max-age=300"})
+    return Response(status_code=404)
+
+@app.get("/terms")
+@app.get("/terms.html")
+@app.get("/dieu-khoan-su-dung")
+async def serve_terms_of_service():
+    path = _resolve_legal_html("terms.html")
+    if path:
+        return FileResponse(path, media_type="text/html; charset=utf-8", headers={"Cache-Control": "public, max-age=300"})
+    return Response(status_code=404)
+
 if os.path.isdir(frontend_dist):
     @app.get("/")
     async def serve_landing():

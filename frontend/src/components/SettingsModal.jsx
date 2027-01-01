@@ -139,7 +139,7 @@ export default function SettingsModal({
   const handleDeleteAccount = async () => {
     const confirmed = await confirmDialog({
       title: 'Xóa tài khoản cá nhân',
-      message: 'CẢNH BÁO: Bạn có chắc chắn muốn xóa vĩnh viễn tài khoản và toàn bộ dữ liệu cá nhân theo Nghị định 13/2023/NĐ-CP? Hành động này không thể hoàn tác!',
+      message: 'CẢNH BÁO: Bạn có chắc chắn muốn xóa vĩnh viễn tài khoản và toàn bộ dữ liệu cá nhân theo Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15? Hành động này không thể hoàn tác!',
       confirmLabel: 'Tôi muốn xóa',
       cancelLabel: 'Giữ lại tài khoản',
       danger: true,
@@ -1065,12 +1065,12 @@ export default function SettingsModal({
             )}
           </div>
 
-          {/* 6. Tài khoản & Dữ liệu cá nhân (Nghị định 13/2023/NĐ-CP) */}
+          {/* 6. Tài khoản & Dữ liệu cá nhân (Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP) */}
           {currentUser && (
             <div style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', marginTop: 10 }}>
               <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
                 <UserCheck size={16} color="var(--accent-blue)" />
-                <span>6. Tài khoản & Dữ liệu cá nhân</span>
+                <span>6. Tài khoản &amp; Dữ liệu cá nhân</span>
               </div>
               
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 10px', background: 'var(--bg-secondary)', borderRadius: 'var(--radius-sm)', marginBottom: 10 }}>
@@ -1096,9 +1096,18 @@ export default function SettingsModal({
                 </div>
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingTop: 4 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, padding: '6px 0 8px', borderBottom: '1px solid var(--border-color)', marginBottom: 8, fontSize: 12 }}>
+                <a href="/privacy" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-blue)', textDecoration: 'underline', fontWeight: 600 }}>
+                  Chính sách bảo mật
+                </a>
+                <a href="/terms" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-blue)', textDecoration: 'underline', fontWeight: 600 }}>
+                  Điều khoản sử dụng
+                </a>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingTop: 2, flexWrap: 'wrap' }}>
                 <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                  Bảo vệ dữ liệu cá nhân (Nghị định 13/2023/NĐ-CP)
+                  Bảo vệ dữ liệu cá nhân (Luật 91/2025/QH15)
                 </span>
                 <button
                   type="button"
