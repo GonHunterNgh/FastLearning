@@ -60,7 +60,7 @@ class RegisterRequest(BaseModel):
     full_name: str | None = Field("", max_length=100)
     invite_code: str | None = Field(None)
     privacy_accepted: bool | None = Field(None)
-    privacy_version: str | None = Field(None)
+    privacy_version: str | None = Field(None)  # ignored; server always stamps CURRENT_PRIVACY_VERSION
 
 class LoginRequest(BaseModel):
     username: str = Field(..., min_length=1)
@@ -84,7 +84,7 @@ class ApproveByTokenRequest(BaseModel):
 class GoogleAuthRequest(BaseModel):
     credential: str = Field(..., min_length=10)
     privacy_accepted: bool = Field(False)
-    privacy_version: str | None = Field(None)
+    privacy_version: str | None = Field(None)  # ignored; server always stamps CURRENT_PRIVACY_VERSION
 
 class LinkLegacyAccountRequest(BaseModel):
     legacy_username: str = Field(..., min_length=1)
@@ -97,6 +97,7 @@ def _sync_upsert_google_user(
     email: str,
     full_name: str,
     avatar_url: str,
+    privacy_accepted: bool = False,
 ) -> dict[str, Any]:
     """Isolated unit-of-work handling Google OAuth user creation or update (BN3).
     Ensures safe, threadpool-dispatched sync database access without cross-thread session leakage.
@@ -144,8 +145,8 @@ def _sync_upsert_google_user(
                     role=role,
                     is_approved=True,
                     class_name="Tự do",
-                    privacy_accepted_at=datetime.now(UTC),
-                    privacy_version=CURRENT_PRIVACY_VERSION,
+                    privacy_accepted_at=datetime.now(UTC) if privacy_accepted else None,
+                    privacy_version=CURRENT_PRIVACY_VERSION if privacy_accepted else None,
                 )
                 try:
                     db.add(user)
@@ -172,7 +173,7 @@ def _sync_upsert_google_user(
                 if full_name and not user.full_name:
                     user.full_name = full_name
                     updated = True
-                if not user.privacy_accepted_at or user.privacy_version != CURRENT_PRIVACY_VERSION:
+                if privacy_accepted and (not user.privacy_accepted_at or user.privacy_version != CURRENT_PRIVACY_VERSION):
                     user.privacy_accepted_at = datetime.now(UTC)
                     user.privacy_version = CURRENT_PRIVACY_VERSION
                     updated = True
@@ -268,6 +269,7 @@ async def google_auth(req: GoogleAuthRequest, request: Request):
         email=email,
         full_name=full_name,
         avatar_url=avatar_url,
+        privacy_accepted=req.privacy_accepted,
     )
 
     if not user_data.get("is_approved"):

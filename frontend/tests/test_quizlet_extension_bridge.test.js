@@ -435,7 +435,7 @@ test('ImportModal.jsx: wires extensionBridge (Extension-only, no VPS fallback), 
 test('useBackgroundImportQueue.js: wires sequential extension-only batch scrape with 2500ms pacing (no VPS fallback)', () => {
   const src = readFileSync(batchQueuePath, 'utf8');
   assert.match(src, /import\s*\{\s*detectQuizFastExtension,\s*scrapeQuizletViaExtension\s*\}\s*from\s*'\.\.\/services\/extensionBridge\.js'/);
-  assert.match(src, /detectQuizFastExtension\(300\)/);
+  assert.match(src, /detectQuizFastExtension\(\d+\)/);
   assert.match(src, /scrapeQuizletViaExtension\(item\.quizletUrl,\s*60000,\s*abortController\.signal\)/);
   assert.match(src, /2500/);
   assert.doesNotMatch(src, /const enq = await enqueueQuizletImport\(/);

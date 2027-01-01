@@ -125,7 +125,7 @@ export default function ImportModal({
   useEffect(() => {
     if (!isOpen) return;
     let active = true;
-    detectQuizFastExtension(300)
+    detectQuizFastExtension(800)
       .then((res) => {
         if (!active) return;
         setExtStatus({
@@ -471,7 +471,7 @@ export default function ImportModal({
       const quizletDesc = baseDesc ? `${baseDesc} [quizlet:${quizletId}]` : (quizletId ? `[quizlet:${quizletId}]` : '');
 
       // Extension-only policy: trích xuất Quizlet chỉ chạy qua Extension trên trình duyệt của người dùng (không quét trên VPS)
-      const ext = await detectQuizFastExtension(300);
+      const ext = await detectQuizFastExtension(800);
       if (isRunCancelled()) return;
       if (!ext || !ext.available) {
         setIsLoading(false);
@@ -728,7 +728,7 @@ export default function ImportModal({
       return;
     }
 
-    const ext = await detectQuizFastExtension(300);
+    const ext = await detectQuizFastExtension(800);
     if (!ext || !ext.available) {
       setErrorMsg(
         'Nhập các link Quizlet từ Google Sheet yêu cầu Extension QuizFast trên trình duyệt của bạn (máy chủ không quét link hộ). Vui lòng cài Extension trước rồi thử lại.'
@@ -809,9 +809,9 @@ export default function ImportModal({
           errors.push(`${item.title}: ${itemErr.message}`);
         }
 
-        // Polite delay (1.5s) between scrapes
+        // Polite delay (2.5s) between scrapes (matches background queue pacing)
         if (i < itemsToImport.length - 1) {
-          await new Promise((r) => setTimeout(r, 1500));
+          await new Promise((r) => setTimeout(r, 2500));
         }
       }
 

@@ -85,6 +85,16 @@ test('landing: checkbox dong y dieu khoan mac dinh chua tick va chan Google Sign
   assert.ok(!/\bchecked\b/i.test(cbMatch[0]), 'checkbox không được tick sẵn theo Luật 91/2025/QH15');
   assert.ok(src.includes('function toggleLandingGoogleState()'), 'thiếu hàm khóa/mở nút Google theo checkbox');
   assert.ok(src.includes('function handleConsentGateClick()'), 'thiếu handler nhắc tick khi bấm nút Google bị khóa');
+  assert.match(
+    src,
+    /async function handleLandingGoogleCredential[\s\S]*?landingPrivacyCheckbox[\s\S]*?!cb \|\| !cb\.checked[\s\S]*?\/api\/auth\/google/,
+    'Google callback phải kiểm tra lại cb.checked trước khi gọi /api/auth/google'
+  );
+  assert.match(
+    src,
+    /async function handleRegisterSubmit[\s\S]*?landingPrivacyCheckbox[\s\S]*?!cb \|\| !cb\.checked[\s\S]*?\/api\/auth\/register/,
+    'Form đăng ký phải kiểm tra lại cb.checked trước khi gọi /api/auth/register'
+  );
   assert.ok(src.includes("privacy_accepted: true, privacy_version: 'v2.0'"), 'payload đăng nhập/đăng ký phải gửi privacy_accepted: true và privacy_version v2.0');
   assert.ok(src.includes('href="/privacy"') && src.includes('href="/terms"'), 'thiếu link /privacy và /terms');
 });

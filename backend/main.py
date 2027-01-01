@@ -594,7 +594,7 @@ async def serve_security_txt():
     return Response(status_code=404)
 
 def _resolve_legal_html(filename: str) -> str | None:
-    for base in (frontend_dist, frontend_public):
+    for base in (frontend_public, frontend_dist):
         if base and os.path.isdir(base):
             candidate = os.path.join(base, filename)
             if os.path.isfile(candidate):

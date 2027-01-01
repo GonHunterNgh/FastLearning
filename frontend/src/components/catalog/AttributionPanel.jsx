@@ -35,7 +35,7 @@ const FALLBACK_SOURCES = [
     authors: 'Wikimedia Commons & Wiktionary Contributors (incl. Peter Isotalo, Lingua Libre)',
     license: 'CC BY-SA 3.0 / 4.0, CC0 & Public domain (tùy tệp)',
     url: 'https://commons.wikimedia.org/',
-    usage: 'Bản ghi âm phát âm giọng người bản xứ cho từ đơn (UK/US) và 44 âm vị IPA (giấy phép tùy từng tệp, xem chi tiết tại /audio/ipa/ATTRIBUTION.md).',
+    usage: 'Bản ghi âm giọng người bản xứ cho từ đơn tiếng Anh (Anh-Anh / Anh-Mỹ) và bộ âm vị IPA (giấy phép khác nhau theo từng tệp, gồm CC BY-SA 3.0/4.0, CC0 và Public domain — xem chi tiết tại /audio/ipa/ATTRIBUTION.md).',
   },
 ];
 

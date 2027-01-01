@@ -250,7 +250,7 @@ export function useBackgroundImportQueue({
 
     let ext = { available: false, version: null };
     try {
-      ext = await detectQuizFastExtension(300);
+      ext = await detectQuizFastExtension(800);
     } catch {
       ext = { available: false, version: null };
     }

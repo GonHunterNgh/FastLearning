@@ -50,24 +50,32 @@ def test_standalone_privacy_and_terms_pages_served_with_2025_2026_laws():
 
 def test_google_auth_rejects_missing_or_false_privacy_consent():
     # Omitting privacy_accepted must NOT default to True (Law 91/2025 Art. 9(4)(d))
+    # Assert consent-specific error detail so test fails if consent gate is removed before Google verify
     res_missing = client.post("/api/auth/google", json={"credential": "x" * 32})
     assert res_missing.status_code == 400
+    assert "Điều khoản" in res_missing.json().get("detail", "")
 
     res_false = client.post(
         "/api/auth/google",
         json={"credential": "x" * 32, "privacy_accepted": False},
     )
     assert res_false.status_code == 400
+    assert "Điều khoản" in res_false.json().get("detail", "")
 
 
-def test_register_rejects_explicit_false_consent_and_records_server_version():
+def test_register_rejects_explicit_false_consent_and_records_server_version(monkeypatch):
+    import config
+
     suffix = uuid.uuid4().hex[:8]
     reject_user = f"consent_rej_{suffix}"
+    prod_missing_user = f"consent_prod_{suffix}"
     ok_user = f"consent_ok_{suffix}"
     spoof_user = f"consent_spoof_{suffix}"
     unconsented_user = f"consent_none_{suffix}"
 
     try:
+        # 1. Explicit false always rejected (even outside production)
+        monkeypatch.setattr(config, "is_production", False)
         res_false = client.post(
             "/api/auth/register",
             json={
@@ -78,7 +86,22 @@ def test_register_rejects_explicit_false_consent_and_records_server_version():
             },
         )
         assert res_false.status_code == 400
+        assert "Điều khoản" in res_false.json().get("detail", "")
 
+        # 2. Production strictly requires privacy_accepted=True (omitting field -> 400)
+        monkeypatch.setattr(config, "is_production", True)
+        res_prod_missing = client.post(
+            "/api/auth/register",
+            json={
+                "username": prod_missing_user,
+                "password": "password123",
+                "full_name": "Prod Missing Consent",
+            },
+        )
+        assert res_prod_missing.status_code == 400
+        assert "Điều khoản" in res_prod_missing.json().get("detail", "")
+
+        # 3. Accepted registration stamps server CURRENT_PRIVACY_VERSION
         res_ok = client.post(
             "/api/auth/register",
             json={
@@ -91,8 +114,7 @@ def test_register_rejects_explicit_false_consent_and_records_server_version():
         )
         assert res_ok.status_code == 200
 
-        # Client-supplied spoofed/empty/oversized privacy_version must NEVER be stored verbatim;
-        # server must deterministically stamp CURRENT_PRIVACY_VERSION.
+        # 4. Client-supplied spoofed/oversized privacy_version must NEVER be stored verbatim
         res_spoof = client.post(
             "/api/auth/register",
             json={
@@ -105,7 +127,8 @@ def test_register_rejects_explicit_false_consent_and_records_server_version():
         )
         assert res_spoof.status_code == 200
 
-        # Non-production register omitting privacy_accepted leaves BOTH columns NULL (no contradictory default)
+        # 5. Non-production register omitting privacy_accepted leaves BOTH columns NULL
+        monkeypatch.setattr(config, "is_production", False)
         res_none = client.post(
             "/api/auth/register",
             json={
@@ -135,7 +158,7 @@ def test_register_rejects_explicit_false_consent_and_records_server_version():
         finally:
             db.close()
     finally:
-        for uname in (reject_user, ok_user, spoof_user, unconsented_user):
+        for uname in (reject_user, prod_missing_user, ok_user, spoof_user, unconsented_user):
             _delete_user_by_username(uname)
 
 
@@ -143,15 +166,37 @@ def test_google_upsert_stamps_server_version_and_preserves_timestamp():
     suffix = uuid.uuid4().hex[:8]
     sub = f"google-sub-{suffix}"
     email = f"legal_{suffix}@example.com"
-    created_username = None
+    sub_unconsented = f"google-sub-nc-{suffix}"
+    email_unconsented = f"legal_nc_{suffix}@example.com"
+    created_usernames = []
     try:
+        # Unconsented internal upsert must NOT fabricate consent evidence
+        nc = _sync_upsert_google_user(
+            google_sub=sub_unconsented,
+            email=email_unconsented,
+            full_name="No Consent Internal",
+            avatar_url="",
+            privacy_accepted=False,
+        )
+        created_usernames.append(nc["username"])
+        db = SessionLocal()
+        try:
+            u_nc = db.query(User).filter(User.google_sub == sub_unconsented).first()
+            assert u_nc is not None
+            assert u_nc.privacy_accepted_at is None
+            assert u_nc.privacy_version is None
+        finally:
+            db.close()
+
+        # Consented upsert stamps CURRENT_PRIVACY_VERSION
         first = _sync_upsert_google_user(
             google_sub=sub,
             email=email,
             full_name="Legal Test",
             avatar_url="",
+            privacy_accepted=True,
         )
-        created_username = first["username"]
+        created_usernames.append(first["username"])
 
         db = SessionLocal()
         try:
@@ -169,6 +214,7 @@ def test_google_upsert_stamps_server_version_and_preserves_timestamp():
             email=email,
             full_name="Legal Test",
             avatar_url="",
+            privacy_accepted=True,
         )
         db = SessionLocal()
         try:
@@ -176,11 +222,31 @@ def test_google_upsert_stamps_server_version_and_preserves_timestamp():
             assert u2 is not None
             assert u2.privacy_version == CURRENT_PRIVACY_VERSION
             assert u2.privacy_accepted_at == first_ts
+
+            # Simulate legacy v1.0 user upgrading to CURRENT_PRIVACY_VERSION on next Google login
+            u2.privacy_version = "v1.0"
+            db.commit()
+        finally:
+            db.close()
+
+        _sync_upsert_google_user(
+            google_sub=sub,
+            email=email,
+            full_name="Legal Test",
+            avatar_url="",
+            privacy_accepted=True,
+        )
+        db = SessionLocal()
+        try:
+            u3 = db.query(User).filter(User.google_sub == sub).first()
+            assert u3 is not None
+            assert u3.privacy_version == CURRENT_PRIVACY_VERSION
+            assert u3.privacy_accepted_at is not None
         finally:
             db.close()
     finally:
-        if created_username:
-            _delete_user_by_username(created_username)
+        for uname in created_usernames:
+            _delete_user_by_username(uname)
 
 
 def test_server_quizlet_scrape_endpoints_disabled_by_default_and_strict_opt_in(monkeypatch):

@@ -3759,6 +3759,12 @@
     }
     async function handleRegisterSubmit(e) {
       e.preventDefault();
+      const cb = document.getElementById('landingPrivacyCheckbox');
+      if (!cb || !cb.checked) {
+        handleConsentGateClick();
+        alert('Vui lòng đánh dấu đồng ý với Điều khoản sử dụng và Chính sách bảo vệ dữ liệu cá nhân trước khi tiếp tục.');
+        return;
+      }
       const username = document.getElementById('regUsername').value.trim();
       const password = document.getElementById('regPassword').value;
       const full_name = document.getElementById('regFullName').value.trim();
