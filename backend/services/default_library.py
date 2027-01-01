@@ -9,6 +9,8 @@ from sqlalchemy import update
 
 DEFAULT_SETS = json.loads((Path(__file__).resolve().parents[2] / 'shared/default-study-sets.json').read_text())
 DEMO_IDS = {item['id'] for item in DEFAULT_SETS}
+DEFAULT_EXT_FOLDER_NAME = 'Sổ tay Extension'
+DEFAULT_EXT_SET_TITLE = 'Từ lưu nhanh'
 
 
 def lock_library_user(db, user_id):
@@ -67,11 +69,11 @@ def default_import_target(db, user_id, create=False):
     folder_id, folder = _target_id(db, user_id, 'folder')
     if create:
         if study_set is None:
-            study_set = StudySet(id=set_id, user_id=user_id, title='import',
+            study_set = StudySet(id=set_id, user_id=user_id, title=DEFAULT_EXT_SET_TITLE,
                                  description='Từ vựng lưu từ extension QuizFast', cards='[]', is_shared=False)
             db.add(study_set)
         if folder is None:
-            folder = Folder(id=folder_id, user_id=user_id, name='import từ extension', color='#c0392b', set_ids='[]')
+            folder = Folder(id=folder_id, user_id=user_id, name=DEFAULT_EXT_FOLDER_NAME, color='#c0392b', set_ids='[]')
             db.add(folder)
         ids = read_list(folder.set_ids)
         if set_id not in ids:

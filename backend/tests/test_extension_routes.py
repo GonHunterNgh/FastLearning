@@ -388,7 +388,8 @@ def test_list_extension_sets_is_read_only_when_empty():
     data = res.json()
     assert data["ok"] is True
     assert data['sets'] == []
-    assert data['defaultTarget']['setTitle'] == 'import'
+    assert data['defaultTarget']['setTitle'] == 'Từ lưu nhanh'
+    assert data['defaultTarget']['folderName'] == 'Sổ tay Extension'
     assert data['defaultTarget']['setId'] is None
 
 
