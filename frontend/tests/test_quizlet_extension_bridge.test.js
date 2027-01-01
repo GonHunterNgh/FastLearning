@@ -16,6 +16,7 @@ const contentPath = path.join(repoRoot, 'extension', 'src', 'content.js');
 const backgroundPath = path.join(repoRoot, 'extension', 'src', 'background.js');
 const importModalPath = path.join(repoRoot, 'frontend', 'src', 'components', 'ImportModal.jsx');
 const batchQueuePath = path.join(repoRoot, 'frontend', 'src', 'hooks', 'useBackgroundImportQueue.js');
+const extManifestVersion = JSON.parse(readFileSync(path.join(repoRoot, 'extension', 'manifest.json'), 'utf8')).version;
 const contentSource = readFileSync(contentPath, 'utf8');
 
 function withMockWindow(fn) {
@@ -376,7 +377,7 @@ test('content.js: Flow B bridge sets dataset version and relays PING_EXTENSION &
     },
   });
 
-  assert.equal(ctx.sandbox.document.documentElement.dataset.quizfastExtensionVersion, '1.7.3');
+  assert.equal(ctx.sandbox.document.documentElement.dataset.quizfastExtensionVersion, extManifestVersion);
   assert.equal(
     ctx.appended.some((el) => el.id === 'quizfast-import-fab-host'),
     false,
@@ -404,7 +405,7 @@ test('content.js: Flow B bridge sets dataset version and relays PING_EXTENSION &
     source: 'QUIZFAST_EXT',
     type: 'PONG_EXTENSION',
     requestId: 'req-1',
-    version: '1.7.3',
+    version: extManifestVersion,
   });
 
   const scrapeRes = ctx.posted.find((p) => p.data.type === 'SCRAPE_QUIZLET_RESULT');
