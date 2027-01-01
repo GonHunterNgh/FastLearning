@@ -6,7 +6,7 @@ from typing import Any
 from services.phonetics_service import get_batch_ipa
 from services.quizlet_scraper import (
     extract_quizlet_id,
-    scrape_quizlet_url,
+    get_cached_quizlet_set,
     validate_quizlet_url,
 )
 
@@ -195,17 +195,12 @@ class ImportQueueManager:
                 safe_url = validate_quizlet_url(job.url)
                 quizlet_id = extract_quizlet_id(safe_url)
                 
-                # Step 1: Scrape Quizlet
-                try:
-                    result = await asyncio.wait_for(
-                        scrape_quizlet_url(safe_url, force_refetch=job.bypass_cache),
-                        timeout=IMPORT_JOB_TIMEOUT_SEC
-                    )
-                except TimeoutError:
-                    raise ValueError(f"Quá {IMPORT_JOB_TIMEOUT_SEC}s chưa cào xong, thử lại hoặc dùng tab Dán text.")
-
+                # Step 1: Cache-only lookup (server-side Quizlet scraping disabled; use Extension for uncached sets)
+                result = await asyncio.to_thread(get_cached_quizlet_set, quizlet_id) if quizlet_id else None
                 if not result or not result.terms:
-                    raise ValueError("Không tìm thấy từ vựng nào trong đường link Quizlet này.")
+                    raise ValueError(
+                        "Bộ từ này chưa có trong bộ nhớ đệm. Vui lòng dùng QuizFast Chrome Extension để nhập trực tiếp từ Quizlet."
+                    )
 
                 job.progress_msg = f"Đã trích xuất {len(result.terms)} từ. Đang xử lý phiên âm..."
                 job.progress_percent = 65

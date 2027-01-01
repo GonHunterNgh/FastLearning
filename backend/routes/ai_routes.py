@@ -14,12 +14,6 @@ router = APIRouter(tags=["AI"])
 
 ai_service = AIService()
 
-class EnrichRequest(BaseModel):
-    words: list[str] = Field(..., min_length=1, max_length=50, description="List of English words to enrich (max 50 words)")
-    api_key: str | None = Field(None, description="Optional override API key")
-    groq_api_key: str | None = Field(None, description="Optional override Groq API key")
-    model: str | None = Field(None, description="Model name, e.g. llama-3.3-70b-versatile or zen-default")
-
 class SuggestWordRequest(BaseModel):
     word: str = Field(..., min_length=1, max_length=100, description="Word to suggest details for (1-100 chars)")
     api_key: str | None = Field(None, description="Optional override API key")
@@ -52,27 +46,8 @@ class BatchFillExamplesRequest(BaseModel):
     api_key: str | None = Field(None, description="Optional override API key")
     groq_api_key: str | None = Field(None, description="Optional override Groq API key")
 
-@router.post("/api/ai/enrich")
-@rate_limit(max_requests=10, window_seconds=60, endpoint_name="ai_enrich", bypass_authenticated=False)
-async def enrich_vocabulary(
-    req: EnrichRequest,
-    request: Request,
-    current_user: User = Depends(get_current_approved_user),
-):
-    try:
-        results = await ai_service.enrich_words(
-            words=req.words,
-            api_key=req.api_key,
-            model=req.model,
-            groq_api_key=req.groq_api_key,
-        )
-        return {"success": True, "cards": results}
-    except Exception as e:
-        logger.exception(f"Lỗi enrich_vocabulary: {e}")
-        raise HTTPException(status_code=500, detail="Lỗi xử lý, vui lòng thử lại.")
-
 @router.post("/api/ai/suggest")
-@rate_limit(max_requests=30, window_seconds=60, endpoint_name="ai_suggest", bypass_authenticated=False)
+@rate_limit(max_requests=20, window_seconds=60, endpoint_name="ai_suggest", bypass_authenticated=False, key_by_user=True)
 async def suggest_word(
     req: SuggestWordRequest,
     request: Request,
@@ -104,7 +79,7 @@ async def suggest_word(
         raise HTTPException(status_code=500, detail="Lỗi máy chủ nội bộ. Vui lòng thử lại sau.")
 
 @router.post("/api/ai/sense-examples")
-@rate_limit(max_requests=30, window_seconds=60, endpoint_name="sense_examples", bypass_authenticated=False)
+@rate_limit(max_requests=20, window_seconds=60, endpoint_name="sense_examples", bypass_authenticated=False, key_by_user=True)
 async def generate_sense_examples_route(
     req: SenseExamplesRequest,
     request: Request,
@@ -124,7 +99,7 @@ async def generate_sense_examples_route(
         raise HTTPException(status_code=500, detail="Lỗi xử lý, vui lòng thử lại.")
 
 @router.post("/api/ai/translate-example")
-@rate_limit(max_requests=60, window_seconds=3600, endpoint_name="translate_example", bypass_authenticated=False)
+@rate_limit(max_requests=40, window_seconds=3600, endpoint_name="translate_example", bypass_authenticated=False, key_by_user=True)
 async def translate_example_sentence(
     req: TranslateExampleRequest,
     request: Request,
@@ -160,7 +135,7 @@ async def translate_example_sentence(
     }
 
 @router.post("/api/ai/batch-fill-examples")
-@rate_limit(max_requests=30, window_seconds=60, endpoint_name="batch_fill_examples", bypass_authenticated=False)
+@rate_limit(max_requests=10, window_seconds=60, endpoint_name="batch_fill_examples", bypass_authenticated=False, key_by_user=True)
 async def batch_fill_examples_route(
     req: BatchFillExamplesRequest,
     request: Request,

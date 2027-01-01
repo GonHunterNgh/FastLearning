@@ -17,8 +17,7 @@ client = TestClient(app)
 class TestDeepSecurityAudit:
     """Kiểm thử bảo mật chuyên sâu (Pen-testing edge cases)"""
 
-    def test_ssrf_edge_cases(self, monkeypatch):
-        monkeypatch.setenv("ENABLE_SERVER_QUIZLET_SCRAPER", "1")
+    def test_ssrf_edge_cases(self):
         token = create_access_token({"sub": "1", "username": "admin", "role": "admin"})
         headers = {"Authorization": f"Bearer {token}"}
         # Biến thể URL tấn công SSRF nâng cao
@@ -33,7 +32,7 @@ class TestDeepSecurityAudit:
             "https://sub.evilquizlet.com/set",
         ]
         for url in evil_urls:
-            resp = client.post("/api/scrape-quizlet", json={"url": url}, headers=headers)
+            resp = client.post("/api/import-quizlet/enqueue", json={"url": url}, headers=headers)
             assert resp.status_code == 400, f"URL {url} should be rejected with 400 but got {resp.status_code}"
 
     def test_ssml_injection_fuzzing(self):

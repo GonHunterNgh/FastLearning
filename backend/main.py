@@ -27,7 +27,6 @@ from routes import (
     library_routes,
     pronunciation_routes,
     push_routes,
-    render_routes,
     report_routes,
     schedule_routes,
     sync_routes,
@@ -450,7 +449,6 @@ app.include_router(report_routes.router)
 app.include_router(tts_routes.router)
 app.include_router(ai_routes.router)
 app.include_router(import_routes.router)
-app.include_router(render_routes.router)
 app.include_router(extension_routes.router)
 app.include_router(library_routes.router)
 app.include_router(dictionary_routes.router)
@@ -552,15 +550,6 @@ async def health(deep: bool = False):
     if not db_ok:
         return JSONResponse(content=payload, status_code=503)
     return payload
-
-@app.get("/api/config")
-async def get_config():
-    # M4: chỉ trả boolean flags, KHÔNG lộ URL/region (giảm reconnaissance surface).
-    return {
-        "azure_key_set": bool(config.SPEECH_KEY),
-        "opencode_key_set": bool(config.OPENCODE_API_KEY),
-        "library_enabled": bool(config.LIBRARY_ENABLED),
-    }
 
 
 frontend_dist = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "frontend", "dist")

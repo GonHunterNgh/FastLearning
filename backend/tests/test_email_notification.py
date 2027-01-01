@@ -1,11 +1,8 @@
 from datetime import datetime
 from unittest.mock import MagicMock, patch
 
-from fastapi.testclient import TestClient
-from main import app
 from services.email_service import send_new_user_notification_sync
 
-client = TestClient(app)
 
 def test_send_new_user_notification_sync_mocked():
     with patch("smtplib.SMTP") as mock_smtp:
@@ -39,25 +36,3 @@ def test_send_new_user_notification_missing_credentials():
     }):
         res = send_new_user_notification_sync("johndoe", "John Doe")
         assert res is False
-
-import uuid
-
-
-def test_registration_triggers_email_background_task():
-    unique_user = f"email_test_{uuid.uuid4().hex[:6]}"
-    with patch("routes.auth_routes.send_new_user_notification_sync") as mock_email_send:
-        # Register a unique user
-        res = client.post("/api/auth/register", json={
-            "username": unique_user,
-            "password": "password123",
-            "full_name": "Email Test Fullname",
-        })
-        assert res.status_code == 200
-        data = res.json()
-        assert data["success"] is True
-        # If user is not admin (user count > 0), background task should be triggered
-        if not data["is_approved"]:
-            assert mock_email_send.called
-            args, _ = mock_email_send.call_args
-            assert args[0] == unique_user
-            assert args[1] == "Email Test Fullname"

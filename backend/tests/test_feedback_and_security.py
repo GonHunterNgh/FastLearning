@@ -6,22 +6,40 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from auth import create_access_token, hash_password
 from database import Base, SessionLocal, engine
 from main import app
 from middleware.rate_limiter import limiter
 from models import Feedback, User
-from routes.auth_routes import reset_lockout_state
 
 client = TestClient(app)
+
+
+def _issue_user_token(user: User) -> str:
+    return create_access_token({
+        "sub": str(user.id),
+        "username": user.username,
+        "role": user.role,
+        "tv": user.token_version or 0,
+    })
+
+
+def _get_admin_info() -> tuple[int, str]:
+    db = SessionLocal()
+    try:
+        admin = db.query(User).filter(User.username == "admin").first()
+        assert admin is not None
+        return admin.id, _issue_user_token(admin)
+    finally:
+        db.close()
+
 
 @pytest.fixture(autouse=True)
 def setup_db():
     Base.metadata.create_all(bind=engine)
     limiter.reset()
-    reset_lockout_state()
     yield
     limiter.reset()
-    reset_lockout_state()
 
 def test_feedback_submission_guest_and_validation():
     # 1. Missing message should fail with 400 or 422
@@ -57,36 +75,30 @@ def test_feedback_submission_guest_and_validation():
         db.close()
 
 def test_admin_feedbacks_rbac():
-    # Create or ensure admin exists
-    admin_login = client.post("/api/auth/login", json={
-        "username": "admin",
-        "password": "123456789"
-    })
-    assert admin_login.status_code == 200
-    admin_token = admin_login.json()["access_token"]
+    _admin_id, admin_token = _get_admin_info()
 
-    # Register normal student user
-    client.post("/api/auth/register", json={
-        "username": "student_test_fb",
-        "password": "password123",
-        "full_name": "Học Viên Test"
-    })
-    
-    # Admin approves user
+    # Create or reset normal approved student user
     db = SessionLocal()
     try:
         u = db.query(User).filter(User.username == "student_test_fb").first()
-        u.is_approved = True
+        if not u:
+            u = User(
+                username="student_test_fb",
+                hashed_password=hash_password("unused_oauth_only_pw"),
+                full_name="Học Viên Test",
+                role="user",
+                is_approved=True,
+                token_version=0,
+            )
+            db.add(u)
+        else:
+            u.is_approved = True
+            u.role = "user"
         db.commit()
+        db.refresh(u)
+        user_token = _issue_user_token(u)
     finally:
         db.close()
-
-    user_login = client.post("/api/auth/login", json={
-        "username": "student_test_fb",
-        "password": "password123"
-    })
-    assert user_login.status_code == 200
-    user_token = user_login.json()["access_token"]
 
     # 1. Non-admin accessing admin feedbacks should get 403 Forbidden
     resp = client.get("/api/admin/feedbacks", headers={"Authorization": f"Bearer {user_token}"})
@@ -116,44 +128,6 @@ def test_admin_feedbacks_rbac():
     assert patch_resp.status_code == 200
     assert patch_resp.json()["status"] == "resolved"
 
-def test_account_lockout_after_5_failed_attempts():
-    reset_lockout_state()
-    limiter.reset()
-
-    # Attempt 1 to 4: Wrong password -> 401 Unauthorized
-    for i in range(1, 5):
-        resp = client.post("/api/auth/login", json={
-            "username": "admin",
-            "password": "wrong_password"
-        })
-        assert resp.status_code == 401
-        assert resp.json()["detail"] == "Sai tên đăng nhập hoặc mật khẩu."
-
-    # Attempt 5: Trigger Lockout -> 423 Locked
-    resp5 = client.post("/api/auth/login", json={
-        "username": "admin",
-        "password": "wrong_password"
-    })
-    assert resp5.status_code == 423
-    assert "tạm khóa 15 phút" in resp5.json()["detail"]
-
-    # Attempt 6: Still locked -> 423 Locked
-    resp6 = client.post("/api/auth/login", json={
-        "username": "admin",
-        "password": "123456789" # Even with correct password, account is locked!
-    })
-    assert resp6.status_code == 423
-    assert "đã bị tạm khóa do nhập sai mật khẩu quá 5 lần" in resp6.json()["detail"]
-
-    # Admin resets lockout -> login succeeds
-    reset_lockout_state()
-    resp_success = client.post("/api/auth/login", json={
-        "username": "admin",
-        "password": "123456789"
-    })
-    assert resp_success.status_code == 200
-    assert "access_token" in resp_success.json()
-
 def test_feedback_html_escaping():
     """Feedback message and title must be sanitized with html.escape."""
     resp = client.post("/api/feedback", json={
@@ -176,43 +150,15 @@ def test_feedback_html_escaping():
     finally:
         db.close()
 
-def test_render_status_guard_requires_admin():
-    """/api/render/status must be guarded with get_admin_user."""
-    # 1. No auth -> 401
-    resp_anon = client.get("/api/render/status")
-    assert resp_anon.status_code in (401, 403)
-
-    # 2. Student user -> 403
-    db = SessionLocal()
-    try:
-        student = db.query(User).filter(User.username == "student_render").first()
-        if not student:
-            student = User(username="student_render", hashed_password="pw", role="user", is_approved=True)
-            db.add(student)
-            db.commit()
-            db.refresh(student)
-        student_id = student.id
-    finally:
-        db.close()
-
-    from auth import create_access_token
-    student_token = create_access_token({"sub": str(student_id), "username": "student_render", "role": "user"})
-    resp_student = client.get("/api/render/status", headers={"Authorization": f"Bearer {student_token}"})
-    assert resp_student.status_code == 403
-
-    # 3. Admin user -> 200
-    admin_login = client.post("/api/auth/login", json={"username": "admin", "password": "123456789"})
-    admin_token = admin_login.json()["access_token"]
-    resp_admin = client.get("/api/render/status", headers={"Authorization": f"Bearer {admin_token}"})
-    assert resp_admin.status_code == 200
-    data = resp_admin.json()
-    assert "mac_online" in data
-    assert "pending_jobs" in data
+def test_render_status_endpoint_removed():
+    """/api/render/status legacy endpoint has been removed and returns 404."""
+    assert client.get("/api/render/status").status_code == 404
+    _admin_id, admin_token = _get_admin_info()
+    assert client.get("/api/render/status", headers={"Authorization": f"Bearer {admin_token}"}).status_code == 404
 
 def test_admin_disk_endpoint_and_cache():
     """/api/admin/disk must return disk stats and use 60s cache."""
-    admin_login = client.post("/api/auth/login", json={"username": "admin", "password": "123456789"})
-    admin_token = admin_login.json()["access_token"]
+    _admin_id, admin_token = _get_admin_info()
 
     resp1 = client.get("/api/admin/disk", headers={"Authorization": f"Bearer {admin_token}"})
     assert resp1.status_code == 200
@@ -229,15 +175,7 @@ def test_admin_disk_endpoint_and_cache():
 
 def test_last_admin_protection():
     """Cannot delete, revoke, or toggle self or the last admin."""
-    admin_login = client.post("/api/auth/login", json={"username": "admin", "password": "123456789"})
-    admin_token = admin_login.json()["access_token"]
-
-    db = SessionLocal()
-    try:
-        admin = db.query(User).filter(User.username == "admin").first()
-        admin_id = admin.id
-    finally:
-        db.close()
+    admin_id, admin_token = _get_admin_info()
 
     # Self-protection guards preventing the logged-in admin from removing their own admin rights
     res_del_self = client.delete(f"/api/admin/users/{admin_id}", headers={"Authorization": f"Bearer {admin_token}"})
@@ -286,9 +224,7 @@ def test_community_feedbacks_public_filters_and_privacy():
     fb2_id = resp2.json()["id"]
 
     # Mark fb2 as resolved as admin
-    admin_login = client.post("/api/auth/login", json={"username": "admin", "password": "123456789"})
-    assert admin_login.status_code == 200
-    admin_token = admin_login.json()["access_token"]
+    _admin_id, admin_token = _get_admin_info()
     patch = client.post(
         f"/api/admin/feedbacks/{fb2_id}/status",
         headers={"Authorization": f"Bearer {admin_token}"},

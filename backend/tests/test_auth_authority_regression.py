@@ -1,4 +1,3 @@
-import os
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -7,7 +6,6 @@ import pytest
 from auth import (
     create_access_token,
     decode_access_token,
-    hash_password,
     is_token_revoked,
 )
 from database import SessionLocal, apply_schema_migrations, engine
@@ -312,21 +310,6 @@ def test_seed_preserves_existing_other_admin():
             db.close()
 
 
-def test_reserved_usernames_rejected_in_local_registration():
-    """B19: Registration must reject reserved names (admin, administrator, root) case-insensitively."""
-    from middleware.rate_limiter import limiter
-    reserved_names = ["admin", "administrator", "root", "Admin", "ADMINISTRATOR", "Root", "ROOT"]
-    for name in reserved_names:
-        limiter.reset()
-        resp = client.post("/api/auth/register", json={
-            "username": name,
-            "password": "ValidPassword123!",
-            "full_name": "Reserved Test",
-            "email": f"{name.lower()}@example.com"
-        })
-        assert resp.status_code == 400, f"Expected 400 for reserved name '{name}', got {resp.status_code}: {resp.text}"
-
-
 def test_google_candidate_username_avoids_reserved_names():
     """B19: Google auto-registration must avoid reserved identifiers (admin, administrator, root)."""
     for prefix in ["admin", "administrator", "root"]:
@@ -459,70 +442,10 @@ def test_logout_invalid_or_expired_token_is_harmless(expired):
     assert response.json()["success"] is True
 
 
-def test_no_email_disclosed_in_admin_login_error():
-    """B21: Admin login failure via password must NOT leak any admin email address."""
-    with patch.dict(os.environ, {"PYTEST_CURRENT_TEST": ""}):
-        resp = client.post("/api/auth/login", json={
-            "username": "admin",
-            "password": "AnyPassword123"
-        })
-        assert resp.status_code == 403
-        detail = resp.json().get("detail", "")
-        assert "@" not in detail, f"Email address leaked in login error detail: {detail}"
-        assert "calonnuotcabe1010@gmail.com" not in detail
-
-
 def test_no_duplicate_admin_email_literal_in_auth_routes():
     """B21: auth_routes.py must not contain hardcoded duplicate email literal 'calonnuotcabe1010@gmail.com'."""
     with (Path(__file__).resolve().parents[1] / "routes" / "auth_routes.py").open(encoding="utf-8") as f:
         content = f.read()
     assert "calonnuotcabe1010@gmail.com" not in content, \
         "Found hardcoded email literal 'calonnuotcabe1010@gmail.com' in auth_routes.py"
-
-
-def test_link_legacy_account_rejects_admin_source_before_password_oracle(auth_user):
-    """Ticket 02: Linking any admin source account must fail with 403 before password verification and preserve admin state."""
-
-    with SessionLocal() as db:
-        admin = db.query(User).filter(User.username == "admin").first()
-        assert admin is not None
-        saved_provider = admin.auth_provider
-        saved_sub = admin.google_sub
-        saved_pwd = admin.hashed_password
-        saved_tv = admin.token_version or 1
-        admin.auth_provider = "local"
-        admin.google_sub = None
-        admin.hashed_password = hash_password("123456789")
-        admin.role = "admin"
-        admin.is_approved = True
-        admin.token_version = saved_tv
-        db.commit()
-
-    try:
-        headers = {"Authorization": f"Bearer {auth_user['token']}"}
-        for pwd in ("WrongPassword999", "123456789"):
-            resp = client.post(
-                "/api/auth/link-legacy-account",
-                headers=headers,
-                json={"legacy_username": "admin", "legacy_password": pwd},
-            )
-            assert resp.status_code == 403, resp.text
-
-        with SessionLocal() as db:
-            admin_after = db.query(User).filter(User.username == "admin").first()
-            caller_after = db.query(User).filter(User.id == auth_user["user_id"]).first()
-            assert admin_after is not None
-            assert admin_after.is_approved is True
-            assert admin_after.role == "admin"
-            assert admin_after.token_version == saved_tv
-            assert caller_after is not None and caller_after.role == "user"
-    finally:
-        with SessionLocal() as db:
-            admin = db.query(User).filter(User.username == "admin").first()
-            if admin:
-                admin.auth_provider = saved_provider
-                admin.google_sub = saved_sub
-                admin.hashed_password = saved_pwd
-                admin.token_version = saved_tv
-                db.commit()
 

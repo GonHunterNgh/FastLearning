@@ -8,7 +8,6 @@ from fastapi.testclient import TestClient
 temp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 os.environ["DATABASE_URL"] = f"sqlite:///{temp_db.name}"
 
-import models
 from auth import create_access_token
 from database import Base, engine
 from main import app, seed_admin_user
@@ -24,37 +23,6 @@ def reset_limiter():
     limiter.reset()
     yield
     limiter.reset()
-
-from unittest.mock import patch
-
-
-def test_auth_register_rate_limit_anonymous():
-    """Kiểm tra bot/người lạ spam đăng ký bị chặn ở request thứ 6 (max 5/phút)."""
-    from database import SessionLocal
-    cleanup_db = SessionLocal()
-    try:
-        cleanup_db.query(models.User).filter(models.User.username.like("spamuser_%")).delete(synchronize_session=False)
-        cleanup_db.commit()
-    finally:
-        cleanup_db.close()
-
-    with patch("routes.auth_routes.send_new_user_notification_sync"):
-        for i in range(5):
-            res = client.post(
-                "/api/auth/register",
-                json={"username": f"spamuser_{i}", "password": "password123"},
-                headers={"X-Forwarded-For": "198.51.100.1"}
-            )
-            assert res.status_code == 200
-
-        # Lần thứ 6 từ cùng IP phải bị 429 Too Many Requests
-        blocked_res = client.post(
-            "/api/auth/register",
-            json={"username": "spamuser_6", "password": "password123"},
-            headers={"X-Forwarded-For": "198.51.100.1"}
-        )
-        assert blocked_res.status_code == 429
-        assert "quá nhiều yêu cầu" in blocked_res.json()["detail"]
 
 def test_authenticated_user_bypasses_rate_limit():
     """Học viên đã đăng nhập (có token) được MIỄN TRỪ HOÀN TOÀN, nghe phát âm thoải mái không bị 429."""

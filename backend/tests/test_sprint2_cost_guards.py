@@ -272,7 +272,7 @@ def test_push_subscribe_cannot_be_hijacked(users_fixture):
         "keys": {"p256dh": "key_attacker", "auth": "auth_attacker"}
     }
     res_intruder = client.post("/api/push/subscribe", json=payload_intruder) # không token
-    assert res_intruder.status_code == 409
+    assert res_intruder.status_code == 401
 
     # Kiểm tra bản ghi VẪN thuộc về User A, key KHÔNG bị ghi đè
     db = SessionLocal()

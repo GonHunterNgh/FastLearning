@@ -38,9 +38,10 @@ test('landing: SpeechSynthesisUtterance khong còn là nguồn phát chính', ()
   }
 });
 
-test('landing: co audio demo that + register that + link /app', () => {
+test('landing: co audio demo that + google auth that + link /home', () => {
   assert.ok(src.includes('demo-journey.mp3') || src.includes('demo-persist-nova.mp3'), 'thiếu demo audio mp3');
-  assert.ok(src.includes('/api/auth/register'), 'thiếu "/api/auth/register"');
+  assert.ok(src.includes('/api/auth/google'), 'thiếu "/api/auth/google"');
+  assert.ok(!src.includes('/api/auth/register'), 'không được còn "/api/auth/register"');
   assert.ok(src.includes('"/home"'), 'thiếu \'"/home"\'');
 });
 
@@ -69,9 +70,10 @@ test('landing: chi giao dien sang, logo viet lien QuizFast', () => {
   assert.ok(src.includes('>QuizFast</a>'), 'logo phải viết liền QuizFast');
 });
 
-test('landing: modal co dang nhap + ma moi, khong hoi nhu cau', () => {
-  assert.ok(src.includes('/api/auth/login'), 'thiếu đăng nhập');
-  assert.ok(src.includes('regInvite'), 'thiếu ô mã mời');
+test('landing: modal chi dung Google OAuth, da bo login mat khau va ma moi', () => {
+  assert.ok(src.includes('/api/auth/google'), 'thiếu Google OAuth');
+  assert.ok(!src.includes('/api/auth/login'), 'không được còn /api/auth/login');
+  assert.ok(!src.includes('regInvite'), 'không được còn ô mã mời');
   assert.ok(!src.includes('regGoal'), 'còn hỏi nhu cầu học');
 });
 
@@ -88,11 +90,9 @@ test('landing: checkbox dong y dieu khoan mac dinh chua tick va thuc su chan fet
   assert.ok(src.includes('function handleConsentGateClick()'), 'thiếu handler nhắc tick khi bấm nút Google bị khóa');
   assert.ok(src.includes('href="/privacy"') && src.includes('href="/terms"'), 'thiếu link /privacy và /terms');
 
-  // Extract both handlers verbatim from landing HTML and execute in isolated VM with mocked fetch
+  // Extract Google handler verbatim from landing HTML and execute in isolated VM with mocked fetch
   const googleFnMatch = src.match(/async function handleLandingGoogleCredential\(response\)\s*\{[\s\S]*?\n    \}/);
-  const registerFnMatch = src.match(/async function handleRegisterSubmit\(e\)\s*\{[\s\S]*?\n    \}/);
   assert.ok(googleFnMatch, 'không trích xuất được handleLandingGoogleCredential');
-  assert.ok(registerFnMatch, 'không trích xuất được handleRegisterSubmit');
 
   function createHarness(checkboxState) {
     const fetchCalls = [];
@@ -101,10 +101,6 @@ test('landing: checkbox dong y dieu khoan mac dinh chua tick va thuc su chan fet
       landingPrivacyCheckbox: checkboxState === 'missing' ? null : { checked: Boolean(checkboxState), focus() {} },
       landingGoogleBtnSlot: { innerHTML: '', style: {} },
       landingConsentBox: { style: {} },
-      regUsername: { value: 'student01' },
-      regPassword: { value: 'Password123!' },
-      regFullName: { value: 'Student One' },
-      regInvite: { value: '' },
     };
     const sandbox = {
       document: { getElementById: (id) => elements[id] ?? null },
@@ -124,7 +120,7 @@ test('landing: checkbox dong y dieu khoan mac dinh chua tick va thuc su chan fet
       },
     };
     vm.createContext(sandbox);
-    vm.runInContext(`${googleFnMatch[0]}\n${registerFnMatch[0]}`, sandbox);
+    vm.runInContext(googleFnMatch[0], sandbox);
     return { sandbox, fetchCalls, alerts };
   }
 
@@ -134,14 +130,6 @@ test('landing: checkbox dong y dieu khoan mac dinh chua tick va thuc su chan fet
     await h.sandbox.handleLandingGoogleCredential({ credential: 'fake-google-id-token-12345' });
     assert.equal(h.fetchCalls.length, 0, `Google handler không được gọi fetch khi checkbox=${state}`);
     assert.ok(h.alerts.length >= 1, `Google handler phải cảnh báo khi checkbox=${state}`);
-
-    const h2 = createHarness(state);
-    await h2.sandbox.handleRegisterSubmit({
-      preventDefault() {},
-      target: { querySelector: () => ({ disabled: false, innerHTML: 'Tạo tài khoản' }) },
-    });
-    assert.equal(h2.fetchCalls.length, 0, `Register handler không được gọi fetch khi checkbox=${state}`);
-    assert.ok(h2.alerts.length >= 1, `Register handler phải cảnh báo khi checkbox=${state}`);
   }
 
   // 2. Checked checkbox MUST proceed and POST privacy_accepted: true
@@ -150,13 +138,4 @@ test('landing: checkbox dong y dieu khoan mac dinh chua tick va thuc su chan fet
   assert.equal(hOk.fetchCalls.length, 1);
   assert.equal(hOk.fetchCalls[0].url, '/api/auth/google');
   assert.equal(hOk.fetchCalls[0].body.privacy_accepted, true);
-
-  const hRegOk = createHarness(true);
-  await hRegOk.sandbox.handleRegisterSubmit({
-    preventDefault() {},
-    target: { querySelector: () => ({ disabled: false, innerHTML: 'Tạo tài khoản' }) },
-  });
-  assert.equal(hRegOk.fetchCalls.length, 1);
-  assert.equal(hRegOk.fetchCalls[0].url, '/api/auth/register');
-  assert.equal(hRegOk.fetchCalls[0].body.privacy_accepted, true);
 });

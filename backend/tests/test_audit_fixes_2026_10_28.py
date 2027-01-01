@@ -80,37 +80,3 @@ def test_m2_revoked_or_unapproved_token_falls_back_to_guest_tts():
     r_overflow = client.post("/api/tts", json={"text": "revoked_word_overflow"}, headers=headers)
     assert r_overflow.status_code == 429
     assert "5 từ/phút" in r_overflow.json()["detail"]
-
-
-def test_l1_change_password_rate_limit_regression():
-    """L1: Route /auth/change-password phải có rate limit hoạt động (chặn lần thứ 6/phút)."""
-    import uuid
-    uname = f"pwd_user_{uuid.uuid4().hex[:8]}"
-    db = SessionLocal()
-    u = User(username=uname, hashed_password=hash_password("correct_pass"), is_approved=True, token_version=0)
-    db.add(u)
-    db.commit()
-    db.refresh(u)
-    token = create_access_token({"sub": str(u.id), "username": u.username, "role": "user", "tv": 0})
-    db.close()
-
-    headers = {"Authorization": f"Bearer {token}", "X-Forwarded-For": "198.51.100.88"}
-    
-    # 5 lần đầu thử sai mật khẩu -> 400 Bad Request
-    for _ in range(5):
-        r = client.post(
-            "/api/auth/change-password",
-            json={"current_password": "wrong_password", "new_password": "new_pass_123"},
-            headers=headers,
-        )
-        assert r.status_code == 400
-        assert "không chính xác" in r.json()["detail"]
-
-    # Lần 6 -> phải bị 429 Too Many Requests do decorator @rate_limit(max_requests=5)
-    r6 = client.post(
-        "/api/auth/change-password",
-        json={"current_password": "wrong_password", "new_password": "new_pass_123"},
-        headers=headers,
-    )
-    assert r6.status_code == 429
-    assert r6.headers.get("Retry-After") == "60"
