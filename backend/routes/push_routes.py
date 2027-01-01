@@ -8,7 +8,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 import config
-from auth import get_admin_user, get_current_approved_user, get_optional_user
+from auth import get_admin_user, get_current_approved_user
 from database import get_db
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from middleware.rate_limiter import rate_limit
@@ -76,11 +76,11 @@ def get_public_key():
     return {"publicKey": config.VAPID_PUBLIC_KEY}
 
 @router.post("/subscribe")
-@rate_limit(max_requests=10, window_seconds=60, endpoint_name="push_subscribe", bypass_authenticated=False)
+@rate_limit(max_requests=10, window_seconds=60, endpoint_name="push_subscribe", bypass_authenticated=False, key_by_user=True)
 def register_subscription(
     payload: SubscribeRequest,
     request: Request,
-    current_user: User | None = Depends(get_optional_user),
+    current_user: User = Depends(get_current_approved_user),
     db: Session = Depends(get_db),
 ):
     """Save or update push subscription for the logged-in user."""

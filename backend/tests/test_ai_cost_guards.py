@@ -72,21 +72,10 @@ def _patch_suggest():
     )
 
 
-def test_enrich_requires_login():
-    """Không token -> 401, không được rơi vào handler đốt token AI."""
-    with _patch_enrich():
-        res = client.post("/api/ai/enrich", json={"words": ["cat"]})
-    assert res.status_code == 401
-    assert "đăng nhập" in res.json()["detail"].lower()
-
-
-def test_enrich_allowed_with_valid_token(approved_user):
-    headers = {"Authorization": f"Bearer {approved_user['token']}"}
-    with _patch_enrich() as mocked:
-        res = client.post("/api/ai/enrich", json={"words": ["cat"]}, headers=headers)
-    assert res.status_code == 200
-    assert res.json()["success"] is True
-    mocked.assert_awaited_once()
+def test_enrich_endpoint_removed():
+    """POST /api/ai/enrich đã bị gỡ bỏ -> 404."""
+    res = client.post("/api/ai/enrich", json={"words": ["cat"]})
+    assert res.status_code == 404
 
 
 def test_suggest_requires_login():
@@ -98,25 +87,14 @@ def test_suggest_requires_login():
 
 
 def test_suggest_rate_limited_even_for_authenticated(approved_user):
-    """Sprint 2: suggest giữ trần 30 req/phút kể cả khi đã đăng nhập."""
-    headers = {"Authorization": f"Bearer {approved_user['token']}", "X-Forwarded-For": "198.51.100.8"}
+    """Hardened: suggest giới hạn 20 req/phút theo user_id kể cả khi đã đăng nhập."""
+    headers = {"Authorization": f"Bearer {approved_user['token']}", "X-Real-IP": "198.51.100.8"}
     with _patch_suggest():
-        for _ in range(30):
+        for _ in range(20):
             res = client.post("/api/ai/suggest", json={"word": "dog"}, headers=headers)
             assert res.status_code == 200
         blocked = client.post("/api/ai/suggest", json={"word": "dog"}, headers=headers)
         assert blocked.status_code == 429
-
-
-def test_enrich_rate_limited_even_for_authenticated(approved_user):
-    """Enrich đốt tiền nên MỌI người (kể cả đã đăng nhập) bị chặn ở req thứ 11."""
-    headers = {"Authorization": f"Bearer {approved_user['token']}", "X-Forwarded-For": "198.51.100.9"}
-    with _patch_enrich():
-        for _ in range(10):
-            res = client.post("/api/ai/enrich", json={"words": ["cat"]}, headers=headers)
-            assert res.status_code == 200
-        blocked = client.post("/api/ai/enrich", json={"words": ["cat"]}, headers=headers)
-    assert blocked.status_code == 429
 
 
 class _FakeResponse:
@@ -221,8 +199,12 @@ def test_enrich_result_cached_by_normalized_word_batch(monkeypatch):
 
 def test_ai_routes_generic_500_message(approved_user):
     headers = {"Authorization": f"Bearer {approved_user['token']}"}
-    with patch("services.ai_service.AIService.enrich_words", side_effect=RuntimeError("Internal Secret DB leak")):
-        res = client.post("/api/ai/enrich", json={"words": ["cat"]}, headers=headers)
+    with patch("services.ai_service.AIService.generate_sense_examples", side_effect=RuntimeError("Internal Secret DB leak")):
+        res = client.post(
+            "/api/ai/sense-examples",
+            json={"word": "cat", "senses": [{"pos": "n", "definition": "con mèo"}]},
+            headers=headers,
+        )
         assert res.status_code == 500
         assert res.json()["detail"] == "Lỗi xử lý, vui lòng thử lại."
         assert "Internal Secret DB leak" not in res.text

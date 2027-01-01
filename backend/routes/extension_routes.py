@@ -471,6 +471,23 @@ def import_extension_set(
             ids.append(new_set.id)
             folder.set_ids = json.dumps(ids, ensure_ascii=False)
     db.commit()
+    if payload.source_url:
+        try:
+            from services.quizlet_scraper import (
+                QuizletScrapeResult,
+                extract_quizlet_id,
+                save_cached_quizlet_set,
+                validate_quizlet_url,
+            )
+            safe_source = validate_quizlet_url(payload.source_url)
+            qid = extract_quizlet_id(safe_source)
+            if qid:
+                save_cached_quizlet_set(
+                    qid,
+                    QuizletScrapeResult(title=base_title, terms=parsed_cards),
+                )
+        except Exception:
+            pass
     return {
         "ok": True,
         "set": {

@@ -14,10 +14,9 @@ from fastapi import HTTPException, Request, status
 def resolve_client_ip(request: Request) -> str:
     """
     Trích xuất địa chỉ IP thực của client theo chuẩn Defense in Depth:
-    - Chỉ tin các header proxy (X-Real-IP, CF-Connecting-IP, X-Forwarded-For) khi kết nối
-      trực tiếp (direct peer) tới từ loopback (127.0.0.1, ::1) hoặc testclient (môi trường test).
-    - Khi kết nối trực tiếp từ Internet công cộng hoặc LAN, tuyệt đối KHÔNG tin các header proxy
-      do client gửi lên để chống spoofing vượt rate limit hoặc xoay lockout đăng nhập.
+    - Chỉ tin các header proxy đáng tin cậy (X-Real-IP từ Nginx hoặc CF-Connecting-IP từ Cloudflare)
+      khi kết nối trực tiếp (direct peer) tới từ loopback (127.0.0.1, ::1) hoặc testclient.
+    - TUYỆT ĐỐI KHÔNG tin X-Forwarded-For do client dễ dàng spoof để vượt rate limit.
     """
     if not request.client or not request.client.host:
         return "unknown"
@@ -54,17 +53,6 @@ def resolve_client_ip(request: Request) -> str:
                 return clean_cf
             except ValueError:
                 pass
-
-        # 3. X-Forwarded-For: duyệt từ phần tử đầu tiên (client-origin ban đầu)
-        forwarded = request.headers.get("x-forwarded-for")
-        if forwarded:
-            parts = [p.strip() for p in forwarded.split(",") if p.strip()]
-            for p in parts:
-                try:
-                    ipaddress.ip_address(p)
-                    return p
-                except ValueError:
-                    continue
 
     if direct:
         return direct

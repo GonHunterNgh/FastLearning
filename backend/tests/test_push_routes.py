@@ -15,8 +15,17 @@ def test_get_push_public_key():
     assert len(data["publicKey"]) > 20
 
 def test_subscribe_validation():
-    # Missing keys or endpoint
-    response = client.post("/api/push/subscribe", json={"endpoint": "", "keys": {}})
+    # Unauthenticated -> 401
+    response_unauth = client.post("/api/push/subscribe", json={"endpoint": "", "keys": {}})
+    assert response_unauth.status_code == 401
+
+    # Authenticated with missing keys or endpoint -> 400
+    token = create_access_token({"sub": "1", "username": "testuser", "role": "user"})
+    response = client.post(
+        "/api/push/subscribe",
+        json={"endpoint": "", "keys": {}},
+        headers={"Authorization": f"Bearer {token}"},
+    )
     assert response.status_code == 400
 
 def test_subscribe_success():
@@ -289,12 +298,12 @@ def test_push_account_ownership_conflict_409_and_authenticated_detach():
         )
         assert res_conflict.status_code == 409
 
-        # Guest without token also gets 409 on owned endpoint
+        # Guest without token gets 401 Unauthorized (auth required for push subscribe)
         res_guest_conflict = client.post(
             "/api/push/subscribe",
             json={"endpoint": endpoint_a1, "keys": {"p256dh": "key_g", "auth": "auth_g"}},
         )
-        assert res_guest_conflict.status_code == 409
+        assert res_guest_conflict.status_code == 401
 
         # Verify ownership and keys of A1 in DB remain strictly User A's
         sub_a1 = db.query(PushSubscription).filter(PushSubscription.endpoint == endpoint_a1).first()
@@ -357,12 +366,9 @@ def test_push_anonymous_detach_requires_matching_auth_secret():
         token_attacker = create_access_token({"sub": str(attacker.id), "username": attacker.username, "role": "user", "tv": 0})
         headers = {"Authorization": f"Bearer {token_attacker}"}
 
-        # Subscribe anonymously (no token)
-        res_sub = client.post(
-            "/api/push/subscribe",
-            json={"endpoint": anon_ep, "keys": {"p256dh": "anon_p256", "auth": "anon_secret_xyz"}},
-        )
-        assert res_sub.status_code == 200
+        # Legacy anonymous row (user_id=None) seeded directly in DB (new anonymous subscribes are blocked with 401)
+        db.add(PushSubscription(user_id=None, endpoint=anon_ep, p256dh="anon_p256", auth="anon_secret_xyz"))
+        db.commit()
 
         # Detach without auth secret -> 403
         res_no_auth = client.post("/api/push/detach", json={"endpoint": anon_ep}, headers=headers)

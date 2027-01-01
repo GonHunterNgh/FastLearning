@@ -1,6 +1,5 @@
 import asyncio
 import logging
-import os
 from typing import Annotated
 
 from auth import get_admin_user, get_current_approved_user
@@ -16,19 +15,6 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Import & Scraper"])
 
-
-def _ensure_server_quizlet_scraper_enabled() -> None:
-    """Server-side Quizlet scraping is disabled by default (Extension-only policy)."""
-    enabled = (os.getenv("ENABLE_SERVER_QUIZLET_SCRAPER") or "0").strip().lower() in ("1", "true", "yes")
-    if not enabled:
-        raise HTTPException(
-            status_code=410,
-            detail="Tính năng quét link Quizlet trên máy chủ đã tắt. Vui lòng dùng Extension QuizFast trên trình duyệt của bạn hoặc tab 'Dán danh sách từ'.",
-        )
-
-class ScrapeQuizletRequest(BaseModel):
-    url: str = Field(..., min_length=5, description="Quizlet study set URL")
-
 class EnqueueImportRequest(BaseModel):
     url: str = Field(..., min_length=10, description="Quizlet set URL")
     folder_id: str | None = Field(None, description="Optional target folder ID")
@@ -43,25 +29,6 @@ class PhoneticsBatchRequest(BaseModel):
 class ParseGoogleSheetRequest(BaseModel):
     url: str = Field(..., min_length=10, description="Google Sheet public URL")
 
-@router.post("/api/scrape-quizlet")
-@rate_limit(max_requests=15, window_seconds=60, endpoint_name="scrape_quizlet", bypass_authenticated=False)
-async def scrape_quizlet(
-    req: ScrapeQuizletRequest,
-    request: Request,
-    current_user: User = Depends(get_current_approved_user),
-):
-    _ensure_server_quizlet_scraper_enabled()
-    try:
-        job_info = await import_queue_manager.enqueue(url=req.url, user_id=str(current_user.id))
-        return {"success": True, **job_info}
-    except HTTPException:
-        raise
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        logger.exception(f"Lỗi scrape_quizlet: {e}")
-        raise HTTPException(status_code=500, detail="Lỗi máy chủ nội bộ. Vui lòng thử lại sau.")
-
 @router.post("/api/import-quizlet/enqueue")
 @rate_limit(max_requests=20, window_seconds=60, endpoint_name="import_quizlet_enqueue", bypass_authenticated=False)
 async def enqueue_quizlet_import(
@@ -69,7 +36,6 @@ async def enqueue_quizlet_import(
     request: Request,
     current_user: User = Depends(get_current_approved_user),
 ):
-    _ensure_server_quizlet_scraper_enabled()
     try:
         job_info = await import_queue_manager.enqueue(
             url=req.url,
