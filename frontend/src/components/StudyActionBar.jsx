@@ -41,7 +41,7 @@ function StudyActionBar({
         title="Tự động phát âm từ vựng khi chuyển sang thẻ mới hoặc lật về tiếng Anh"
       >
         {autoPlay ? <Volume2 size={14} aria-hidden="true" /> : <VolumeX size={14} aria-hidden="true" />}
-        <span>Tự động phát âm</span>
+        <span>Tự phát âm</span>
         <span className="quiet-control-dot" aria-hidden="true" />
       </button>
 

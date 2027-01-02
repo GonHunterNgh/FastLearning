@@ -84,7 +84,7 @@ export function buildQuickActions({
     {
       id: 'action:hands-free',
       group: 'actions',
-      label: '🎧 Nghe rảnh tay (Commute Audio)',
+      label: '🎧 Nghe rảnh tay',
       subtitle: 'Nghe thụ động & gợi nhớ khi di chuyển',
       keywords: 'audio commute nghe ranh tay hands free podcast',
       badge: null,
@@ -93,7 +93,7 @@ export function buildQuickActions({
     {
       id: 'action:micro-sprint',
       group: 'actions',
-      label: '⚡ Ôn nhanh 2 phút (10 từ)',
+      label: '⚡ Ôn nhanh (10 từ)',
       subtitle: dueCount > 0 ? `${Math.min(10, dueCount)}/${dueCount} từ ưu tiên đến hạn` : 'Ôn nhanh tối đa 10 từ ưu tiên',
       keywords: 'sprint on nhanh 2 phut 10 tu micro review due',
       badge: dueCount > 0 ? `${Math.min(10, dueCount)} từ` : null,
@@ -130,7 +130,7 @@ export function buildQuickActions({
     {
       id: 'action:import',
       group: 'actions',
-      label: '📥 Import từ vựng',
+      label: '📥 Nhập từ vựng',
       subtitle: 'Nhập từ Quizlet, Google Sheets hoặc văn bản',
       keywords: 'import nhap quizlet sheet csv tsv alt+i',
       badge: 'Alt+I',

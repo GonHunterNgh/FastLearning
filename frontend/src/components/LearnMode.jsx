@@ -1259,15 +1259,15 @@ function LearnMode({
                 <span className="pill-val text-primary">{sessionLearnedCards.length || initialQueueCount || initializedCards.length} từ</span>
               </div>
               <div className="srs-stat-pill">
-                <span className="pill-label">Tổng lượt luyện tập</span>
+                <span className="pill-label">Lượt ôn</span>
                 <span className="pill-val text-info">{reviewedCount} lượt</span>
               </div>
               <div className="srs-stat-pill">
-                <span className="pill-label">Lần 1 - 2 (Đang nhớ)</span>
+                <span className="pill-label">Đang nhớ</span>
                 <span className="pill-val text-warning">{(srsStats.stage1Count || 0) + (srsStats.stage2Count || 0)} từ</span>
               </div>
               <div className="srs-stat-pill">
-                <span className="pill-label">Lần 3+ (Thành thạo)</span>
+                <span className="pill-label">Nhớ vững</span>
                 <span className="pill-val text-success">{(srsStats.stage3Count || 0) + (srsStats.stage4Count || 0) + (srsStats.masteredCount || 0)} từ</span>
               </div>
             </div>
