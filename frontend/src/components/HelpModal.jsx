@@ -76,7 +76,7 @@ export default function HelpModal({ isOpen, onClose, onSelectMode, onOpenOnboard
           <section>
             <h3 style={{ margin: '0 0 4px', fontSize: 13.5, color: 'var(--text-primary)' }}>Tab “Thẻ ghi nhớ” &amp; Thanh điều hướng bên trái</h3>
             <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-              <b>Thẻ ghi nhớ</b> là chế độ học chính: số trên huy hiệu là số từ cần ôn hôm nay, và bạn vẫn có thể học tự do toàn bộ học phần bất cứ lúc nào.
+              <b>Thẻ ghi nhớ</b> là chế độ học chính: số trên huy hiệu là số từ cần ôn hôm nay, và bạn vẫn có thể học tự do toàn bộ bộ từ bất cứ lúc nào.
               Thanh điều hướng bên trái (có thể thu gọn trên máy tính) gồm <b>Kho từ vựng có sẵn</b>, <b>Bộ từ của tôi</b> (kèm Thư mục), <b>Từ điển</b> và <b>Lỗi &amp; Góp ý</b> cộng đồng.
               Bấm <b>+ Tạo mới</b> trên thanh công cụ để tạo bộ từ bằng AI, nhập thủ công hoặc nhập link Quizlet (hỗ trợ Extension).
             </p>

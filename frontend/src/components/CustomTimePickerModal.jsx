@@ -82,7 +82,7 @@ export default function CustomTimePickerModal({
 
   let errorMsg = '';
   if (isFixed) {
-    errorMsg = `Khung giờ ${currentTimeStr} là giờ cố định mặc định của hệ thống.`;
+    errorMsg = `Khung giờ ${currentTimeStr} đã được đặt sẵn.`;
   } else if (isDuplicate) {
     errorMsg = `Khung giờ ${currentTimeStr} đã được đặt ở lượt khác.`;
   }

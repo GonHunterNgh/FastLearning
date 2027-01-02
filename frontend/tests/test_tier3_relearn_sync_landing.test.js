@@ -26,7 +26,7 @@ test('B7: Two-Flag Relearning Pill supports stage zero (0/2)', () => {
     'LearnMode.jsx must render relearn-flag-badge-zero class'
   );
   assert.ok(
-    content.includes('Cần ôn lại (0/2)'),
+    content.includes('Ôn lại · đúng 0/2'),
     'LearnMode.jsx must display explicit 0/2 relearning label'
   );
 

@@ -314,7 +314,7 @@ export default function FeedbackPage({ currentUser = null }) {
 
             <div className="feedback-composer-field">
               <label htmlFor="fb-set-title" className="form-label">
-                Học phần / Trang <span className="feedback-optional">(không bắt buộc)</span>
+                Bộ từ / Trang <span className="feedback-optional">(không bắt buộc)</span>
               </label>
               <input
                 id="fb-set-title"
@@ -559,7 +559,7 @@ export default function FeedbackPage({ currentUser = null }) {
                       )}
                       {item.set_title && (
                         <span className="feedback-context-chip">
-                          Học phần: <strong>{item.set_title}</strong>
+                          Bộ từ: <strong>{item.set_title}</strong>
                         </span>
                       )}
                     </div>

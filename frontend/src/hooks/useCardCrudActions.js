@@ -106,7 +106,7 @@ export function useCardCrudActions({
       return false;
     }
     if (COMPOSITE_VIRTUAL_SET_IDS.has(activeSet.id)) {
-      toast('Không thể thêm thẻ trực tiếp vào bộ ôn tổng hợp. Hãy mở một học phần cá nhân để thêm thẻ.', { type: 'info' });
+      toast('Không thể thêm thẻ trực tiếp vào bộ ôn tổng hợp. Hãy mở một bộ từ cá nhân để thêm thẻ.', { type: 'info' });
       return false;
     }
     const updatedCards = [...(activeSet.cards || []), newCard];
@@ -176,11 +176,11 @@ export function useCardCrudActions({
     if (!targetSet) return false;
     const isGuestDefault = DEFAULT_GUEST_SETS.some((s) => s.id === targetSet.id);
     const confirmMsg = isGuestDefault
-      ? `Bạn có chắc muốn ẩn học phần mẫu "${targetSet.title}" khỏi danh sách hiển thị không?`
+      ? `Bạn có chắc muốn ẩn bộ từ mẫu "${targetSet.title}" khỏi danh sách hiển thị không?`
       : `Bạn có chắc chắn muốn xóa bộ từ này không?\n\n"${targetSet.title}" (${targetSet.cards?.length || 0} thẻ)\nMọi từ vựng và tiến độ học sẽ bị xóa hoàn toàn và không thể khôi phục.`;
 
     const ok = await confirmDialog({
-      title: isGuestDefault ? 'Ẩn học phần mẫu' : 'Xóa bộ từ',
+      title: isGuestDefault ? 'Ẩn bộ từ mẫu' : 'Xóa bộ từ',
       message: confirmMsg,
       confirmLabel: isGuestDefault ? 'Ẩn' : 'Xóa vĩnh viễn',
     });

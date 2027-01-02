@@ -9,7 +9,7 @@ const TYPE_TOGGLES = [
   { key: 'written', label: 'Tự luận' },
 ];
 
-export default function CombinedTestView({ setTitle = 'Học phần', cards = [], onExit }) {
+export default function CombinedTestView({ setTitle = 'Bộ từ', cards = [], onExit }) {
   const maxQ = Math.max(1, cards.length);
   const [phase, setPhase] = useState('setup'); // 'setup' | 'taking' | 'result'
   const [questionCount, setQuestionCount] = useState(() => Math.min(20, maxQ));

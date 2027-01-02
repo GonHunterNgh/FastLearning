@@ -206,7 +206,7 @@ export default function ImportModal({
     return uniqueUrls;
   }, [quizletUrl]);
 
-  // Tự động gợi ý tên học phần từ slug của link Quizlet nếu người dùng chưa đặt tên
+  // Tự động gợi ý tên bộ từ từ slug của link Quizlet nếu người dùng chưa đặt tên
   const lastAutoTitleRef = useRef('');
   useEffect(() => {
     if (detectedUrls.length === 1) {
@@ -343,7 +343,7 @@ export default function ImportModal({
     if (activeImportJob.status === 'failed') {
       setIsLoading(false);
       stopImportProgress();
-      setErrorMsg(activeImportJob.error || 'Cào học phần thất bại. Vui lòng kiểm tra lại link hoặc dùng tab Dán danh sách từ.');
+      setErrorMsg(activeImportJob.error || 'Nhập bộ từ thất bại. Vui lòng kiểm tra lại link hoặc dùng tab Dán danh sách từ.');
     }
   }, [activeImportJob?.status, activeImportJob?.error, onClose]);
 
@@ -387,7 +387,7 @@ export default function ImportModal({
     if (progressTimerRef.current) clearInterval(progressTimerRef.current);
     if (tipTimerRef.current) clearInterval(tipTimerRef.current);
     setImportPercent(100);
-    setImportStatusText('🎉 Hoàn tất 100%! Đang mở học phần...');
+    setImportStatusText('🎉 Hoàn tất 100%! Đang mở bộ từ...');
   };
 
   const stopImportProgress = () => {
@@ -409,12 +409,12 @@ export default function ImportModal({
   // Tab 1 Scrape Action (with FIFO Queue & Concurrency = 1)
   const handleScrapeQuizlet = async () => {
     if (!selectedFolderId) {
-      setErrorMsg('Vui lòng chọn hoặc tạo một thư mục lưu trữ cho học phần.');
+      setErrorMsg('Vui lòng chọn hoặc tạo một thư mục lưu trữ cho bộ từ.');
       return;
     }
 
     if (!quizletUrl.trim()) {
-      setErrorMsg('Vui lòng nhập link học phần Quizlet.');
+      setErrorMsg('Vui lòng nhập link bộ từ Quizlet.');
       return;
     }
 
@@ -466,7 +466,7 @@ export default function ImportModal({
     try {
       const qidMatch = targetUrl.match(/quizlet\.com\/(?:[a-zA-Z]{2}\/)?(\d+)/);
       const quizletId = qidMatch ? qidMatch[1] : '';
-      const finalTitle = setTitle.trim() || 'Học phần Quizlet mới';
+      const finalTitle = setTitle.trim() || 'Bộ từ Quizlet mới';
       const baseDesc = setDescription.trim();
       const quizletDesc = baseDesc ? `${baseDesc} [quizlet:${quizletId}]` : (quizletId ? `[quizlet:${quizletId}]` : '');
 
@@ -476,7 +476,7 @@ export default function ImportModal({
       if (!ext || !ext.available) {
         setIsLoading(false);
         setErrorMsg(
-          'Nhập trực tiếp từ link Quizlet chỉ chạy qua Extension QuizFast trên trình duyệt của bạn (máy chủ không quét link hộ). Vui lòng cài Extension bên dưới hoặc chuyển sang tab "Dán danh sách từ".'
+          'Nhập trực tiếp từ link Quizlet cần cài tiện ích QuizFast trên trình duyệt, hoặc chuyển sang tab "Dán danh sách từ".'
         );
         return;
       }
@@ -554,7 +554,7 @@ export default function ImportModal({
   // Tab 2 Text Export Action
   const handleImportText = async () => {
     if (!selectedFolderId) {
-      setErrorMsg('Vui lòng chọn hoặc tạo một thư mục lưu trữ cho học phần.');
+      setErrorMsg('Vui lòng chọn hoặc tạo một thư mục lưu trữ cho bộ từ.');
       return;
     }
 
@@ -595,7 +595,7 @@ export default function ImportModal({
         }
       }
 
-      const finalTitle = setTitle.trim() || `Học phần mới (${cards.length} từ)`;
+      const finalTitle = setTitle.trim() || `Bộ từ mới (${cards.length} từ)`;
       onImportSet(
         {
           id: 'set-' + Date.now(),
@@ -671,7 +671,7 @@ export default function ImportModal({
     try {
       const data = await parseGoogleSheet(sheetUrl.trim());
       if (!data || !data.items || data.items.length === 0) {
-        throw new Error('Không tìm thấy link học phần Quizlet nào trong Google Sheet này.');
+        throw new Error('Không tìm thấy link bộ từ Quizlet nào trong Google Sheet này.');
       }
       setSheetData(data);
       setSelectedSheetItemIds(new Set(data.items.map((it) => it.id)));
@@ -707,14 +707,14 @@ export default function ImportModal({
   // Tab 4 Batch Import Action
   const handleBatchImportSheet = async () => {
     if (!selectedFolderId) {
-      setErrorMsg('Vui lòng chọn hoặc tạo một thư mục lưu trữ cho học phần.');
+      setErrorMsg('Vui lòng chọn hoặc tạo một thư mục lưu trữ cho bộ từ.');
       return;
     }
 
     if (!sheetData || !sheetData.items) return;
     const itemsToImport = sheetData.items.filter((it) => selectedSheetItemIds.has(it.id));
     if (itemsToImport.length === 0) {
-      setErrorMsg('Vui lòng chọn ít nhất 1 học phần để nhập.');
+      setErrorMsg('Vui lòng chọn ít nhất 1 bộ từ để nhập.');
       return;
     }
 
@@ -731,7 +731,7 @@ export default function ImportModal({
     const ext = await detectQuizFastExtension(800);
     if (!ext || !ext.available) {
       setErrorMsg(
-        'Nhập các link Quizlet từ Google Sheet yêu cầu Extension QuizFast trên trình duyệt của bạn (máy chủ không quét link hộ). Vui lòng cài Extension trước rồi thử lại.'
+        'Nhập các link Quizlet từ Google Sheet cần cài tiện ích QuizFast trên trình duyệt trước khi thử lại.'
       );
       return;
     }
@@ -793,7 +793,7 @@ export default function ImportModal({
               }
             }
 
-            const finalTitle = item.title || extResult?.title || `Học phần ${i + 1}`;
+            const finalTitle = item.title || extResult?.title || `Bộ từ ${i + 1}`;
             importedSets.push({
               id: 'set-' + Date.now() + '-' + i,
               title: finalTitle,
@@ -819,11 +819,11 @@ export default function ImportModal({
         onImportSet(importedSets, selectedFolderId || null);
         onClose();
       } else {
-        throw new Error('Không thể nhập học phần nào. ' + errors.join('; '));
+        throw new Error('Không thể nhập bộ từ nào. ' + errors.join('; '));
       }
     } catch (err) {
       console.error('Batch import error:', err);
-      setErrorMsg(err.message || 'Lỗi khi nhập học phần từ Google Sheet.');
+      setErrorMsg(err.message || 'Lỗi khi nhập bộ từ từ Google Sheet.');
     } finally {
       setIsLoading(false);
       setSheetImportProgress({
@@ -850,13 +850,13 @@ export default function ImportModal({
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h2 className="modal-title">Thêm học phần từ vựng mới</h2>
+          <h2 className="modal-title">Thêm bộ từ từ vựng mới</h2>
           <button className="btn btn-icon btn-ghost" onClick={onClose} title="Đóng (Esc)" aria-label="Đóng">
             <X size={20} />
           </button>
         </div>
 
-        {/* Tabs Nhập học phần */}
+        {/* Tabs Nhập bộ từ */}
         <div className="modal-tabs">
           <button
             className={`modal-tab-btn ${activeTab === 'text' ? 'active' : ''}`}
@@ -945,7 +945,7 @@ export default function ImportModal({
               {/* Header Title & Learner-Friendly Status */}
               <h3 className="import-theater-title">
                 {isJobCompleted
-                  ? '🎉 Nhập học phần thành công!'
+                  ? '🎉 Nhập bộ từ thành công!'
                   : (activeImportJob?.position > 0
                       ? 'Đang trong hàng đợi xử lý Quizlet'
                       : 'Đang chuẩn bị bộ thẻ học cho bạn')}
@@ -1081,7 +1081,7 @@ export default function ImportModal({
             {activeTab !== 'sheet' && (
               <div className="form-group" style={{ margin: 0 }}>
                 <label className="form-label import-meta-label">
-                  <span>Tên học phần (*)</span>
+                  <span>Tên bộ từ (*)</span>
                 </label>
                 <input
                   type="text"
@@ -1120,7 +1120,7 @@ export default function ImportModal({
                  >
                    {folders.map((f) => (
                      <option key={f.id} value={f.id}>
-                       📁 {f.name} ({(f.setIds || []).filter((id) => liveSetIds.has(id)).length} học phần)
+                       📁 {f.name} ({(f.setIds || []).filter((id) => liveSetIds.has(id)).length} bộ từ)
                      </option>
                    ))}
                  </select>
@@ -1254,7 +1254,7 @@ export default function ImportModal({
                     style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}
                   >
                     <Clipboard size={13} />
-                    <span>Dán từ bộ nhớ tạm</span>
+                    <span>Dán nội dung đã sao chép</span>
                   </button>
                 </div>
 
@@ -1458,7 +1458,7 @@ export default function ImportModal({
                   </span>
                 </label>
                 <span className="form-hint" style={{ marginTop: 4, marginLeft: 28, display: 'block' }}>
-                  Nếu bỏ tick, học phần sẽ không tạo sẵn IPA. Bạn có thể bấm nút tạo IPA cho từng từ bất cứ lúc nào khi học.
+                  Nếu bỏ tick, bộ từ sẽ không tạo sẵn IPA. Bạn có thể bấm nút tạo IPA cho từng từ bất cứ lúc nào khi học.
                 </span>
               </div>
 
@@ -1645,7 +1645,7 @@ export default function ImportModal({
                             disabled={isRecheckingExt}
                             style={{ fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}
                           >
-                            {isRecheckingExt ? 'Đang kiểm tra...' : '🔄 Kiểm tra lại'}
+                            {isRecheckingExt ? 'Đang kiểm tra...' : 'Kiểm tra lại'}
                           </button>
                         </div>
                         <div style={{ marginTop: 4, color: 'var(--text-secondary)', fontSize: 12 }}>
@@ -1704,7 +1704,7 @@ export default function ImportModal({
                   </span>
                 </label>
                 <span className="form-hint" style={{ marginTop: 4, marginLeft: 28, display: 'block' }}>
-                  Nếu bỏ tick, học phần sẽ không tạo sẵn IPA. Bạn có thể bấm nút tạo IPA cho từng từ bất cứ lúc nào khi học.
+                  Nếu bỏ tick, bộ từ sẽ không tạo sẵn IPA. Bạn có thể bấm nút tạo IPA cho từng từ bất cứ lúc nào khi học.
                 </span>
               </div>
             </>
@@ -1735,7 +1735,7 @@ export default function ImportModal({
                     • <strong>Mục đích:</strong> Dùng để quét và nhập <strong>danh sách các link Quizlet</strong> được tổng hợp trong Google Sheets (thích hợp khi giáo viên/lớp học share file tổng hợp nhiều bài).
                   </div>
                   <div>
-                    • <strong>Tên học phần sau khi nhập:</strong> Hệ thống sẽ <strong>tự động lấy theo tên gốc trên Quizlet</strong> (hoặc tiêu đề bài trong cột Sheet). Sau khi nhập xong bạn hoàn toàn có thể chỉnh sửa tên lại tùy ý.
+                    • <strong>Tên bộ từ sau khi nhập:</strong> Hệ thống sẽ <strong>tự động lấy theo tên gốc trên Quizlet</strong> (hoặc tiêu đề bài trong cột Sheet). Sau khi nhập xong bạn hoàn toàn có thể chỉnh sửa tên lại tùy ý.
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, paddingTop: 4, borderTop: '1px dashed var(--border-color, rgba(120, 130, 160, 0.25))' }}>
                     <span>👉 <em>Nếu bạn có bảng từ vựng dạng bảng (Từ - Nghĩa - Ví dụ):</em></span>
@@ -1789,7 +1789,7 @@ export default function ImportModal({
                   </button>
                 </div>
                 <span className="form-hint">
-                  Google Sheet cần bật chia sẻ "Bất kỳ ai có liên kết đều có thể xem". Hệ thống sẽ quét toàn bộ các tab và tìm các link học phần Quizlet.
+                  Google Sheet cần bật chia sẻ "Bất kỳ ai có liên kết đều có thể xem". Hệ thống sẽ quét toàn bộ các tab và tìm các link bộ từ Quizlet.
                 </span>
               </div>
 
@@ -1926,12 +1926,12 @@ export default function ImportModal({
               {isLoading ? (
                 <>
                   <Loader2 size={18} className="animate-spin" />
-                  <span>Đang tạo học phần...</span>
+                  <span>Đang tạo bộ từ...</span>
                 </>
               ) : (
                 <>
                   <CheckCircle2 size={18} />
-                  <span>Tạo học phần ({previewCards.length} từ)</span>
+                  <span>Tạo bộ từ ({previewCards.length} từ)</span>
                 </>
               )}
             </button>
@@ -1957,7 +1957,7 @@ export default function ImportModal({
               ) : (
                 <>
                   <Link2 size={18} />
-                  <span>Quét và nhập học phần</span>
+                  <span>Quét và nhập bộ từ</span>
                 </>
               )}
             </button>
@@ -1970,7 +1970,7 @@ export default function ImportModal({
               disabled={isLoading || !sheetData || selectedSheetItemIds.size === 0}
             >
               <Rocket size={18} />
-              <span>Nhập hàng loạt {selectedSheetItemIds.size} học phần đã chọn</span>
+              <span>Nhập hàng loạt {selectedSheetItemIds.size} bộ từ đã chọn</span>
             </button>
           )}
         </div>

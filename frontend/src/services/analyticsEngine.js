@@ -160,7 +160,7 @@ export function getPersonalAnalytics(sets = [], streakData = null, todayStrOverr
 
   // 6 cấp độ IPU: [Mới học, Nhớ tạm, Quen dần, Đã thuộc, Nhớ sâu, Thành thạo]
   const ipuDistribution = [
-    { stage: 0, label: 'Mới học', interval: 'Chưa ôn', count: 0, color: '#939bb4' },
+    { stage: 0, label: 'Chưa học', interval: 'Chưa ôn', count: 0, color: '#939bb4' },
     { stage: 1, label: 'Nhớ tạm', interval: 'Sau 1 ngày', count: 0, color: '#38bdf8' },
     { stage: 2, label: 'Quen dần', interval: 'Sau 2 ngày', count: 0, color: '#6366f1' },
     { stage: 3, label: 'Đã thuộc', interval: 'Sau 4 ngày', count: 0, color: '#a855f7' },

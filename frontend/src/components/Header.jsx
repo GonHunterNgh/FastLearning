@@ -261,12 +261,12 @@ export default function Header({
                 setIsSetSelectorOpen((prev) => !prev);
                 setSetSearchQuery('');
               }}
-              title={activeSet?.title || 'Chọn học phần'}
+              title={activeSet?.title || 'Chọn bộ từ'}
               aria-haspopup="listbox"
               aria-expanded={isSetSelectorOpen}
             >
               <span className="set-select-label">
-                {folderSets.length === 0 ? '(Thư mục trống)' : activeSet?.title || 'Chọn học phần'}
+                {folderSets.length === 0 ? '(Thư mục trống)' : activeSet?.title || 'Chọn bộ từ'}
               </span>
               <ChevronDown
                 size={14}
@@ -286,7 +286,7 @@ export default function Header({
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                     <BookOpen size={14} color="var(--accent-blue)" />
                     <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }}>
-                      Danh sách học phần ({folderSets.length})
+                      Danh sách bộ từ ({folderSets.length})
                     </span>
                   </div>
                   {activeFolder && (
@@ -312,7 +312,7 @@ export default function Header({
                       <input
                         type="text"
                         className="set-dropdown-search-input"
-                        placeholder="Tìm kiếm học phần..."
+                        placeholder="Tìm kiếm bộ từ..."
                         value={setSearchQuery}
                         onChange={(e) => setSetSearchQuery(e.target.value)}
                         autoFocus
@@ -326,12 +326,12 @@ export default function Header({
                   {folderSets.length === 0 ? (
                     <div style={{ padding: '16px 12px', textAlign: 'center' }}>
                       <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
-                        Thư mục này chưa có học phần nào.
+                        Thư mục này chưa có bộ từ nào.
                       </p>
                     </div>
                   ) : dropdownFilteredSets.length === 0 ? (
                     <div style={{ padding: '12px', textAlign: 'center', fontSize: 12, color: 'var(--text-secondary)' }}>
-                      Không tìm thấy học phần phù hợp
+                      Không tìm thấy bộ từ phù hợp
                     </div>
                   ) : (
                     dropdownFilteredSets.map((s) => {
@@ -418,7 +418,7 @@ export default function Header({
                 type="button"
                 className="header-cmd-trigger"
                 onClick={onOpenCommandPalette}
-                title={`Tìm nhanh học phần, từ điển & lệnh (${isMacPlatform ? '⌘K' : 'Ctrl+K'} hoặc /)`}
+                title={`Tìm nhanh bộ từ, từ điển & lệnh (${isMacPlatform ? '⌘K' : 'Ctrl+K'} hoặc /)`}
                 aria-label="Mở bảng lệnh và tìm kiếm nhanh"
               >
                 <Search size={14} className="header-cmd-icon" aria-hidden="true" />
@@ -518,7 +518,7 @@ export default function Header({
                     setIsDrawerOpen(false);
                   }}
                   title={unreadCount > 0 ? `${unreadCount} thông báo học tập hôm nay` : 'Không có thông báo mới'}
-                  aria-label="Thông báo học phần tới hạn"
+                  aria-label="Thông báo bộ từ tới hạn"
                   aria-expanded={isNotifOpen}
                   style={{ position: 'relative' }}
                 >
@@ -822,7 +822,7 @@ export default function Header({
                 type="button"
                 className="btn btn-icon btn-theme-toggle"
                 onClick={onToggleTheme}
-                title={theme === 'dark' ? 'Chuyển sang giao diện Sáng (Light Mode)' : 'Chuyển sang giao diện Tối (Dark Mode)'}
+                title={theme === 'dark' ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
                 aria-label="Chuyển đổi giao diện Sáng / Tối"
               >
                 {theme === 'dark' ? <Sun size={18} color="#ffcd1f" /> : <Moon size={18} color="var(--accent-blue)" />}
@@ -915,7 +915,7 @@ export default function Header({
                       onToggleAdminViewMode(adminViewMode === 'dashboard' ? 'student' : 'dashboard');
                     }
                   }}
-                  title={user.role === 'admin' ? (adminViewMode === 'dashboard' ? 'Bấm để xem giao diện Học viên' : 'Bấm để quay lại Dashboard Quản trị') : `Đang đăng nhập: ${user.full_name || user.username}`}
+                  title={user.role === 'admin' ? (adminViewMode === 'dashboard' ? 'Bấm để xem giao diện Học viên' : 'Bấm để quay lại Quản trị') : `Đang đăng nhập: ${user.full_name || user.username}`}
                 >
                   {user.role === 'admin' && adminViewMode === 'dashboard' ? (
                     <Shield size={15} color="#10b981" />
@@ -1117,7 +1117,7 @@ export default function Header({
                 }}
               >
                 <Folder size={18} color="var(--accent-blue)" />
-                <span>Thư mục học phần</span>
+                <span>Thư mục bộ từ</span>
                 {activeFolder && <span className="drawer-badge">{activeFolder.name}</span>}
               </button>
 
@@ -1164,7 +1164,7 @@ export default function Header({
                 }}
               >
                 <PlusCircle size={18} color="#22c55e" />
-                <span>Tạo học phần mới (Thủ công)</span>
+                <span>Tạo bộ từ mới (Thủ công)</span>
               </button>
 
               <button
@@ -1200,7 +1200,7 @@ export default function Header({
                   ) : (
                     <>
                       <Shield size={18} color="#10b981" />
-                      <span>Quay lại Dashboard Quản trị</span>
+                      <span>Quay lại Quản trị</span>
                       {pendingUsersCount > 0 && (
                         <span className="drawer-badge badge-warning">{pendingUsersCount} chờ duyệt</span>
                       )}
@@ -1231,7 +1231,7 @@ export default function Header({
                 }}
               >
                 {theme === 'dark' ? <Sun size={18} color="#ffcd1f" /> : <Moon size={18} color="var(--accent-blue)" />}
-                <span>Giao diện: {theme === 'dark' ? 'Tối (Dark Mode)' : 'Sáng (Light Mode)'}</span>
+                <span>Giao diện: {theme === 'dark' ? 'Tối' : 'Sáng'}</span>
               </button>
 
               {onOpenAnalytics && (

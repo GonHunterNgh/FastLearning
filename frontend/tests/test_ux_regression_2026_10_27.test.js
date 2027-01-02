@@ -103,7 +103,7 @@ test('Regression A7: CreateSetModal.jsx chỉ đếm thẻ có nội dung, bỏ 
     src.includes('cards.filter') && src.includes('term?.trim() || c.definition?.trim()'),
     'Bộ đếm thẻ phải lọc bỏ thẻ trống cuối'
   );
-  assert.ok(src.includes('toast(`Đã lưu học phần'), 'Phải có toast khi lưu học phần thành công');
+  assert.ok(src.includes('toast(`Đã lưu bộ từ'), 'Phải có toast khi lưu bộ từ thành công');
 });
 
 test('Regression A8: MatchMode.jsx đồng bộ 1 nguồn finalTimeMs và có hướng dẫn bàn phím', () => {
@@ -122,7 +122,7 @@ test('Regression A11: SettingsModal và TermsList hiển thị chính xác nhãn
   const settingsPath = path.join(ROOT, 'src/components/SettingsModal.jsx');
   const settingsSrc = fs.readFileSync(settingsPath, 'utf-8');
   assert.ok(settingsSrc.includes('Xuất Excel (CSV)'), 'Nút xuất phải ghi rõ Xuất Excel (CSV)');
-  assert.ok(settingsSrc.includes('Dữ liệu đã lưu'), 'Hiển thị dữ liệu đã lưu');
+  assert.ok(settingsSrc.includes('Âm thanh đã lưu trên máy'), 'Hiển thị âm thanh đã lưu trên máy');
 
   const termsPath = path.join(ROOT, 'src/components/TermsList.jsx');
   const termsSrc = fs.readFileSync(termsPath, 'utf-8');

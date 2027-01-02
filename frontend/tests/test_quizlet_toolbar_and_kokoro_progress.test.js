@@ -68,7 +68,7 @@ test('SettingsModal.jsx: Ẩn hoàn toàn tiến trình cài đặt tải AI, x�
   assert.doesNotMatch(settingsContent, />Xóa model</, 'Đã xóa nút Xóa model gây thừa thãi cho người học');
   assert.doesNotMatch(settingsContent, />Dọn cache</, 'Đã xóa nút Dọn cache gây thừa thãi cho người học');
   assert.doesNotMatch(settingsContent, /Xoá mô hình AI/, 'Đã xóa nút riêng Xoá mô hình AI');
-  assert.match(settingsContent, /Xoá bộ nhớ đệm/, 'Có đúng 1 nút Xoá bộ nhớ đệm duy nhất');
+  assert.match(settingsContent, /Xoá âm thanh đã lưu/, 'Có đúng 1 nút Xoá âm thanh đã lưu duy nhất');
   assert.match(settingsContent, /handleChange\('voiceId'/, 'Chỉ giữ lại dropdown chọn giọng');
 
   // Đã xóa nhãn thừa Đã sẵn sàng ngoại tuyến

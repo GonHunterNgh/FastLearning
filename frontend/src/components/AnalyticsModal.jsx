@@ -189,7 +189,7 @@ export default function AnalyticsModal({
             </div>
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>
-                Khiên Bảo Vệ Streak (Streak Freeze)
+                Khiên bảo vệ Streak
               </div>
               <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 2 }}>
                 {analytics.freezeUsedToday
@@ -256,7 +256,7 @@ export default function AnalyticsModal({
               {analytics.totalCards}
             </div>
             <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-              Trong {sets.length} học phần
+              Trong {sets.length} bộ từ
             </div>
           </div>
 
@@ -273,14 +273,14 @@ export default function AnalyticsModal({
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: '#23c289' }}>
-              <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>Đã thành thạo</span>
+              <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>Nhớ vững</span>
               <CheckCircle2 size={16} />
             </div>
             <div style={{ fontSize: 24, fontWeight: 800, color: '#23c289' }}>
               {analytics.masteredCount}
             </div>
             <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-              Cấp độ Stage 3 trở lên
+              Đã ôn vững từ 3 lần trở lên
             </div>
           </div>
 
@@ -297,14 +297,14 @@ export default function AnalyticsModal({
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: 'var(--accent-blue)' }}>
-              <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>Đang ghi nhớ</span>
+              <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>Đang nhớ</span>
               <TrendingUp size={16} />
             </div>
             <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--accent-blue)' }}>
               {analytics.learningCount}
             </div>
             <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-              Đã học 1 - 2 lần (Stage 1 - 2)
+              Đã học 1–2 lần
             </div>
           </div>
 
@@ -328,14 +328,9 @@ export default function AnalyticsModal({
               {analytics.masteryPercentage}%
             </div>
             <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-              Tỷ lệ từ nhớ vững (Stage 3+) / Tổng từ
+              Tỷ lệ từ nhớ vững / Tổng từ
             </div>
           </div>
-        </div>
-
-        {/* Chú thích rõ ràng công thức và Stage (A11) */}
-        <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: -8, fontStyle: 'italic', paddingLeft: 4 }}>
-          💡 Chú thích: <strong>Stage (Cấp độ nhớ)</strong> từ 0 (Mới) đến 5 (Thành thạo). <strong>Tỷ lệ ghi nhớ</strong> thể hiện phần trăm các từ đã qua ôn luyện vững chắc (đạt Stage 3 trở lên) trên tổng số từ của bộ.
         </div>
 
         {/* 14-Day Upcoming Review Forecast Bar Chart */}
@@ -459,7 +454,7 @@ export default function AnalyticsModal({
               </h4>
             </div>
             <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-              Stage 3+ / Tổng từ theo bậc
+              Nhớ vững / Tổng từ theo bậc
             </span>
           </div>
 

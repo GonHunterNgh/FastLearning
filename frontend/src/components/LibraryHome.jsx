@@ -306,10 +306,10 @@ export default function LibraryHome({
         <header className="lib-workspace-header">
           <div className="lib-workspace-heading-group">
             <h1 className="lib-workspace-title">
-              {activeFolder ? activeFolder.name : 'Tất cả học phần'}
+              {activeFolder ? activeFolder.name : 'Tất cả bộ từ'}
             </h1>
             <p className="lib-workspace-subtitle">
-              {filteredMainSets.length} học phần
+              {filteredMainSets.length} bộ từ
               {dueCardsCount > 0 ? ` · ${dueCardsCount} từ cần ôn hôm nay` : ''}
             </p>
           </div>
@@ -320,10 +320,10 @@ export default function LibraryHome({
               <input
                 type="text"
                 className="quizlet-top-search-input"
-                placeholder="Tìm kiếm học phần..."
+                placeholder="Tìm kiếm bộ từ..."
                 value={mainSearchQuery}
                 onChange={(e) => setMainSearchQuery(e.target.value)}
-                aria-label={activeFolder ? `Lọc trong ${activeFolder.name}` : 'Lọc học phần'}
+                aria-label={activeFolder ? `Lọc trong ${activeFolder.name}` : 'Lọc bộ từ'}
               />
               {mainSearchQuery && (
                 <button
@@ -380,7 +380,7 @@ export default function LibraryHome({
                     >
                       <PlusCircle size={18} color="var(--accent-blue)" style={{ flexShrink: 0 }} />
                       <div>
-                        <div className="lib-dropdown-item-title">Tạo học phần mới</div>
+                        <div className="lib-dropdown-item-title">Tạo bộ từ mới</div>
                         <div className="lib-dropdown-item-desc">Tự soạn danh sách từ vựng và định nghĩa</div>
                       </div>
                     </button>
@@ -606,16 +606,16 @@ export default function LibraryHome({
           </section>
         )}
 
-        {/* 3. Clean "Danh sách học phần" Section with Sort Pills & Row Overflow Menu */}
-        <section id="quizlet-recent-section" className="lib-sets-section" aria-label="Danh sách học phần">
+        {/* 3. Clean "Danh sách bộ từ" Section with Sort Pills & Row Overflow Menu */}
+        <section id="quizlet-recent-section" className="lib-sets-section" aria-label="Danh sách bộ từ">
           <div className="quizlet-recent-header-row">
             <h2 className="quizlet-section-heading">
-              Danh sách học phần
+              Danh sách bộ từ
               <span className="quizlet-recent-sub-folder">({filteredMainSets.length})</span>
             </h2>
 
             {visibleSets.length > 0 && (
-              <div className="lib-sort-pills" role="group" aria-label="Sắp xếp học phần">
+              <div className="lib-sort-pills" role="group" aria-label="Sắp xếp bộ từ">
                 {[
                   { key: 'recent', label: 'Gần đây' },
                   { key: 'az', label: 'A–Z' },
@@ -639,13 +639,13 @@ export default function LibraryHome({
             <div className="lib-empty-box">
               <div className="lib-empty-text">
                 {activeFolder
-                  ? `Thư mục "${activeFolder.name}" chưa có học phần nào.`
-                  : 'Chưa có học phần nào.'}
+                  ? `Thư mục "${activeFolder.name}" chưa có bộ từ nào.`
+                  : 'Chưa có bộ từ nào.'}
               </div>
               <div className="lib-action-bar" style={{ justifyContent: 'center' }}>
                 <button type="button" className="btn btn-secondary" onClick={() => onCreateSet && onCreateSet()}>
                   <PlusCircle size={15} />
-                  <span>Tạo học phần mới</span>
+                  <span>Tạo bộ từ mới</span>
                 </button>
                 <button type="button" className="btn btn-secondary" onClick={() => onOpenImport && onOpenImport()}>
                   <FolderPlus size={15} />
@@ -656,7 +656,7 @@ export default function LibraryHome({
           ) : filteredMainSets.length === 0 ? (
             <div className="lib-empty-box">
               <div className="lib-empty-text">
-                Không tìm thấy học phần nào khớp bộ lọc hiện tại.
+                Không tìm thấy bộ từ nào khớp bộ lọc hiện tại.
               </div>
               <div className="lib-action-bar" style={{ justifyContent: 'center', marginTop: 8 }}>
                 <button
@@ -695,14 +695,14 @@ export default function LibraryHome({
                             if (e.key === 'Escape') setEditingSetId(null);
                           }}
                           autoFocus
-                          placeholder="Nhập tên học phần..."
+                          placeholder="Nhập tên bộ từ..."
                           style={{ height: 36, fontSize: 14 }}
                         />
                         <button
                           type="submit"
                           className="btn btn-primary btn-sm"
                           disabled={!editSetTitle.trim()}
-                          title="Lưu tên học phần"
+                          title="Lưu tên bộ từ"
                         >
                           <Check size={14} />
                           <span>Lưu</span>
@@ -786,8 +786,8 @@ export default function LibraryHome({
                             <button
                               type="button"
                               className="btn btn-ghost btn-sm lib-icon-btn lib-overflow-trigger"
-                              title="Thao tác học phần"
-                              aria-label="Thao tác học phần"
+                              title="Thao tác bộ từ"
+                              aria-label="Thao tác bộ từ"
                               aria-haspopup="menu"
                               aria-expanded={isMenuOpen}
                               onClick={(e) => {
@@ -806,7 +806,7 @@ export default function LibraryHome({
                                   type="button"
                                   role="menuitem"
                                   className="lib-overflow-item"
-                                  title="Đổi tên học phần"
+                                  title="Đổi tên bộ từ"
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     setOpenRowMenuId(null);

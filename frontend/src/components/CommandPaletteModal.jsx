@@ -74,7 +74,7 @@ export function buildQuickActions({
             id: 'action:shadowing',
             group: 'actions',
             label: '🎤 Luyện nói (Shadowing)',
-            subtitle: 'Luyện phát âm & nhại giọng trực tiếp với học phần đang mở',
+            subtitle: 'Luyện phát âm & nhại giọng trực tiếp với bộ từ đang mở',
             keywords: 'shadowing luyen noi phat am mic speaking voice',
             badge: null,
             actionType: 'shadowing',
@@ -120,7 +120,7 @@ export function buildQuickActions({
     {
       id: 'action:create-set',
       group: 'actions',
-      label: '➕ Tạo học phần mới',
+      label: '➕ Tạo bộ từ mới',
       subtitle: 'Tự nhập bộ từ vựng mới',
       keywords: 'create new set tao hoc phan bo tu moi alt+n',
       badge: 'Alt+N',
@@ -271,7 +271,7 @@ export function buildPaletteSections({
   if (visibleSets.length > 0) {
     sections.push({
       id: 'sets',
-      title: hasQuery ? 'Học phần khớp' : 'Học phần gần đây',
+      title: hasQuery ? 'Bộ từ khớp' : 'Bộ từ gần đây',
       items: visibleSets,
     });
   }
@@ -288,7 +288,7 @@ export function buildPaletteSections({
           id: `folder:${f.id}`,
           group: 'folders',
           label: f.name || 'Thư mục',
-          subtitle: `${Array.isArray(f.setIds) ? f.setIds.length : 0} học phần`,
+          subtitle: `${Array.isArray(f.setIds) ? f.setIds.length : 0} bộ từ`,
           folderId: f.id,
           actionType: 'folder',
         },

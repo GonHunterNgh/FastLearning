@@ -197,17 +197,17 @@ export default function WorkspaceSidebar({
                   type="button"
                   className={`quizlet-sidebar-item ${isMySetsView && !activeFolderId ? 'folder-active' : ''}`}
                   onClick={handleSelectAllSets}
-                  title="Xem tất cả học phần của bạn"
+                  title="Xem tất cả bộ từ của bạn"
                 >
                   <Layers size={16} strokeWidth={1.85} aria-hidden="true" />
-                  <span className="quizlet-sidebar-folder-name">Tất cả học phần</span>
+                  <span className="quizlet-sidebar-folder-name">Tất cả bộ từ</span>
                   <span className="quizlet-sidebar-folder-count">{sets.length}</span>
                 </button>
               </div>
 
               {folders.length === 0 && (
                 <div className="lib-sidebar-empty-hint">
-                  Bạn chưa có thư mục nào. Hãy tạo thư mục đầu tiên để sắp xếp học phần!
+                  Bạn chưa có thư mục nào. Hãy tạo thư mục đầu tiên để sắp xếp bộ từ!
                 </div>
               )}
 

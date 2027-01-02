@@ -134,13 +134,13 @@ export default function DailyDueGreetingModal({
             {dueSets.length > 0 ? (
               <>
                 Hôm nay bạn có{' '}
-                <strong>{dueSets.length} học phần</strong> ({dueBreakdownLabel}). Học từng chút một là được — từ mới sẽ chia dần vào các ngày sau.
+                <strong>{dueSets.length} bộ từ</strong> ({dueBreakdownLabel}). Học từng chút một là được — từ mới sẽ chia dần vào các ngày sau.
                 {Number(dailyNewLimit) > 0 && (
                   <> Hạn mức từ mới còn <strong>{quotaRemaining}/{dailyNewLimit}</strong>.</>
                 )}
               </>
             ) : (
-              <>Hôm nay không còn từ cần ôn và chưa có từ mới nào được phân bổ trong hạn mức. Bạn vẫn có thể mở bất kỳ học phần nào để học tự do.</>
+              <>Hôm nay không còn từ cần ôn và chưa có từ mới nào được phân bổ trong hạn mức. Bạn vẫn có thể mở bất kỳ bộ từ nào để học tự do.</>
             )}
           </p>
 
@@ -159,7 +159,7 @@ export default function DailyDueGreetingModal({
           >
             <div style={{ textAlign: 'center', borderRight: '1px solid var(--border-color)' }}>
               <div style={{ fontSize: 11, color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 600 }}>
-                Học phần hôm nay
+                Bộ từ hôm nay
               </div>
               <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-primary)', marginTop: 2 }}>
                 {dueSets.length} <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)' }}>bộ sẵn sàng</span>
@@ -390,7 +390,7 @@ export default function DailyDueGreetingModal({
                 color: 'var(--text-secondary)',
               }}
             >
-              Để sau, tôi muốn tự chọn học phần
+              Để sau, tôi muốn tự chọn bộ từ
             </button>
           </div>
 

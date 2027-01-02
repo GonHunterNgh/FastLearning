@@ -61,7 +61,7 @@ test('CommandPaletteModal: fuzzy matching, Vietnamese diacritics, quick actions,
   assert.ok(actionLabels.some((l) => l.includes('Ôn nhanh 2 phút (10 từ)')));
   assert.ok(actionLabels.some((l) => l.includes('Từ hay quên')));
   assert.ok(actionLabels.some((l) => l.includes('Thống kê học tập')));
-  assert.ok(actionLabels.some((l) => l.includes('Tạo học phần mới')));
+  assert.ok(actionLabels.some((l) => l.includes('Tạo bộ từ mới')));
   assert.ok(actionLabels.some((l) => l.includes('Import từ vựng')));
   assert.ok(actionLabels.some((l) => l.includes('Đổi sáng / tối')));
 

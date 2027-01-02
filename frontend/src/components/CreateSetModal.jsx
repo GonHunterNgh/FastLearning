@@ -333,7 +333,7 @@ export default function CreateSetModal({
         return ensureTrailingEmptyCard(updated);
       });
     } catch (err) {
-      toast('Không lấy được gợi ý AI. Kiểm tra kết nối mạng hoặc mã API trong Cài đặt.', { type: 'error', key: 'ai-suggest' });
+      toast('Chưa lấy được gợi ý lúc này. Kiểm tra kết nối mạng rồi thử lại.', { type: 'error', key: 'ai-suggest' });
       setCards((prev) =>
         prev.map((c) => (c.id === id ? { ...c, isLoadingAi: false } : c))
       );
@@ -523,14 +523,14 @@ export default function CreateSetModal({
     setErrorCardId(null);
 
     if (!title.trim()) {
-      setErrorMsg('Vui lòng nhập tên học phần.');
+      setErrorMsg('Vui lòng nhập tên bộ từ.');
       setTitleError(true);
       document.getElementById('create-set-title-input')?.focus();
       return;
     }
 
     if (!selectedFolderId) {
-      setErrorMsg('Vui lòng chọn hoặc tạo một thư mục để lưu học phần này.');
+      setErrorMsg('Vui lòng chọn hoặc tạo một thư mục để lưu bộ từ này.');
       return;
     }
 
@@ -575,14 +575,14 @@ export default function CreateSetModal({
       };
 
       onSaveSet(newSet, selectedFolderId || null);
-      toast(`Đã lưu học phần "${newSet.title}" thành công!`, { type: 'success', key: 'save_set_success' });
+      toast(`Đã lưu bộ từ "${newSet.title}" thành công!`, { type: 'success', key: 'save_set_success' });
       try {
         localStorage.removeItem(DRAFT_STORAGE_KEY);
       } catch (e) {}
       onClose();
     } catch (err) {
       console.error('Save set error:', err);
-      setErrorMsg('Đã có lỗi xảy ra khi tạo học phần: ' + err.message);
+      setErrorMsg('Đã có lỗi xảy ra khi tạo bộ từ: ' + err.message);
     } finally {
       setIsSubmitting(false);
     }
@@ -613,7 +613,7 @@ export default function CreateSetModal({
             </div>
             <div>
               <h2 className="modal-title" style={{ margin: 0 }}>
-                Tạo học phần mới
+                Tạo bộ từ mới
               </h2>
               <p style={{ margin: '2px 0 0 0', fontSize: 13, color: 'var(--text-secondary)' }}>
                 Nhập từ tiếng Anh, AI sẽ tự động gợi ý cách đọc, loại từ, nghĩa và câu ví dụ
@@ -701,7 +701,7 @@ export default function CreateSetModal({
                   marginBottom: 6,
                 }}
               >
-                Tiêu đề học phần <span style={{ color: '#ef4444' }}>*</span>
+                Tiêu đề bộ từ <span style={{ color: '#ef4444' }}>*</span>
               </label>
               <input
                 type="text"
@@ -1272,9 +1272,8 @@ export default function CreateSetModal({
                     >
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 4 }}>
                         <span style={{ fontSize: 11, fontWeight: 700, color: '#10b981', display: 'flex', alignItems: 'center', gap: 5 }}>
-                          Gợi ý ví dụ có sẵn giọng đọc chuẩn:
+                          Ví dụ có sẵn trong thư viện:
                         </span>
-                        <span style={{ fontSize: 10, color: 'var(--text-secondary)' }}>Nghe tức thì</span>
                       </div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                         {card.matchedExamples.map((exObj, exIdx) => {
@@ -1481,7 +1480,7 @@ export default function CreateSetModal({
             ) : (
               <>
                 <Check size={16} />
-                <span>Tạo học phần</span>
+                <span>Tạo bộ từ</span>
               </>
             )}
           </button>

@@ -115,7 +115,7 @@ export default function MatchMode({
         return target;
       }
     }
-    return set || { id: 'default', title: 'Học phần', cards: [] };
+    return set || { id: 'default', title: 'Bộ từ', cards: [] };
   }, [selectedDeckSource, weakDeckCards, recentLearnedCards, sets, set]);
 
   const effectiveCards = effectiveDeck?.cards || [];
@@ -290,12 +290,12 @@ export default function MatchMode({
           <AlertCircle size={48} color="#fa8c16" style={{ margin: '0 auto 16px' }} />
           <h2 className="resume-title">Cần ít nhất 4 thẻ</h2>
           <p className="resume-desc">
-            Học phần <strong>{set?.title || 'này'}</strong> hiện có ít hơn 4 từ. Bạn có thể chọn học phần khác bên dưới hoặc quay lại Flashcard!
+            Bộ từ <strong>{set?.title || 'này'}</strong> hiện có ít hơn 4 từ. Bạn có thể chọn bộ từ khác bên dưới hoặc quay lại Flashcard!
           </p>
           <div style={{ margin: '16px 0', textAlign: 'left' }}>
             <LobbyDeckSelector
               id="match-few-cards-deck-select"
-              label="Đổi sang học phần khác có từ vựng:"
+              label="Đổi sang bộ từ khác có từ vựng:"
               selectedDeckSource={selectedDeckSource}
               setSelectedDeckSource={setSelectedDeckSource}
               set={set}

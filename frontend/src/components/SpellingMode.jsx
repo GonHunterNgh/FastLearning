@@ -92,7 +92,7 @@ export default function SpellingMode({
         return target;
       }
     }
-    return set || { id: 'default', title: 'Học phần', cards: [] };
+    return set || { id: 'default', title: 'Bộ từ', cards: [] };
   }, [selectedDeckSource, weakDeckCards, recentLearnedCards, sets, set]);
 
   const effectiveCards = effectiveDeck?.cards || [];
