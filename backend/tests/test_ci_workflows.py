@@ -39,6 +39,8 @@ def test_pytest_steps_have_valid_ci_jwt_secret() -> None:
 
 def test_auto_bug_scan_splits_lint_and_test_and_propagates_failure() -> None:
     scan_wf = _load_yaml(AUTO_SCAN_YML)
+    triggers = scan_wf.get("on") or scan_wf.get(True)
+    assert triggers["push"]["branches"] == ["main"]
     steps = scan_wf["jobs"]["scan"]["steps"]
     by_id = {s.get("id"): s for s in steps if s.get("id")}
 
