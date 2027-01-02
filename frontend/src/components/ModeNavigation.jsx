@@ -44,7 +44,13 @@ function ModeNavigation({
           >
             <span className="mode-label">Thẻ ghi nhớ</span>
             {dueCount > 0 && (
-              <span className="mode-badge">{dueCount > 99 ? '99+' : dueCount}</span>
+              <span
+                className="mode-badge"
+                title={`${dueCount} từ cần ôn hôm nay`}
+                aria-label={`${dueCount} từ cần ôn hôm nay`}
+              >
+                {dueCount > 99 ? '99+' : dueCount}
+              </span>
             )}
           </button>
 

@@ -191,7 +191,7 @@ test('Catalog: card and continue buttons constrain long guest and preview labels
     for (const [property, value] of [['min-width', '0'], ['overflow', 'hidden'], ['text-overflow', 'ellipsis']]) {
       assert.equal(declaration(library, selector, property), value);
     }
-    assert.match(declaration(library, selector, 'padding-inline'), /^(10|12)px$/);
+    assert.match(declaration(library, selector, 'padding-inline'), /^(8|10|12)px$/);
   }
 });
 

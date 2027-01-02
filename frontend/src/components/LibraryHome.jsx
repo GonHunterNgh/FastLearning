@@ -668,7 +668,7 @@ export default function LibraryHome({
                             <Layers size={19} />
                           </div>
                           <div className="lib-set-info">
-                            <div className="lib-set-title">{s.title}</div>
+                            <div className="lib-set-title" title={s.title}>{s.title}</div>
                             <div className="lib-set-meta">
                               <span>{s.cards?.length || 0} thẻ</span>
                               {st?.reviewDueCount > 0 && (

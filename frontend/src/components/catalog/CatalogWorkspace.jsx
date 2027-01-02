@@ -548,7 +548,7 @@ export default function CatalogWorkspace({
                           <span className={`catalog-cefr-pill cefr-${s.cefrBand.charAt(0).toLowerCase()}`}>{s.cefrBand}</span>
                         </div>
                       )}
-                      <div className="catalog-card-title">{formatCatalogText(s.title)}</div>
+                      <div className="catalog-card-title" title={formatCatalogText(s.title)}>{formatCatalogText(s.title)}</div>
                       <div className="catalog-progress-bar">
                         <div className="catalog-progress-fill" style={{ width: `${pct}%` }} />
                       </div>
@@ -767,7 +767,7 @@ export default function CatalogWorkspace({
                         <span className={s.cefrBand ? `catalog-cefr-pill cefr-${s.cefrBand.charAt(0).toLowerCase()}` : 'catalog-track-badge'}>{s.cefrBand || s.track}</span>
                         <span className="catalog-count-meta">{s.lemmaCount} thẻ</span>
                       </div>
-                      <h3 className="catalog-card-title">{formatCatalogText(s.title)}</h3>
+                      <h3 className="catalog-card-title" title={formatCatalogText(s.title)}>{formatCatalogText(s.title)}</h3>
                       {s.unitGroup && <div className="catalog-card-unit">{formatCatalogText(s.unitGroup)}</div>}
                       {s.isEnrolled ? (
                         <>
