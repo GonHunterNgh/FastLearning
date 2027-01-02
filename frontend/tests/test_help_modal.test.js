@@ -18,8 +18,8 @@ test('HelpModal layout & Mẹo nhanh visibility enhancements', () => {
   assert.ok(helpSrc.includes('help-modal-dialog'), 'HelpModal phải có class help-modal-dialog');
   assert.ok(helpSrc.includes('help-modal-body'), 'HelpModal phải có class help-modal-body');
   assert.ok(helpSrc.includes('help-modes-grid'), 'HelpModal phải có class help-modes-grid chia 2 cột');
-  assert.ok(helpSrc.includes('help-terms-grid'), 'HelpModal phải có class help-terms-grid chia 2 cột');
   assert.ok(helpSrc.includes('help-quick-tips'), 'HelpModal phải có container nổi bật cho Mẹo nhanh');
+  assert.ok(!helpSrc.includes('help-terms-grid'), 'HelpModal đã bỏ bảng thuật ngữ nội bộ Stage/IPU/POS');
 
   // 2. Mẹo nhanh icon & content
   assert.ok(helpSrc.includes('Sparkles'), 'Mẹo nhanh có icon biểu trưng nổi bật');
@@ -42,14 +42,14 @@ test('HelpModal layout & Mẹo nhanh visibility enhancements', () => {
   assert.match(helpSrc, /onSelectMode/, 'HelpModal phải nhận prop onSelectMode');
   assert.match(helpSrc, /QuizFastModeShowcase\s+onSelectMode=\{/, 'QuizFastModeShowcase phải nhận callback onSelectMode');
 
-  // 5. B6: Mẹo nhanh section positioned above the fold (before IPU and terms sections)
+  // 5. B6: Mẹo nhanh section positioned above the fold (before Lịch ôn thông minh)
   const quickTipsIdx = helpSrc.indexOf('className="help-quick-tips"');
-  const termsIdx = helpSrc.indexOf('className="help-terms-grid"');
+  const scheduleIdx = helpSrc.indexOf('Lịch ôn thông minh');
   assert.ok(quickTipsIdx > 0, 'help-quick-tips must be present');
-  assert.ok(termsIdx > 0, 'help-terms-grid must be present');
+  assert.ok(scheduleIdx > 0, 'Lịch ôn thông minh must be present');
   assert.ok(
-    quickTipsIdx < termsIdx,
-    `Mẹo nhanh (offset ${quickTipsIdx}) phải nằm TRƯỚC thuật ngữ (offset ${termsIdx}) để hiển thị ngay trên nếp gấp`
+    quickTipsIdx < scheduleIdx,
+    `Mẹo nhanh (offset ${quickTipsIdx}) phải nằm TRƯỚC Lịch ôn thông minh (offset ${scheduleIdx})`
   );
 });
 

@@ -58,11 +58,11 @@ test('CommandPaletteModal: fuzzy matching, Vietnamese diacritics, quick actions,
   assert.equal(actionSection.items.length, 7);
   const actionLabels = actionSection.items.map((a) => a.label);
   assert.ok(actionLabels.some((l) => l.includes('Nghe rảnh tay')));
-  assert.ok(actionLabels.some((l) => l.includes('Ôn nhanh 2 phút (10 từ)')));
+  assert.ok(actionLabels.some((l) => l.includes('Ôn nhanh (10 từ)')));
   assert.ok(actionLabels.some((l) => l.includes('Từ hay quên')));
   assert.ok(actionLabels.some((l) => l.includes('Thống kê học tập')));
   assert.ok(actionLabels.some((l) => l.includes('Tạo bộ từ mới')));
-  assert.ok(actionLabels.some((l) => l.includes('Import từ vựng')));
+  assert.ok(actionLabels.some((l) => l.includes('Nhập từ vựng')));
   assert.ok(actionLabels.some((l) => l.includes('Đổi sáng / tối')));
 
   // 2b. When an active set is open (hasActiveSet: true), Shadowing quick action appears cleanly

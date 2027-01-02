@@ -174,8 +174,8 @@ test('Component P1 & Feature contracts: Card3D, MatchMode, SpellingMode, LearnMo
   const dailySrc = readSrc('components/DailyDueGreetingModal.jsx');
   assert.match(dailySrc, /onStartMicroSprint/);
   assert.match(dailySrc, /onStartWeakWords/);
-  assert.match(dailySrc, /Ôn nhanh 2 phút/);
-  assert.match(dailySrc, /Ôn từ hay quên/);
+  assert.match(dailySrc, /Ôn nhanh · \{microSprintCount\} từ/);
+  assert.match(dailySrc, /Từ hay quên/);
 
   const analyticsSrc = readSrc('components/AnalyticsModal.jsx');
   assert.match(analyticsSrc, /data-testid="analytics-review-forecast"/);

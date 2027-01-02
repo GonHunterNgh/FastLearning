@@ -2275,6 +2275,14 @@ export default function App() {
       onRestoreBackup: handleRestoreBackup,
       onRestoreSets: handleRestoreSets,
       onSaveSettings: handleSaveSettings,
+      onOpenHelp: () => {
+        openModal(MODAL_IDS.HELP);
+        closeModal(MODAL_IDS.SETTINGS);
+      },
+      onOpenOnboardingGuide: (phase = 'goal') => {
+        handleOpenOnboardingGuide(phase);
+        closeModal(MODAL_IDS.SETTINGS);
+      },
     },
     [MODAL_IDS.DAILY_DUE_GREETING]: {
       dueSets,
@@ -2296,7 +2304,14 @@ export default function App() {
         handleSelectMode(mode);
         handleCloseHelp();
       },
-      onOpenOnboardingGuide: handleOpenOnboardingGuide,
+      onOpenOnboardingGuide: (phase = 'goal') => {
+        handleOpenOnboardingGuide(phase);
+        handleCloseHelp();
+      },
+      onOpenFeedback: () => {
+        openModal(MODAL_IDS.FEEDBACK);
+        handleCloseHelp();
+      },
     },
     [MODAL_IDS.ONBOARDING_GUIDE]: {
       initialProfile: learningProfile,

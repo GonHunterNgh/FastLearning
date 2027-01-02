@@ -12,16 +12,11 @@ test('Regression B0 & A9: HelpModal.jsx không bị dính chữ khi trích xuấ
   const src = fs.readFileSync(helpPath, 'utf-8');
 
   // Kiểm tra JSX chứa khoảng trắng an toàn quanh icon và phím kbd
-  assert.ok(src.includes("{' '}→{' '}"), 'Phải có space quanh mũi tên tiến độ SRS');
+  assert.ok(src.includes("{' '}→{' '}"), 'Phải có space quanh mũi tên tiến độ');
   assert.ok(src.includes("Gắn sao {' '}<Star"), 'Phải có space quanh icon Star');
-  assert.ok(src.includes("Stage (Cấp độ nhớ)"), 'Phải có mục từ điển giải thích Stage');
-  assert.ok(src.includes("IPU (Spaced Repetition)"), 'Phải có mục từ điển giải thích IPU');
-  assert.ok(src.includes("POS (Part of Speech)"), 'Phải có mục từ điển giải thích POS');
-  assert.ok(src.includes("Streak (Chuỗi ngày học)"), 'Phải có mục từ điển giải thích Streak');
-  assert.ok(
-    src.includes('3 dạng câu hỏi') || src.includes('3 dạng cơ bản'),
-    'Mô tả Quiz phải giải thích đầy đủ 3 dạng bài tập'
-  );
+  assert.ok(src.includes('Streak'), 'Giữ Streak theo yêu cầu người dùng');
+  assert.ok(!src.includes('IPU (Spaced Repetition)'), 'Không còn thuật ngữ nội bộ IPU trong HelpModal');
+  assert.ok(!src.includes('Stage (Cấp độ nhớ)'), 'Không còn thuật ngữ nội bộ Stage trong HelpModal');
 });
 
 test('Regression A1 & B1: SpellingMode.jsx có 4 lớp phòng vệ chống sai ma', () => {

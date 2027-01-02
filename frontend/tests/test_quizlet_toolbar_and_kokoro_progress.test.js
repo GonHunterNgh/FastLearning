@@ -39,16 +39,13 @@ test('LearnMode.jsx: card-header-bar trên cả 2 mặt thẻ chỉ để sao, e
   });
 });
 
-test('LearnMode.jsx & SettingsModal.jsx: Dải phím tắt đã được xóa khỏi LearnMode và chuyển vào SettingsModal mục Cẩm nang phím tắt', () => {
+test('LearnMode.jsx & SettingsModal.jsx: Dải phím tắt đã xóa khỏi LearnMode; Settings dẫn sang HelpModal không trùng lặp', () => {
   // Dải phím tắt gợi ý phía dưới thẻ đã được xóa sạch theo yêu cầu
   assert.doesNotMatch(learnContent, /keyboard-shortcuts-hint/, 'Không còn dải keyboard-shortcuts-hint dưới thẻ trong LearnMode');
 
-  // Mục Cẩm nang phím tắt đã được đưa vào SettingsModal
-  assert.match(settingsContent, /Cẩm nang phím tắt/, 'SettingsModal phải có mục Cẩm nang phím tắt');
-  assert.match(settingsContent, /Space/, 'Cẩm nang phím tắt có Space Lật thẻ');
-  assert.match(settingsContent, /Ctrl\+Z/, 'Cẩm nang phím tắt có Ctrl+Z Hoàn tác');
-  assert.match(settingsContent, /Chưa thuộc/, 'Cẩm nang phím tắt có Chưa thuộc');
-  assert.match(settingsContent, /Thuộc/, 'Cẩm nang phím tắt có Thuộc');
+  // Phím tắt sống duy nhất ở HelpModal; SettingsModal có link mở HelpModal
+  assert.match(settingsContent, /Xem phím tắt &amp; Hướng dẫn/, 'SettingsModal có nút mở HelpModal');
+  assert.doesNotMatch(settingsContent, /Cẩm nang phím tắt/, 'SettingsModal không nhân bản bảng phím tắt');
 });
 
 test('SettingsModal.jsx: Ẩn hoàn toàn tiến trình cài đặt tải AI, xóa nhãn ngoại tuyến, gom 1 nút Xoá bộ nhớ đệm', () => {

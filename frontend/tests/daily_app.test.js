@@ -433,17 +433,18 @@ test('greeting renders actual filtered counts, no hardcoded cap, honest empty st
     introducedToday: 0,
     onStartGlobalDue: () => {},
   });
-  assert.match(capped, /37 từ mới/, 'already-filtered allocation is shown as-is');
-  assert.match(capped, /5 từ cần ôn/);
+  assert.match(capped, /40 từ mới/, 'already-filtered total new count is shown as-is');
+  assert.match(capped, /5 cần ôn/);
   assert.doesNotMatch(capped, />20 từ mới</, 'hardcoded 20 cap removed');
   assert.match(capped, /40\/40/);
 
   const empty = render({ dueSets: [], totalDueCount: 0, dailyNewLimit: 20 });
-  assert.match(empty, /không còn từ cần ôn và chưa có từ mới nào được phân bổ/);
+  assert.match(empty, /Hôm nay đã xong/);
+  assert.match(empty, /Không còn từ cần ôn hôm nay/);
   assert.doesNotMatch(empty, /hoàn thành toàn bộ/);
 });
 
-test('DailyDueGreetingModal reduces pressure: calm colors and collapsed extra sets (>3)', async () => {
+test('DailyDueGreetingModal reduces pressure: calm colors and collapsible set picker', async () => {
   globalThis.localStorage = memoryLocalStorage;
   const slots = [];
   let cursor = 0;
@@ -493,40 +494,31 @@ test('DailyDueGreetingModal reduces pressure: calm colors and collapsed extra se
   assert.doesNotMatch(featuredBadgeBlock, /var\(--accent-red\)/, '.daily-featured-badge must not use var(--accent-red)');
   assert.doesNotMatch(otherBadgeBlock, /var\(--accent-red\)|255,\s*114,\s*91/, '.daily-other-set-badge must use calm neutral tone');
 
-  assert.match(html, /Other Set 1/);
-  assert.match(html, /Other Set 2/);
-  assert.match(html, /Other Set 3/);
-  assert.doesNotMatch(html, /Other Set 4/);
-  assert.doesNotMatch(html, /Other Set 5/);
-  assert.match(html, /Xem thêm 2 bộ khác/);
+  // Collapsed by default: set list hidden until user opens the picker
+  assert.doesNotMatch(html, /Other Set 1/);
+  assert.match(html, /Chọn bộ từ cụ thể \(6 bộ\)/);
 
-  // Clicking toggle expands all sets and switches label to "Thu gọn danh sách", then collapses back
+  // Clicking toggle expands bounded scrollable set list, then collapses back
   cursor = 0;
   const collapsedTree = StatefulModal(props);
-  const expandBtn = findButtonByText(collapsedTree, 'Xem thêm 2 bộ khác');
-  assert.ok(expandBtn, 'must render expand toggle button');
+  const expandBtn = findButtonByText(collapsedTree, 'Chọn bộ từ cụ thể (6 bộ)');
+  assert.ok(expandBtn, 'must render set picker toggle button');
   expandBtn.props.onClick();
 
   cursor = 0;
   const expandedTree = StatefulModal(props);
   const expandedHtml = renderToStaticMarkup(expandedTree);
+  assert.match(expandedHtml, /Top Set/);
   assert.match(expandedHtml, /Other Set 4/);
   assert.match(expandedHtml, /Other Set 5/);
-  assert.match(expandedHtml, /Thu gọn danh sách/);
+  assert.match(expandedHtml, /Ẩn danh sách bộ từ/);
 
-  const collapseBtn = findButtonByText(expandedTree, 'Thu gọn danh sách');
+  const collapseBtn = findButtonByText(expandedTree, 'Ẩn danh sách bộ từ');
   assert.ok(collapseBtn, 'must render collapse toggle button');
   collapseBtn.props.onClick();
 
   cursor = 0;
   const recollapsedHtml = renderToStaticMarkup(StatefulModal(props));
   assert.doesNotMatch(recollapsedHtml, /Other Set 4/);
-  assert.match(recollapsedHtml, /Xem thêm 2 bộ khác/);
-
-  // With <= 3 other sets (4 total), toggle button must not appear
-  const fourSetsHtml = renderToStaticMarkup(React.createElement(Modal, {
-    ...props,
-    dueSets: dueSets.slice(0, 4),
-  }));
-  assert.doesNotMatch(fourSetsHtml, /Xem thêm|Thu gọn danh sách/);
+  assert.match(recollapsedHtml, /Chọn bộ từ cụ thể \(6 bộ\)/);
 });

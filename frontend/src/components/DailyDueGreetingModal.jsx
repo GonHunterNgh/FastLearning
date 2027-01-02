@@ -43,32 +43,42 @@ export default function DailyDueGreetingModal({
 }) {
   const [notificationState, setNotificationState] = useState(() => getNotificationPermission());
   const [isRequestingNotif, setIsRequestingNotif] = useState(false);
-  const [showAllOtherSets, setShowAllOtherSets] = useState(false);
+  const [showOtherSetsPicker, setShowOtherSetsPicker] = useState(false);
 
   useModalGuards(isOpen, onClose);
 
   if (!isOpen) return null;
 
-  const otherDueSets = dueSets.slice(1);
-  const visibleOtherSets = showAllOtherSets ? otherDueSets : otherDueSets.slice(0, 3);
-
   // Số từ đã được App lọc sẵn theo hạn mức từ mới của tài khoản, nên hiển thị đúng thực tế.
   const totalReviewDueCount = dueSets.reduce((sum, s) => sum + (s.reviewDueCount || 0), 0);
   const totalNewDueCount = dueSets.reduce((sum, s) => sum + (s.newCount || 0), 0);
+  const effectiveDueTotal = totalReviewDueCount + totalNewDueCount;
+  const hasDueWork = dueSets.length > 0 && (effectiveDueTotal > 0 || totalDueCount > 0);
   const quotaRemaining = Math.max(0, (Number(dailyNewLimit) || 0) - (Number(introducedToday) || 0));
 
   const dueBreakdownLabel = [
-    totalReviewDueCount > 0 ? `${totalReviewDueCount} từ cần ôn` : null,
+    totalReviewDueCount > 0 ? `${totalReviewDueCount} cần ôn` : null,
     totalNewDueCount > 0 ? `${totalNewDueCount} từ mới` : null,
-  ].filter(Boolean).join(' • ') || `${totalDueCount} từ`;
+  ].filter(Boolean).join(' · ') || `${totalDueCount} từ`;
 
   const globalDueCtaLabel = totalReviewDueCount > 0 && totalNewDueCount > 0
-    ? `Học hôm nay: ${totalReviewDueCount} từ cần ôn • ${totalNewDueCount} từ mới`
+    ? `Học hôm nay · ${totalReviewDueCount} cần ôn, ${totalNewDueCount} từ mới`
     : totalReviewDueCount > 0
-      ? `Ôn tập hôm nay (${totalReviewDueCount} từ cần ôn)`
+      ? `Ôn hôm nay · ${totalReviewDueCount} từ`
       : totalNewDueCount > 0
-        ? `Học từ mới hôm nay (${totalNewDueCount} từ mới)`
-        : `Bắt đầu học hôm nay (${totalDueCount} từ)`;
+        ? `Học từ mới · ${totalNewDueCount} từ`
+        : `Học hôm nay · ${totalDueCount} từ`;
+
+  const handlePrimaryStudy = () => {
+    onClose();
+    if (dueSets.length > 1 && onStartGlobalDue) {
+      onStartGlobalDue();
+    } else if (topDueSet && onStartSetDue) {
+      onStartSetDue(topDueSet.id);
+    } else if (onStartGlobalDue) {
+      onStartGlobalDue();
+    }
+  };
 
   const handleEnableNotification = async () => {
     setIsRequestingNotif(true);
@@ -126,273 +136,230 @@ export default function DailyDueGreetingModal({
           <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent-star)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 4 }}>
             {getTimeGreeting()}
           </div>
-          <h2 id="daily-greeting-title" style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 6px 0', letterSpacing: '-0.5px' }}>
-            Mục tiêu học tập hôm nay
+          <h2 id="daily-greeting-title" style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 8px 0', letterSpacing: '-0.4px' }}>
+            {hasDueWork ? 'Mục tiêu hôm nay' : 'Hôm nay đã xong'}
           </h2>
 
-          <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: '0 0 16px 0', lineHeight: 1.5 }}>
-            {dueSets.length > 0 ? (
-              <>
-                Hôm nay bạn có{' '}
-                <strong>{dueSets.length} bộ từ</strong> ({dueBreakdownLabel}). Học từng chút một là được — từ mới sẽ chia dần vào các ngày sau.
-                {Number(dailyNewLimit) > 0 && (
-                  <> Hạn mức từ mới còn <strong>{quotaRemaining}/{dailyNewLimit}</strong>.</>
-                )}
-              </>
-            ) : (
-              <>Hôm nay không còn từ cần ôn và chưa có từ mới nào được phân bổ trong hạn mức. Bạn vẫn có thể mở bất kỳ bộ từ nào để học tự do.</>
-            )}
-          </p>
-
-          {/* Stats Bar (Due Sets Count + Streak) */}
+          {/* Compact 1-line summary (keeps Streak + separated counts) */}
           <div
             style={{
-              display: 'grid',
-              gridTemplateColumns: '1fr 1fr',
-              gap: 12,
-              background: 'rgba(255, 255, 255, 0.04)',
-              border: '1px solid var(--border-color)',
-              borderRadius: 'var(--radius-md)',
-              padding: '10px 14px',
+              display: 'inline-flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px 10px',
+              padding: '8px 14px',
               marginBottom: 18,
+              borderRadius: 999,
+              background: 'var(--bg-secondary)',
+              border: '1px solid var(--border-color)',
+              fontSize: 13,
+              color: 'var(--text-secondary)',
             }}
           >
-            <div style={{ textAlign: 'center', borderRight: '1px solid var(--border-color)' }}>
-              <div style={{ fontSize: 11, color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 600 }}>
-                Bộ từ hôm nay
-              </div>
-              <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-primary)', marginTop: 2 }}>
-                {dueSets.length} <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)' }}>bộ sẵn sàng</span>
-              </div>
-            </div>
-
-            <div style={{ textAlign: 'center' }}>
-              <div style={{ fontSize: 11, color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 600 }}>
-                Chuỗi Streak
-              </div>
-              <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--accent-star)', marginTop: 2 }}>
-                {(streakData.currentStreak || 0) > 0 ? (<>🔥 {streakData.currentStreak} <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)' }}>ngày</span></>) : (<span style={{ fontSize: 13, fontWeight: 700 }}>Bắt đầu hôm nay 🌱</span>)}
-              </div>
-              {(freezesAvailable > 0 || freezeUsedToday) && (
-                <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 3, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  <Shield size={11} color="#38bdf8" />
-                  <span>{freezeUsedToday ? 'Đã bảo vệ streak hôm nay' : `${freezesAvailable} khiên bảo vệ`}</span>
-                </div>
-              )}
-            </div>
+            {hasDueWork ? (
+              <>
+                <strong style={{ color: 'var(--text-primary)' }}>{dueBreakdownLabel}</strong>
+                <span aria-hidden="true">·</span>
+              </>
+            ) : null}
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 700, color: 'var(--text-primary)' }}>
+              <Flame size={14} color="#ff725b" aria-hidden="true" />
+              {(streakData.currentStreak || 0) > 0
+                ? `Streak ${streakData.currentStreak} ngày`
+                : 'Bắt đầu Streak hôm nay'}
+            </span>
+            {hasDueWork && Number(dailyNewLimit) > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>Còn {quotaRemaining}/{dailyNewLimit} từ mới</span>
+              </>
+            )}
+            {(freezesAvailable > 0 || freezeUsedToday) && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                  <Shield size={12} color="#38bdf8" aria-hidden="true" />
+                  {freezeUsedToday ? 'Đã bảo vệ Streak' : `${freezesAvailable} khiên`}
+                </span>
+              </>
+            )}
           </div>
 
-          {/* Quick-Start Smart Actions: 2-Min Micro-Sprint & Weak Words */}
-          {(showMicroSprint || showWeakWords) && (
-            <div
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                gap: 8,
-                marginBottom: 14,
-              }}
-            >
-              {showMicroSprint && (
+          {hasDueWork ? (
+            <>
+              {/* Single Primary CTA */}
+              <div style={{ marginBottom: 12 }}>
                 <button
                   type="button"
-                  className="btn btn-secondary"
-                  style={{
-                    flex: '1 1 200px',
-                    minHeight: 44,
-                    padding: '10px 14px',
-                    fontSize: 13,
-                    fontWeight: 700,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 6,
-                    whiteSpace: 'nowrap',
-                    borderColor: 'var(--accent-blue)',
-                    color: 'var(--text-primary)',
-                  }}
-                  onClick={() => {
-                    onClose();
-                    onStartMicroSprint();
-                  }}
-                >
-                  <Zap size={15} color="var(--accent-star)" />
-                  <span>⚡ Ôn nhanh 2 phút ({microSprintCount} từ)</span>
-                </button>
-              )}
-
-              {showWeakWords && (
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  style={{
-                    flex: '1 1 200px',
-                    minHeight: 44,
-                    padding: '10px 14px',
-                    fontSize: 13,
-                    fontWeight: 700,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 6,
-                    whiteSpace: 'nowrap',
-                    color: 'var(--text-primary)',
-                  }}
-                  onClick={() => {
-                    onClose();
-                    onStartWeakWords();
-                  }}
-                >
-                  <Flame size={15} color="#f59e0b" />
-                  <span>🔥 Ôn từ hay quên ({weakCardsCount})</span>
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* Global Due Deck CTA when multiple sets have due cards */}
-          {dueSets.length > 1 && onStartGlobalDue && (
-            <div style={{ marginBottom: 14 }}>
-              <button
-                type="button"
-                className="btn btn-primary daily-featured-btn"
-                style={{
-                  width: '100%',
-                  
-                  padding: '13px 16px',
-                  fontSize: 14,
-                  fontWeight: 700,
-                }}
-                onClick={() => {
-                  onClose();
-                  onStartGlobalDue();
-                }}
-              >
-                <span>{globalDueCtaLabel}</span>
-              </button>
-            </div>
-          )}
-
-          {/* Featured Top Set Card */}
-          {topDueSet && (
-            <div className="daily-featured-set-box">
-              <div className="daily-featured-set-header">
-                <span className="daily-featured-tag">BỘ TỪ ƯU TIÊN HỌC NGAY</span>
-                {topDueSet.oldestOverdueDays > 0 ? (
-                  <span className="daily-overdue-tag">Đang chờ ôn</span>
-                ) : (
-                  <span className="daily-ontime-tag">Đến hạn hôm nay</span>
-                )}
-              </div>
-              <h3 className="daily-featured-title">{topDueSet.title}</h3>
-              <div className="daily-featured-meta">
-                <span className="daily-featured-badge">
-                  {topDueSet.reviewDueCount > 0
-                    ? `${topDueSet.reviewDueCount} từ cần ôn${topDueSet.newCount > 0 ? ` • ${topDueSet.newCount} từ mới` : ''}`
-                    : `${topDueSet.newCount || topDueSet.dueCount} từ mới cần học`}
-                </span>
-                <span className="daily-featured-total">Tổng bộ: {topDueSet.totalCards} từ</span>
-              </div>
-
-              <button
-                type="button"
-                className="btn btn-primary daily-featured-btn"
-                onClick={() => {
-                  onClose();
-                  if (onStartSetDue) onStartSetDue(topDueSet.id);
-                }}
-              >
-                <Rocket size={17} />
-                <span>Bắt đầu học ngay ({topDueSet.dueCount} từ)</span>
-              </button>
-            </div>
-          )}
-
-          {/* List of other due sets */}
-          {otherDueSets.length > 0 && (
-            <div className="daily-other-sets-container">
-              <div className="daily-other-sets-title">
-                Hoặc chọn học các bộ khác tới hạn ({otherDueSets.length} bộ):
-              </div>
-              <div className={`daily-other-sets-list${showAllOtherSets ? ' daily-other-sets-list--expanded' : ''}`}>
-                {visibleOtherSets.map((s) => (
-                  <div
-                    key={s.id}
-                    className="daily-other-set-item"
-                    onClick={() => {
-                      onClose();
-                      if (onStartSetDue) onStartSetDue(s.id);
-                    }}
-                    title={`Học ngay ${s.title}`}
-                  >
-                    <div style={{ minWidth: 0, flex: 1, textAlign: 'left' }}>
-                      <div className="daily-other-set-name">{s.title}</div>
-                      <div className="daily-other-set-meta">
-                        {s.oldestOverdueDays > 0 ? 'Đang chờ ôn' : 'Đến hạn hôm nay'}
-                      </div>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span className="daily-other-set-badge">{s.dueCount} từ</span>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        style={{ padding: '4px 8px', fontSize: 11 }}
-                      >
-                        Học
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-              {otherDueSets.length > 3 && (
-                <button
-                  type="button"
-                  className="btn btn-ghost daily-other-sets-toggle"
-                  onClick={() => setShowAllOtherSets((prev) => !prev)}
+                  className="btn btn-primary daily-featured-btn"
                   style={{
                     width: '100%',
-                    marginTop: 8,
-                    padding: '8px 12px',
-                    fontSize: 12,
-                    fontWeight: 600,
-                    color: 'var(--text-secondary)',
-                    minHeight: 40,
+                    padding: '13px 16px',
+                    fontSize: 14,
+                    fontWeight: 700,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 8,
                   }}
+                  onClick={handlePrimaryStudy}
                 >
-                  {showAllOtherSets ? 'Thu gọn danh sách' : `Xem thêm ${otherDueSets.length - 3} bộ khác`}
+                  <Rocket size={16} aria-hidden="true" />
+                  <span>{globalDueCtaLabel}</span>
                 </button>
-              )}
-            </div>
-          )}
+              </div>
 
-          {dueSets.length === 0 && (
-            <div style={{ margin: '14px 0' }}>
+              {/* Secondary Quick Actions (max 2 concise buttons) */}
+              {(showMicroSprint || showWeakWords) && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                  {showMicroSprint && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{
+                        flex: '1 1 180px',
+                        minHeight: 42,
+                        padding: '9px 12px',
+                        fontSize: 13,
+                        fontWeight: 600,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 6,
+                        whiteSpace: 'nowrap',
+                      }}
+                      onClick={() => {
+                        onClose();
+                        onStartMicroSprint();
+                      }}
+                    >
+                      <Zap size={14} color="var(--accent-star)" aria-hidden="true" />
+                      <span>Ôn nhanh · {microSprintCount} từ</span>
+                    </button>
+                  )}
+
+                  {showWeakWords && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{
+                        flex: '1 1 180px',
+                        minHeight: 42,
+                        padding: '9px 12px',
+                        fontSize: 13,
+                        fontWeight: 600,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 6,
+                        whiteSpace: 'nowrap',
+                      }}
+                      onClick={() => {
+                        onClose();
+                        onStartWeakWords();
+                      }}
+                    >
+                      <Flame size={14} color="#f59e0b" aria-hidden="true" />
+                      <span>Từ hay quên ({weakCardsCount})</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Collapsible Set Picker (height-bounded with isolated scroll for mobile safety) */}
+              {dueSets.length > 0 && (
+                <div className="daily-other-sets-container" style={{ marginTop: 6 }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    aria-expanded={showOtherSetsPicker}
+                    onClick={() => setShowOtherSetsPicker((prev) => !prev)}
+                    style={{
+                      width: '100%',
+                      padding: '8px 10px',
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                      color: 'var(--text-secondary)',
+                      minHeight: 40,
+                    }}
+                  >
+                    {showOtherSetsPicker
+                      ? 'Ẩn danh sách bộ từ ▲'
+                      : `Chọn bộ từ cụ thể (${dueSets.length} bộ) ▾`}
+                  </button>
+
+                  {showOtherSetsPicker && (
+                    <div
+                      className="daily-other-sets-list"
+                      style={{
+                        maxHeight: 200,
+                        overflowY: 'auto',
+                        overscrollBehavior: 'contain',
+                        marginTop: 6,
+                        paddingRight: 2,
+                      }}
+                    >
+                      {dueSets.map((s) => (
+                        <div
+                          key={s.id}
+                          className="daily-other-set-item"
+                          onClick={() => {
+                            onClose();
+                            if (onStartSetDue) onStartSetDue(s.id);
+                          }}
+                          title={`Học ngay ${s.title}`}
+                        >
+                          <div style={{ minWidth: 0, flex: 1, textAlign: 'left' }}>
+                            <div className="daily-other-set-name">{s.title}</div>
+                            <div className="daily-other-set-meta">
+                              {s.reviewDueCount > 0
+                                ? `${s.reviewDueCount} cần ôn${s.newCount > 0 ? ` · ${s.newCount} từ mới` : ''}`
+                                : `${s.newCount || s.dueCount} từ mới`}
+                            </div>
+                          </div>
+                          <span className="daily-other-set-badge">{s.dueCount} từ</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
+          ) : (
+            <div style={{ margin: '8px 0 12px' }}>
+              <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: '0 0 14px', lineHeight: 1.5 }}>
+                Không còn từ cần ôn hôm nay. Bạn có thể mở bất kỳ bộ từ nào để học tự do.
+              </p>
               <button
                 type="button"
                 className="btn btn-primary"
                 onClick={onClose}
                 style={{ width: '100%', padding: '12px', fontSize: 14, fontWeight: 700 }}
               >
-                <Sparkles size={16} />
-                <span>Duyệt học các bộ từ</span>
+                <BookOpen size={16} aria-hidden="true" />
+                <span>Xem kho từ</span>
               </button>
             </div>
           )}
 
-          <div style={{ marginTop: 12 }}>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={onClose}
-              style={{
-                width: '100%',
-                padding: '8px',
-                fontSize: 12,
-                color: 'var(--text-secondary)',
-              }}
-            >
-              Để sau, tôi muốn tự chọn bộ từ
-            </button>
-          </div>
+          {hasDueWork && (
+            <div style={{ marginTop: 8 }}>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={onClose}
+                style={{
+                  width: '100%',
+                  padding: '8px',
+                  fontSize: 12.5,
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                Để sau
+              </button>
+            </div>
+          )}
 
           {/* Web Notification prompt — chỉ mobile mới nhắc được mỗi ngày
              (desktop: nút này chỉ xin quyền Notification cục bộ, không có
