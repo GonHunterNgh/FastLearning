@@ -108,9 +108,9 @@ test('Catalog, My Sets, and Dictionary share unified layout width, search bar, a
   const overviewIdx = catalog.indexOf('<WarmPaperCatalogOverview');
   assert.ok(heroIdx > 0 && overviewIdx > heroIdx, 'Primary hero must appear before WarmPaperCatalogOverview');
   assert.match(catalog, /CATALOG_PAGE_SIZE\s*=\s*24/);
-  assert.match(catalog, /Xem thêm học phần/);
+  assert.match(catalog, /Xem thêm bộ từ/);
   assert.match(catalog, /formatCatalogText/);
-  assert.match(catalog, /<h2 className="catalog-section-title">Danh sách học phần<\/h2>/);
+  assert.match(catalog, /<h2 className="catalog-section-title">Danh sách bộ từ<\/h2>/);
   assert.doesNotMatch(overview, /Bộ từ vựng đề xuất\./);
 
   // LibraryHome uses semantic accessible meta classes instead of low-contrast inline colors

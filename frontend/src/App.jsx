@@ -350,8 +350,12 @@ export default function App() {
   const [onboardingCheckedOwner, setOnboardingCheckedOwner] = useState(null);
 
   const handleDismissOnboardingGuide = useCallback(() => {
+    startupGreetingEvaluatedRef.current = true;
     dismissOnboardingForSession(learningOwner);
     closeModal(MODAL_IDS.ONBOARDING_GUIDE);
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function' && window.scrollY > 120) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
   }, [learningOwner, closeModal]);
 
   const handleJumpRecommendedTrack = useCallback((trackId) => {
@@ -672,7 +676,7 @@ export default function App() {
     bootstrapLibrary({sets:getSets(currentUser.id),deletedSetIds:getDeletedSetIds(currentUser.id),deletedFolderIds:getDeletedFolderIds(currentUser.id)})
       .catch((bootstrapError) => {
         if (bootstrapError?.status === 401) throw bootstrapError;
-        // Âm thầm bỏ qua lỗi đồng bộ học phần mẫu — không làm phiền user bằng toast kỹ thuật
+        // Âm thầm bỏ qua lỗi đồng bộ bộ từ mẫu — không làm phiền user bằng toast kỹ thuật
         console.warn('Library bootstrap warning (silent):', bootstrapError);
       })
       .then(() => fetchUserData())
@@ -694,7 +698,7 @@ export default function App() {
         const currentLocalFolders = getFolders(currentUser.id).filter((f) => f && f.id && !localDeletedFolderIds.has(f.id));
 
         // Server báo dữ liệu chưa đổi (ETag 304): snapshot local đã khớp cloud —
-        // nhưng vẫn kiểm tra phòng hờ nếu máy có học phần local chưa kịp sync
+        // nhưng vẫn kiểm tra phòng hờ nếu máy có bộ từ local chưa kịp sync
         if (cloudData?.unchanged) {
           const guestSetIds = new Set(DEFAULT_GUEST_SETS.map((s) => s.id));
           const cachedSetIds = new Set(Array.isArray(cloudData.cachedSetIds) ? cloudData.cachedSetIds : []);
@@ -1063,7 +1067,7 @@ export default function App() {
 
   const handleOpenCreateSet = useCallback(() => {
     if (!currentUserRef.current) {
-      requireAuth('tự tạo và lưu trữ học phần riêng của bạn', 'register');
+      requireAuth('tự tạo và lưu trữ bộ từ riêng của bạn', 'register');
       return;
     }
     setIsCreateSetOpen(true);
@@ -1079,7 +1083,7 @@ export default function App() {
 
   const handleOpenImport = useCallback(() => {
     if (!currentUserRef.current) {
-      requireAuth('nhập học phần từ Quizlet và Google Sheets', 'register');
+      requireAuth('nhập bộ từ từ Quizlet và Google Sheets', 'register');
       return;
     }
     // Dọn dẹp trạng thái hoàn tất/thất bại cũ để tránh ImportModal vừa mở đã bị auto-close hoặc kẹt theater
@@ -1173,7 +1177,7 @@ export default function App() {
       new URLSearchParams(window.location.search).get('tab') === 'feedback';
     setShowLibrary(true);
     setFeedbackJumpSeq((seq) => seq + 1);
-    historyAdapter.navigateToLibrary(alreadyOnFeedback, 'feedback', { tab: 'feedback' });
+    historyAdapter.navigateToLibrary(alreadyOnFeedback, 'feedback', { tab: 'feedback', q: null });
   }, [adminViewMode, showLibrary]);
 
   const {
@@ -1301,7 +1305,7 @@ export default function App() {
       return {
         id: '__global_due__',
         title: 'Học tất cả từ đến hạn hôm nay',
-        description: 'Tổng hợp từ cần ôn và từ mới đến hạn hôm nay từ các học phần của bạn',
+        description: 'Tổng hợp từ cần ôn và từ mới đến hạn hôm nay từ các bộ từ của bạn',
         cards,
       };
     }
@@ -1362,7 +1366,7 @@ export default function App() {
   // Student keeps their last active set (no auto-forcing activeSetId when new schedule arrives)
   // The new schedule is prominently announced via Notification Bell and can be opened with 1 click.
 
-  // Helper cuộn màn hình lên đầu trang (chống lỗi trôi vị trí trên mobile khi mở học phần)
+  // Helper cuộn màn hình lên đầu trang (chống lỗi trôi vị trí trên mobile khi mở bộ từ)
   const scrollToTop = useCallback((behavior = 'instant') => {
     if (typeof window === 'undefined') return;
     try {
@@ -2035,7 +2039,7 @@ export default function App() {
 
   const handleOpenShadowing = useCallback(() => {
     if (!effectiveStudySet || !Array.isArray(effectiveStudySet.cards) || effectiveStudySet.cards.length === 0) {
-      toast('Hãy mở một học phần có thẻ từ vựng để bắt đầu luyện nói.', { type: 'info' });
+      toast('Hãy mở một bộ từ có thẻ từ vựng để bắt đầu luyện nói.', { type: 'info' });
       return;
     }
     if (showLibrary) {
@@ -2230,13 +2234,7 @@ export default function App() {
     } catch {}
     setIsDailyGreetingOpen(false);
     closeModal(MODAL_IDS.DAILY_DUE_GREETING);
-
-    try {
-      if (!localStorage.getItem('quizfast_user_voice_selected')) {
-        openModal(MODAL_IDS.VOICE_ONBOARDING);
-      }
-    } catch {}
-  }, [closeModal, openModal, currentUser?.id]);
+  }, [closeModal, currentUser?.id]);
 
   const modalProps = useMemo(() => ({
     [MODAL_IDS.CREATE_SET]: {
@@ -2275,6 +2273,14 @@ export default function App() {
       onRestoreBackup: handleRestoreBackup,
       onRestoreSets: handleRestoreSets,
       onSaveSettings: handleSaveSettings,
+      onOpenHelp: () => {
+        openModal(MODAL_IDS.HELP);
+        closeModal(MODAL_IDS.SETTINGS);
+      },
+      onOpenOnboardingGuide: (phase = 'goal') => {
+        handleOpenOnboardingGuide(phase);
+        closeModal(MODAL_IDS.SETTINGS);
+      },
     },
     [MODAL_IDS.DAILY_DUE_GREETING]: {
       dueSets,
@@ -2296,7 +2302,14 @@ export default function App() {
         handleSelectMode(mode);
         handleCloseHelp();
       },
-      onOpenOnboardingGuide: handleOpenOnboardingGuide,
+      onOpenOnboardingGuide: (phase = 'goal') => {
+        handleOpenOnboardingGuide(phase);
+        handleCloseHelp();
+      },
+      onOpenFeedback: () => {
+        openModal(MODAL_IDS.FEEDBACK);
+        handleCloseHelp();
+      },
     },
     [MODAL_IDS.ONBOARDING_GUIDE]: {
       initialProfile: learningProfile,

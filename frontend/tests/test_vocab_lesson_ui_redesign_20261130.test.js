@@ -60,12 +60,8 @@ function propagationGuard(source, node, event) {
   return handler && /\.stopPropagation\(\)/.test(source.slice(handler.start, handler.end));
 }
 
-test('Catalog: create is hidden only in my_sets while import remains available', () => {
-  assert.match(catalog, /subView !== 'my_sets' && \(\s*<button[\s\S]*?Tạo bộ từ mới\s*<\/button>\s*\)/);
-  const importOffset = catalog.indexOf('Nhập Quizlet / Sheet');
-  const conditionalOffset = catalog.indexOf("{subView !== 'my_sets'");
-  assert.ok(importOffset > 0 && importOffset < conditionalOffset);
-  assert.match(catalog.slice(catalog.lastIndexOf('<button', importOffset), importOffset), /libraryHomeProps\.onOpenImport\(\)/);
+test('Catalog: removes duplicate top-actions create/import bar (consolidated into Header)', () => {
+  assert.doesNotMatch(catalog, /className="catalog-top-actions"/);
 });
 
 test('Catalog: more than four enrolled sets expose view-all without expanding the strip', () => {
@@ -87,7 +83,7 @@ test('Catalog: Essential Topics are numbered 01–16 in manifest order', () => {
 });
 
 test('Catalog: full accessible and short mobile tab labels stay paired', () => {
-  for (const [full, short] of [['Kho từ vựng có sẵn', 'Kho từ'], ['Bộ từ của tôi', 'Bộ của tôi']]) {
+  for (const [full, short] of [['Kho từ vựng', 'Kho từ'], ['Bộ từ của tôi', 'Bộ của tôi']]) {
     assert.ok(catalog.includes(`className="catalog-tab-label-full">${full}</span>`));
     assert.ok(catalog.includes(`className="catalog-tab-label-short" aria-hidden="true">${short}</span>`));
   }
@@ -195,7 +191,7 @@ test('Catalog: card and continue buttons constrain long guest and preview labels
     for (const [property, value] of [['min-width', '0'], ['overflow', 'hidden'], ['text-overflow', 'ellipsis']]) {
       assert.equal(declaration(library, selector, property), value);
     }
-    assert.match(declaration(library, selector, 'padding-inline'), /^(10|12)px$/);
+    assert.match(declaration(library, selector, 'padding-inline'), /^(8|10|12)px$/);
   }
 });
 

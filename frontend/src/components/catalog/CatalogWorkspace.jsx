@@ -183,7 +183,11 @@ export default function CatalogWorkspace({
       saveHomeTab(userId, nextTab);
     }
     const tabParam = nextTab === 'my_sets' ? 'my-sets' : nextTab;
-    historyAdapter.navigateToLibrary(false, nextTab, { tab: tabParam });
+    historyAdapter.navigateToLibrary(
+      false,
+      nextTab,
+      nextTab === 'dictionary' ? { tab: tabParam } : { tab: tabParam, q: null }
+    );
   }, [isGuest, onOpenAuth, userId, subView]);
 
   // Debounced server search for lemma hits
@@ -395,7 +399,7 @@ export default function CatalogWorkspace({
         subView={subView}
         onSwitchTab={switchTab}
         catalogCount={Number(manifest?.totalPublishedSets || 0)}
-        mySetsCount={sets.length + enrolledSets.length}
+        mySetsCount={sets.length}
         sets={sets}
         folders={folders}
         activeFolderId={activeFolderId}
@@ -421,7 +425,7 @@ export default function CatalogWorkspace({
               className={`catalog-tab-btn ${subView === 'catalog' ? 'active' : ''}`}
               onClick={() => switchTab('catalog')}
             >
-              <span className="catalog-tab-label-full">Kho từ vựng có sẵn</span>
+              <span className="catalog-tab-label-full">Kho từ vựng</span>
               <span className="catalog-tab-label-short" aria-hidden="true">Kho từ</span>
               {manifest?.totalPublishedSets > 0 && (
                 <span className="catalog-tab-count">{manifest.totalPublishedSets}</span>
@@ -437,7 +441,7 @@ export default function CatalogWorkspace({
             >
               <span className="catalog-tab-label-full">Bộ từ của tôi</span>
               <span className="catalog-tab-label-short" aria-hidden="true">Bộ của tôi</span>
-              <span className="catalog-tab-count">{sets.length + enrolledSets.length}</span>
+              <span className="catalog-tab-count">{sets.length}</span>
             </button>
 
             <button
@@ -461,40 +465,7 @@ export default function CatalogWorkspace({
               <span>Lỗi &amp; Góp ý</span>
             </button>
           </div>
-
-          {subView !== 'dictionary' && subView !== 'feedback' && (
-            <div className="catalog-top-actions">
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => {
-                if (isGuest) {
-                  if (onOpenAuth) onOpenAuth('/home?tab=my-sets');
-                  return;
-                }
-                if (libraryHomeProps.onOpenImport) libraryHomeProps.onOpenImport();
-              }}
-            >
-              Nhập Quizlet / Sheet
-            </button>
-            {subView !== 'my_sets' && (
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => {
-                  if (isGuest) {
-                    if (onOpenAuth) onOpenAuth('/home?tab=my-sets');
-                    return;
-                  }
-                  if (libraryHomeProps.onCreateSet) libraryHomeProps.onCreateSet();
-                }}
-              >
-                Tạo bộ từ mới
-              </button>
-            )}
-          </div>
-        )}
-      </nav>
+        </nav>
 
       {subView === 'attribution' ? (
         <Suspense fallback={<WorkspaceFallback label="Đang tải thông tin nguồn..." />}>
@@ -537,10 +508,7 @@ export default function CatalogWorkspace({
           {/* Primary Hero & Unified Search */}
           <div className="catalog-hero-bar">
             <div className="catalog-hero-copy">
-              <h1 className="catalog-hero-title">Kho từ vựng có sẵn</h1>
-              <p className="catalog-hero-sub">
-                TOEIC, IELTS và từ thiết yếu · CEFR A1-C1
-              </p>
+              <h1 className="catalog-hero-title">Kho từ vựng</h1>
             </div>
             <div className="catalog-search-box">
               <Search size={16} className="catalog-search-icon" />
@@ -580,7 +548,7 @@ export default function CatalogWorkspace({
                           <span className={`catalog-cefr-pill cefr-${s.cefrBand.charAt(0).toLowerCase()}`}>{s.cefrBand}</span>
                         </div>
                       )}
-                      <div className="catalog-card-title">{formatCatalogText(s.title)}</div>
+                      <div className="catalog-card-title" title={formatCatalogText(s.title)}>{formatCatalogText(s.title)}</div>
                       <div className="catalog-progress-bar">
                         <div className="catalog-progress-fill" style={{ width: `${pct}%` }} />
                       </div>
@@ -604,6 +572,7 @@ export default function CatalogWorkspace({
               allCatalogSets={allCatalogSets}
               essentialTopics={essentialTopics}
               learningProfile={learningProfile}
+              hasEnrolledSets={enrolledSets.length > 0}
               onOpenOnboardingGuide={onOpenOnboardingGuide}
               onPreviewSet={handleOpenPreview}
               onCreateSet={() => {
@@ -748,11 +717,11 @@ export default function CatalogWorkspace({
           )}
 
           <div className="catalog-strip-head">
-            <h2 className="catalog-section-title">Danh sách học phần</h2>
+            <h2 className="catalog-section-title">Danh sách bộ từ</h2>
             <span className="catalog-count-meta">
               {selectedTrack === 'essential_1000' && essentialMode === 'topics'
                 ? `${essentialTopics.length} chủ đề`
-                : `${filteredSets.length} học phần`}
+                : `${filteredSets.length} bộ từ`}
             </span>
           </div>
 
@@ -798,7 +767,7 @@ export default function CatalogWorkspace({
                         <span className={s.cefrBand ? `catalog-cefr-pill cefr-${s.cefrBand.charAt(0).toLowerCase()}` : 'catalog-track-badge'}>{s.cefrBand || s.track}</span>
                         <span className="catalog-count-meta">{s.lemmaCount} thẻ</span>
                       </div>
-                      <h3 className="catalog-card-title">{formatCatalogText(s.title)}</h3>
+                      <h3 className="catalog-card-title" title={formatCatalogText(s.title)}>{formatCatalogText(s.title)}</h3>
                       {s.unitGroup && <div className="catalog-card-unit">{formatCatalogText(s.unitGroup)}</div>}
                       {s.isEnrolled ? (
                         <>
@@ -841,7 +810,7 @@ export default function CatalogWorkspace({
                     className="btn btn-secondary catalog-load-more-btn"
                     onClick={() => setVisibleCount((c) => c + CATALOG_PAGE_SIZE)}
                   >
-                    Xem thêm học phần ({remainingSets} bộ còn lại)
+                    Xem thêm bộ từ ({remainingSets} bộ còn lại)
                   </button>
                 </div>
               )}
@@ -866,6 +835,7 @@ export default function CatalogWorkspace({
       <nav className="mobile-bottom-tab-bar" aria-label="Điều hướng nhanh di động">
         <button
           type="button"
+          data-tour="nav-catalog"
           className={`mobile-bottom-tab-item ${subView === 'catalog' ? 'active' : ''}`}
           aria-current={subView === 'catalog' ? 'page' : undefined}
           onClick={() => switchTab('catalog')}
@@ -875,6 +845,7 @@ export default function CatalogWorkspace({
         </button>
         <button
           type="button"
+          data-tour="nav-my-sets"
           className={`mobile-bottom-tab-item ${subView === 'my_sets' ? 'active' : ''}`}
           aria-current={subView === 'my_sets' ? 'page' : undefined}
           onClick={() => switchTab('my_sets')}
@@ -884,6 +855,7 @@ export default function CatalogWorkspace({
         </button>
         <button
           type="button"
+          data-tour="nav-dictionary"
           className={`mobile-bottom-tab-item ${subView === 'dictionary' ? 'active' : ''}`}
           aria-current={subView === 'dictionary' ? 'page' : undefined}
           onClick={() => switchTab('dictionary')}
@@ -893,6 +865,7 @@ export default function CatalogWorkspace({
         </button>
         <button
           type="button"
+          data-tour="create-set"
           className="mobile-bottom-tab-item is-create"
           onClick={() => {
             if (isGuest) {

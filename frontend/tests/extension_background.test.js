@@ -292,3 +292,22 @@ test('TARGET_GET defaults to Từ lưu nhanh and SET_TARGET tracks top 3 recentI
   await send({ type: 'LOGOUT' });
   assert.equal(store.has('qfRecentTargets'), false);
 });
+
+test('SET_TARGET still responds ok=true when recent target storage write rejects', async () => {
+  resetChromeSources();
+  store.clear();
+  seed({ qfToken: 'acc-recent-err', qfApiBase: 'https://quizfast.nntz.tech' });
+  const origSet = globalThis.chrome.storage.local.set;
+  globalThis.chrome.storage.local.set = async (obj) => {
+    if (obj && 'qfRecentTargets' in obj) throw new Error('quota exceeded');
+    return origSet(obj);
+  };
+  try {
+    const res = await send({ type: 'SET_TARGET', setId: 's99', setTitle: 'Set 99', folderName: 'Core' });
+    assert.equal(res.ok, true);
+    const target = await send({ type: 'TARGET_GET' });
+    assert.equal(target.setId, 's99');
+  } finally {
+    globalThis.chrome.storage.local.set = origSet;
+  }
+});

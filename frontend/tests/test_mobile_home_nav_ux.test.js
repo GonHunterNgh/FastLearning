@@ -83,11 +83,11 @@ test('Deliverable 2: Dictionary & My Sets above-the-fold declutter, Vietnamese s
   const css11 = postcss.parse(readSrc('styles/11-library-home-and-contrast.css'));
   const css12 = postcss.parse(readSrc('styles/12-dictionary.css'));
 
-  // Dictionary hides Nhập Quizlet / Sheet & Tạo bộ từ mới
-  assert.match(
+  // Catalog removes duplicate .catalog-top-actions (Create/Import consolidated into single Header + Tạo menu)
+  assert.doesNotMatch(
     catalogSrc,
-    /subView !== 'dictionary'(?:\s*&&\s*subView !== 'feedback')?\s*&&\s*\(\s*<div className="catalog-top-actions">[\s\S]*?Nhập Quizlet \/ Sheet[\s\S]*?Tạo bộ từ mới/,
-    'CatalogWorkspace must hide .catalog-top-actions when active tab is dictionary'
+    /className="catalog-top-actions"/,
+    'CatalogWorkspace must not duplicate Create/Import top actions bar'
   );
 
   // DictionaryView marks has-result so mobile collapses intro and lifts search

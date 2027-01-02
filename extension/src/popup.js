@@ -173,6 +173,7 @@ async function loadSets() {
     recentIds = Array.isArray(selected.recentIds) ? selected.recentIds : [];
   }
   const stale = Boolean(target.setId && !lastSets.some((s) => s.id === target.setId));
+  let staleResetOk = false;
   if (stale) {
     const fallbackTarget = {
       setId: '',
@@ -181,13 +182,20 @@ async function loadSets() {
     };
     const persistRes = await request({ type: 'SET_TARGET', ...fallbackTarget });
     if (seq !== sessionSeq) return;
-    target = fallbackTarget;
-    if (Array.isArray(persistRes?.recentIds)) recentIds = persistRes.recentIds;
+    staleResetOk = Boolean(persistRes?.ok);
+    if (staleResetOk) {
+      target = fallbackTarget;
+      if (Array.isArray(persistRes?.recentIds)) recentIds = persistRes.recentIds;
+    }
   }
   updateTarget();
   syncPicker();
   if ($('set-msg')) {
-    $('set-msg').textContent = stale ? 'Bộ đã chọn không còn tồn tại. Đã chuyển về bộ mặc định.' : '';
+    $('set-msg').textContent = stale
+      ? (staleResetOk
+        ? 'Bộ đã chọn không còn tồn tại. Đã chuyển về bộ mặc định.'
+        : 'Bộ đã chọn không còn tồn tại nhưng chưa chuyển được về bộ mặc định. Vui lòng thử lại.')
+      : '';
   }
 }
 

@@ -3,7 +3,7 @@ import { X, Star, Volume2, Keyboard, Sparkles } from 'lucide-react';
 import { useModalGuards } from '../hooks/useModalGuards';
 import QuizFastModeShowcase from '../stageshow/QuizFastModeShowcase.jsx';
 
-export default function HelpModal({ isOpen, onClose, onSelectMode, onOpenOnboardingGuide }) {
+export default function HelpModal({ isOpen, onClose, onSelectMode, onOpenOnboardingGuide, onOpenFeedback }) {
   useModalGuards(isOpen, onClose);
 
   if (!isOpen) return null;
@@ -52,50 +52,39 @@ export default function HelpModal({ isOpen, onClose, onSelectMode, onOpenOnboard
           </section>
 
           <section style={{ background: 'var(--bg-primary)', border: '1px solid var(--border-color)', borderRadius: 10, padding: '12px 14px' }}>
-            <h3 style={{ margin: '0 0 6px', fontSize: 13.5, color: 'var(--text-primary)' }}>Cách hệ thống nhắc bạn ôn bài đúng lúc</h3>
+            <h3 style={{ margin: '0 0 6px', fontSize: 13.5, color: 'var(--text-primary)' }}>Lịch ôn thông minh</h3>
             <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-              <li>Mỗi từ có cấp độ riêng và một <b style={{ color: 'var(--text-primary)' }}>ngày ôn tiếp theo</b>.</li>
-              <li>Bấm <b style={{ color: '#23c289' }}>Thuộc</b> {' '}→{' '} từ được đẩy xa dần: 1 → 2 → 4 → 7 → 14 → 28 ngày, rồi thành thạo.</li>
-              <li>Bấm <b style={{ color: '#ff725b' }}>Chưa thuộc</b> {' '}→{' '} <b>không bị phạt hạ cấp</b>, từ quay lại sau 2-10 thẻ trong phiên để bạn gặp lại ngay.</li>
+              <li>Bấm <b style={{ color: '#23c289' }}>Thuộc</b> {' '}→{' '} lịch ôn tự giãn ra: 1 → 2 → 4 → 7 → 14 → 28 ngày.</li>
+              <li>Bấm <b style={{ color: '#ff725b' }}>Chưa thuộc</b> {' '}→{' '} <b>không bị hạ cấp</b>, từ quay lại sau 2–10 thẻ trong phiên để bạn nhớ ngay.</li>
               <li>Gắn sao {' '}<Star size={12} style={{ verticalAlign: -1 }} />{' '} cho từ khó để ôn riêng (phím <kbd className="kbd">X</kbd>).</li>
+              <li>Học đều mỗi ngày để giữ <b>Streak</b> (cứ 7 ngày liên tiếp nhận thêm Khiên bảo vệ Streak).</li>
             </ul>
-          </section>
-
-          <section style={{ background: 'var(--bg-primary)', border: '1px solid var(--border-color)', borderRadius: 10, padding: '12px 14px' }}>
-            <h3 style={{ margin: '0 0 6px', fontSize: 13.5, color: 'var(--text-primary)' }}>Thuật ngữ & Khái niệm thường gặp</h3>
-            <div className="help-terms-grid">
-              <div><strong style={{ color: 'var(--text-primary)' }}>Stage (Cấp độ nhớ):</strong> Mức độ thuộc của từ từ Stage 0 (Mới) đến Stage 5 (Thành thạo).</div>
-              <div><strong style={{ color: 'var(--text-primary)' }}>IPU (Spaced Repetition):</strong> Lịch giãn cách thông minh SRS (1, 2, 4, 7, 14, 28 ngày) giúp ôn tập ngay trước khi quên.</div>
-              <div><strong style={{ color: 'var(--text-primary)' }}>POS (Part of Speech):</strong> Từ loại như (n) danh từ, (v) động từ, (adj) tính từ, (adv) trạng từ.</div>
-              <div><strong style={{ color: 'var(--text-primary)' }}>Streak (Chuỗi ngày học):</strong> Số ngày liên tiếp bạn duy trì học tập từ vựng mỗi ngày.</div>
-              <div style={{ gridColumn: '1 / -1' }}><strong style={{ color: 'var(--text-primary)' }}>Trắc nghiệm (Quiz):</strong> 3 dạng cơ bản (trắc nghiệm 4 lựa chọn, đúng / sai, điền câu) cùng 2 dạng bổ sung (cụm từ, họ từ) khi bộ thẻ có dữ liệu từ điển.</div>
-              <div style={{ gridColumn: '1 / -1' }}><strong style={{ color: 'var(--text-primary)' }}>Lưu ý phiên học:</strong> Xáo trộn thẻ và lịch sử Hoàn tác áp dụng trong phiên học hiện tại.</div>
-            </div>
-          </section>
-
-          <section>
-            <h3 style={{ margin: '0 0 4px', fontSize: 13.5, color: 'var(--text-primary)' }}>Tab “Thẻ ghi nhớ” &amp; Thanh điều hướng bên trái</h3>
-            <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-              <b>Thẻ ghi nhớ</b> là chế độ học chính: số trên huy hiệu là số từ cần ôn hôm nay, và bạn vẫn có thể học tự do toàn bộ học phần bất cứ lúc nào.
-              Thanh điều hướng bên trái (có thể thu gọn trên máy tính) gồm <b>Kho từ vựng có sẵn</b>, <b>Bộ từ của tôi</b> (kèm Thư mục), <b>Từ điển</b> và <b>Lỗi &amp; Góp ý</b> cộng đồng.
-              Bấm <b>+ Tạo mới</b> trên thanh công cụ để tạo bộ từ bằng AI, nhập thủ công hoặc nhập link Quizlet (hỗ trợ Extension).
-            </p>
           </section>
         </div>
 
         <div className="modal-footer" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-          {typeof onOpenOnboardingGuide === 'function' ? (
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => {
-                onClose();
-                onOpenOnboardingGuide('goal');
-              }}
-            >
-              Hướng dẫn từng nút &amp; Đổi mục tiêu
-            </button>
-          ) : <span />}
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {typeof onOpenOnboardingGuide === 'function' && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  onOpenOnboardingGuide('goal');
+                }}
+              >
+                Hướng dẫn &amp; Đổi mục tiêu
+              </button>
+            )}
+            {typeof onOpenFeedback === 'function' && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={onOpenFeedback}
+              >
+                Gửi lỗi &amp; Góp ý
+              </button>
+            )}
+          </div>
           <button type="button" className="btn btn-primary" onClick={onClose}>
             Đã hiểu
           </button>

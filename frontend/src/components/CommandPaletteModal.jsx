@@ -74,7 +74,7 @@ export function buildQuickActions({
             id: 'action:shadowing',
             group: 'actions',
             label: '🎤 Luyện nói (Shadowing)',
-            subtitle: 'Luyện phát âm & nhại giọng trực tiếp với học phần đang mở',
+            subtitle: 'Luyện phát âm & nhại giọng trực tiếp với bộ từ đang mở',
             keywords: 'shadowing luyen noi phat am mic speaking voice',
             badge: null,
             actionType: 'shadowing',
@@ -84,7 +84,7 @@ export function buildQuickActions({
     {
       id: 'action:hands-free',
       group: 'actions',
-      label: '🎧 Nghe rảnh tay (Commute Audio)',
+      label: '🎧 Nghe rảnh tay',
       subtitle: 'Nghe thụ động & gợi nhớ khi di chuyển',
       keywords: 'audio commute nghe ranh tay hands free podcast',
       badge: null,
@@ -93,7 +93,7 @@ export function buildQuickActions({
     {
       id: 'action:micro-sprint',
       group: 'actions',
-      label: '⚡ Ôn nhanh 2 phút (10 từ)',
+      label: '⚡ Ôn nhanh (10 từ)',
       subtitle: dueCount > 0 ? `${Math.min(10, dueCount)}/${dueCount} từ ưu tiên đến hạn` : 'Ôn nhanh tối đa 10 từ ưu tiên',
       keywords: 'sprint on nhanh 2 phut 10 tu micro review due',
       badge: dueCount > 0 ? `${Math.min(10, dueCount)} từ` : null,
@@ -120,7 +120,7 @@ export function buildQuickActions({
     {
       id: 'action:create-set',
       group: 'actions',
-      label: '➕ Tạo học phần mới',
+      label: '➕ Tạo bộ từ mới',
       subtitle: 'Tự nhập bộ từ vựng mới',
       keywords: 'create new set tao hoc phan bo tu moi alt+n',
       badge: 'Alt+N',
@@ -130,7 +130,7 @@ export function buildQuickActions({
     {
       id: 'action:import',
       group: 'actions',
-      label: '📥 Import từ vựng',
+      label: '📥 Nhập từ vựng',
       subtitle: 'Nhập từ Quizlet, Google Sheets hoặc văn bản',
       keywords: 'import nhap quizlet sheet csv tsv alt+i',
       badge: 'Alt+I',
@@ -271,7 +271,7 @@ export function buildPaletteSections({
   if (visibleSets.length > 0) {
     sections.push({
       id: 'sets',
-      title: hasQuery ? 'Học phần khớp' : 'Học phần gần đây',
+      title: hasQuery ? 'Bộ từ khớp' : 'Bộ từ gần đây',
       items: visibleSets,
     });
   }
@@ -288,7 +288,7 @@ export function buildPaletteSections({
           id: `folder:${f.id}`,
           group: 'folders',
           label: f.name || 'Thư mục',
-          subtitle: `${Array.isArray(f.setIds) ? f.setIds.length : 0} học phần`,
+          subtitle: `${Array.isArray(f.setIds) ? f.setIds.length : 0} bộ từ`,
           folderId: f.id,
           actionType: 'folder',
         },

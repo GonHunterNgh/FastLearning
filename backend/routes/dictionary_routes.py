@@ -19,6 +19,7 @@ import time
 import unicodedata
 from typing import Any, Literal
 
+from auth import get_admin_user
 from database import get_db
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
@@ -27,7 +28,7 @@ from middleware.rate_limiter import (
     limiter,
     resolve_client_ip,
 )
-from models import DictMiss, WordBankLemma, utcnow
+from models import DictMiss, DictRichCache, User, WordBankLemma, utcnow
 from services.cambridge_phonetics import (
     count_syllables_from_ipa,
     normalize_to_cambridge_ipa,
@@ -400,6 +401,24 @@ def _lookup_wordbank_sync(
     }
 
 
+def _is_meaningful_fallback_entry(norm: str, entry: dict[str, Any]) -> bool:
+    """Reject echo-only fallback results (e.g. gibberish 'xyzabc123' -> 'xyzabc123')
+    so non-existent terms cleanly return found=False instead of fake dictionary cards.
+    """
+    word_clean = re.sub(r"[^a-z0-9]+", "", (entry.get("word") or "").lower())
+    norm_clean = re.sub(r"[^a-z0-9]+", "", (norm or "").lower())
+    meaning_en = (entry.get("meaning_en") or "").strip()
+    meaning_vi = (entry.get("meaning_vi") or "").strip()
+    vi_clean = re.sub(r"[^a-z0-9\u00c0-\u024f\u1e00-\u1eff]+", "", meaning_vi.lower())
+
+    if not meaning_en and not meaning_vi:
+        return False
+    # Pure echo: no English definition and Vietnamese field merely echoes the input word
+    if not meaning_en and vi_clean in {norm_clean, word_clean}:
+        return False
+    return True
+
+
 def _build_fallback_entry(norm: str, fallback: dict[str, Any]) -> dict[str, Any]:
     fb_word = fallback.get("lemma") or fallback.get("term") or norm
     fb_pos = _norm_pos(fallback.get("posTag"))
@@ -626,12 +645,16 @@ async def _attach_rich_entry(request: Request, db: Session, hit: dict[str, Any],
     target_word = (hit.get("matched_word") or norm or "").strip()
     if not target_word:
         return
-    rich = await get_or_generate_rich_entry(
-        db,
-        target_word,
-        seed_entries=hit.get("entries"),
-        allow_generate_fn=lambda: _allow_rich_llm_generation(request),
-    )
+    try:
+        rich = await get_or_generate_rich_entry(
+            db,
+            target_word,
+            seed_entries=hit.get("entries"),
+            allow_generate_fn=lambda: _allow_rich_llm_generation(request),
+        )
+    except Exception:
+        logger.warning("rich entry attach failed for %r", target_word, exc_info=True)
+        rich = None
     if rich is not None:
         hit["rich_entry"] = rich
     else:
@@ -700,7 +723,7 @@ async def dict_lookup(
             ctx_fb = None
         if isinstance(ctx_fb, dict) and ctx_fb.get("ok") is True and (ctx_fb.get("meaningVi") or ctx_fb.get("definitionEn")):
             fb_entry = _build_fallback_entry(norm, ctx_fb)
-            if fb_entry["pos"] and _norm_pos(fb_entry["pos"]) == _norm_pos(hit.get("inferred_pos")):
+            if _is_meaningful_fallback_entry(norm, fb_entry) and fb_entry["pos"] and _norm_pos(fb_entry["pos"]) == _norm_pos(hit.get("inferred_pos")):
                 res = {
                     "found": True,
                     "term": raw_term,
@@ -724,21 +747,22 @@ async def dict_lookup(
     fallback = await lookup_word_with_context(norm, context or "")
     if isinstance(fallback, dict) and fallback.get("ok") is True:
         fallback_entry = _build_fallback_entry(norm, fallback)
-        res = {
-            "found": True,
-            "term": raw_term,
-            "matched_word": fallback_entry["word"],
-            "primary_lemma_id": None,
-            "inferred_pos": fallback_entry["pos"] or None,
-            "entries": [fallback_entry],
-            "source_kind": "fallback",
-            "degraded": True,
-            "reason": "fallback_live",
-        }
-        await _attach_optional_enrichments(
-            request, db, res, norm, include_rich, include_senses, allow_senses=False
-        )
-        return res
+        if _is_meaningful_fallback_entry(norm, fallback_entry):
+            res = {
+                "found": True,
+                "term": raw_term,
+                "matched_word": fallback_entry["word"],
+                "primary_lemma_id": None,
+                "inferred_pos": fallback_entry["pos"] or None,
+                "entries": [fallback_entry],
+                "source_kind": "fallback",
+                "degraded": True,
+                "reason": "fallback_live",
+            }
+            await _attach_optional_enrichments(
+                request, db, res, norm, include_rich, include_senses, allow_senses=False
+            )
+            return res
 
     err_reason = (fallback.get("errorCode") if isinstance(fallback, dict) else None) or "not_found"
     return {
@@ -945,3 +969,17 @@ async def dict_human_audio(
             "X-Audio-Cached": "true" if cache_hit else "false",
         },
     )
+
+
+@router.delete("/admin/rich-cache/{word}")
+def purge_dict_rich_cache_entry(
+    word: str,
+    _admin: User = Depends(get_admin_user),
+    db: Session = Depends(get_db),
+):
+    word_norm = " ".join(word.strip().lower().split())
+    if not word_norm or len(word_norm) > 120:
+        raise HTTPException(status_code=400, detail="Từ cần xóa cache không hợp lệ.")
+    deleted = db.query(DictRichCache).filter(DictRichCache.word_norm == word_norm).delete()
+    db.commit()
+    return {"ok": True, "word": word_norm, "deleted": deleted}

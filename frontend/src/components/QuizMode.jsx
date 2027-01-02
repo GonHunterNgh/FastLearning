@@ -57,7 +57,7 @@ export default function QuizMode({
         return target;
       }
     }
-    return set || { id: 'default', title: 'Học phần', cards: [] };
+    return set || { id: 'default', title: 'Bộ từ', cards: [] };
   }, [selectedDeckSource, recentLearnedCards, sets, set]);
 
   const effectiveCards = effectiveDeck?.cards || [];
@@ -306,9 +306,9 @@ export default function QuizMode({
       <div className="study-mode-container">
         <div className="empty-state-card" style={{ textAlign: 'center', padding: '48px 24px' }}>
           <FileQuestion size={48} color="#939bb4" style={{ marginBottom: 16 }} />
-          <h2 style={{ color: 'var(--text-primary)', marginBottom: 8 }}>Học phần chưa có thẻ từ vựng</h2>
+          <h2 style={{ color: 'var(--text-primary)', marginBottom: 8 }}>Bộ từ chưa có thẻ từ vựng</h2>
           <p style={{ color: 'var(--text-secondary)', marginBottom: 20 }}>
-            Vui lòng thêm từ vựng vào học phần trước khi bắt đầu làm bài thi kiểm tra.
+            Vui lòng thêm từ vựng vào bộ từ trước khi bắt đầu làm bài thi kiểm tra.
           </p>
           <button type="button" className="btn btn-secondary" onClick={onBackToLearn}>
             <ArrowLeft size={16} />
@@ -574,7 +574,7 @@ export default function QuizMode({
   if (isCombinedTestOpen) {
     return (
       <CombinedTestView
-        setTitle={effectiveDeck?.title || 'Học phần'}
+        setTitle={effectiveDeck?.title || 'Bộ từ'}
         cards={effectiveCards}
         onExit={() => setIsCombinedTestOpen(false)}
       />

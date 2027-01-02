@@ -359,7 +359,7 @@ export default function InstallAppCard({
                     }}
                   >
                     {guideType === 'inapp'
-                      ? 'Trình duyệt ứng dụng không hỗ trợ PWA'
+                      ? 'Mở bằng Safari hoặc Chrome để cài ứng dụng'
                       : 'Thêm vào Màn hình chính để học mượt mà'}
                   </p>
                 </div>

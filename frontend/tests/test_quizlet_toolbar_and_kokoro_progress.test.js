@@ -39,16 +39,13 @@ test('LearnMode.jsx: card-header-bar trên cả 2 mặt thẻ chỉ để sao, e
   });
 });
 
-test('LearnMode.jsx & SettingsModal.jsx: Dải phím tắt đã được xóa khỏi LearnMode và chuyển vào SettingsModal mục Cẩm nang phím tắt', () => {
+test('LearnMode.jsx & SettingsModal.jsx: Dải phím tắt đã xóa khỏi LearnMode; Settings dẫn sang HelpModal không trùng lặp', () => {
   // Dải phím tắt gợi ý phía dưới thẻ đã được xóa sạch theo yêu cầu
   assert.doesNotMatch(learnContent, /keyboard-shortcuts-hint/, 'Không còn dải keyboard-shortcuts-hint dưới thẻ trong LearnMode');
 
-  // Mục Cẩm nang phím tắt đã được đưa vào SettingsModal
-  assert.match(settingsContent, /Cẩm nang phím tắt/, 'SettingsModal phải có mục Cẩm nang phím tắt');
-  assert.match(settingsContent, /Space/, 'Cẩm nang phím tắt có Space Lật thẻ');
-  assert.match(settingsContent, /Ctrl\+Z/, 'Cẩm nang phím tắt có Ctrl+Z Hoàn tác');
-  assert.match(settingsContent, /Chưa thuộc/, 'Cẩm nang phím tắt có Chưa thuộc');
-  assert.match(settingsContent, /Thuộc/, 'Cẩm nang phím tắt có Thuộc');
+  // Phím tắt sống duy nhất ở HelpModal; SettingsModal có link mở HelpModal
+  assert.match(settingsContent, /Xem phím tắt &amp; Hướng dẫn/, 'SettingsModal có nút mở HelpModal');
+  assert.doesNotMatch(settingsContent, /Cẩm nang phím tắt/, 'SettingsModal không nhân bản bảng phím tắt');
 });
 
 test('SettingsModal.jsx: Ẩn hoàn toàn tiến trình cài đặt tải AI, xóa nhãn ngoại tuyến, gom 1 nút Xoá bộ nhớ đệm', () => {
@@ -68,7 +65,7 @@ test('SettingsModal.jsx: Ẩn hoàn toàn tiến trình cài đặt tải AI, x�
   assert.doesNotMatch(settingsContent, />Xóa model</, 'Đã xóa nút Xóa model gây thừa thãi cho người học');
   assert.doesNotMatch(settingsContent, />Dọn cache</, 'Đã xóa nút Dọn cache gây thừa thãi cho người học');
   assert.doesNotMatch(settingsContent, /Xoá mô hình AI/, 'Đã xóa nút riêng Xoá mô hình AI');
-  assert.match(settingsContent, /Xoá bộ nhớ đệm/, 'Có đúng 1 nút Xoá bộ nhớ đệm duy nhất');
+  assert.match(settingsContent, /Xoá âm thanh đã lưu/, 'Có đúng 1 nút Xoá âm thanh đã lưu duy nhất');
   assert.match(settingsContent, /handleChange\('voiceId'/, 'Chỉ giữ lại dropdown chọn giọng');
 
   // Đã xóa nhãn thừa Đã sẵn sàng ngoại tuyến

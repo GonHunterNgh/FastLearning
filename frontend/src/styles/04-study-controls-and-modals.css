@@ -705,10 +705,11 @@ select:hover {
 
 
 /* Catalog Preview Modal & Attribution Panel (Zero !important) */
-.catalog-preview-modal { max-width: 720px; width: 94vw; max-height: 86vh; display: flex; flex-direction: column; padding: 20px; }
-.catalog-preview-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border-color); }
+.catalog-preview-overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; overflow: hidden; }
+.catalog-preview-modal { max-width: 720px; width: 94vw; max-height: min(86dvh, 720px); margin: auto; display: flex; flex-direction: column; overflow: hidden; padding: 20px; }
+.catalog-preview-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border-color); flex-shrink: 0; }
 .catalog-preview-desc { margin: 4px 0 0; font-size: 13px; color: var(--text-secondary); }
-.catalog-preview-body { overflow-y: auto; flex: 1; padding: 12px 0; }
+.catalog-preview-body { overflow-y: auto; flex: 1 1 auto; min-height: 0; overscroll-behavior: contain; padding: 12px 0; }
 .catalog-preview-list { display: flex; flex-direction: column; gap: 10px; }
 .catalog-preview-card-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 12px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--bg-secondary); }
 .catalog-preview-word-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }

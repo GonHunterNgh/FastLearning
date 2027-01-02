@@ -10,7 +10,7 @@ import { toast } from '../services/toast.js';
 
 // Tạo ví dụ bằng AI theo kiểu REALTIME: bấm Bắt đầu là job chạy ở tầng
 // module (batchExampleRunner) — kết quả của từng đợt ~5 từ được áp dụng
-// TRỰC TIẾP vào học phần ngay khi AI trả về (qua onSaveSet), danh sách
+// TRỰC TIẾP vào bộ từ ngay khi AI trả về (qua onSaveSet), danh sách
 // cập nhật tại chỗ, không còn bước "Lưu thay đổi" dồn ở cuối và không
 // còn cảm giác tải lại trang. Đóng modal giữa chừng job vẫn chạy nền,
 // theo dõi tiếp qua pill tiến trình ở góc màn hình.
@@ -48,7 +48,7 @@ export default function BatchFillModal({
 
   const handleStart = () => {
     if (missingCards.length === 0) {
-      toast('Tất cả các từ trong học phần này đã có câu ví dụ!', { type: 'info', key: 'batch_fill_empty' });
+      toast('Tất cả các từ trong bộ từ này đã có câu ví dụ!', { type: 'info', key: 'batch_fill_empty' });
       onClose();
       return;
     }
@@ -146,8 +146,8 @@ export default function BatchFillModal({
                     color: 'var(--text-primary)',
                   }}
                 >
-                  Đang có tiến trình tạo ví dụ cho học phần <strong>"{jobElsewhere.setTitle}"</strong>.
-                  Đợi tiến trình đó xong (hoặc bấm Dừng ở pill tiến trình góc màn hình) rồi mới tạo tiếp cho học phần này được.
+                  Đang có tiến trình tạo ví dụ cho bộ từ <strong>"{jobElsewhere.setTitle}"</strong>.
+                  Đợi tiến trình đó xong (hoặc bấm Dừng ở pill tiến trình góc màn hình) rồi mới tạo tiếp cho bộ từ này được.
                 </div>
               )}
               <div
@@ -164,7 +164,7 @@ export default function BatchFillModal({
               >
                 <Sparkles size={18} style={{ color: 'var(--accent-interactive-text)', flexShrink: 0, marginTop: 2 }} />
                 <div style={{ fontSize: 13, lineHeight: 1.5, color: 'var(--text-primary)' }}>
-                  Học phần <strong>"{set.title}"</strong> có{' '}
+                  Bộ từ <strong>"{set.title}"</strong> có{' '}
                   <span style={{ color: 'var(--accent-interactive-text)', fontWeight: 700 }}>{missingCards.length}</span> / {set.cards?.length} từ chưa có câu ví dụ.
                 </div>
               </div>
@@ -174,7 +174,7 @@ export default function BatchFillModal({
                 <ul style={{ margin: '8px 0 0 16px', padding: 0 }}>
                   <li>Tạo câu ví dụ tự nhiên (CEFR B1) bám sát đúng <strong>định nghĩa tiếng Việt</strong> đã có.</li>
                   <li>Kèm bản dịch nghĩa tiếng Việt hoàn chỉnh cho câu ví dụ.</li>
-                  <li>Tự động bù phiên âm <strong>IPA chuẩn US</strong> nếu từ còn thiếu (miễn phí, 0 token AI).</li>
+                  <li>Tự động bù phiên âm <strong>IPA chuẩn US</strong> nếu từ còn thiếu (miễn phí).</li>
                   <li>Chỉ tạo cho các từ đang thiếu, giữ nguyên các câu ví dụ đã có.</li>
                   <li>Đóng cửa sổ này giữa chừng cũng không sao — tiến trình chạy nền và hiện ở góc màn hình.</li>
                 </ul>
@@ -244,7 +244,7 @@ export default function BatchFillModal({
                     Hoàn tất tạo ví dụ!
                   </div>
                   <div style={{ fontSize: 13, color: 'var(--text-primary)', marginTop: 2 }}>
-                    Đã điền trực tiếp ví dụ cho <strong>{jobHere.updatedCount}</strong> từ vựng vào học phần — không cần bấm lưu thêm.
+                    Đã điền trực tiếp ví dụ cho <strong>{jobHere.updatedCount}</strong> từ vựng vào bộ từ — không cần bấm lưu thêm.
                   </div>
                 </div>
               </div>
@@ -259,7 +259,7 @@ export default function BatchFillModal({
 
           {status === 'cancelled' && (
             <div style={{ fontSize: 13, color: 'var(--text-primary)', lineHeight: 1.6 }}>
-              Đã dừng tiến trình. Các ví dụ đã điền trước lúc dừng vẫn được giữ nguyên trong học phần.
+              Đã dừng tiến trình. Các ví dụ đã điền trước lúc dừng vẫn được giữ nguyên trong bộ từ.
             </div>
           )}
 

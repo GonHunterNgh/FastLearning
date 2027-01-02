@@ -23,7 +23,7 @@ test('ImportModal.jsx: watches activeImportJob lifecycle and auto-closes on comp
 
   // Must render 100% on job completion
   assert.ok(source.includes('isJobCompleted'), 'Must define isJobCompleted');
-  assert.ok(source.includes('🎉 Nhập học phần thành công!'), 'Must celebrate on completion');
+  assert.ok(source.includes('🎉 Nhập bộ từ thành công!'), 'Must celebrate on completion');
 });
 
 test('App.jsx: includes fallback auto-close safety for ImportModal', () => {

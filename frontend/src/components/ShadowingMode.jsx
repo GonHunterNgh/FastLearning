@@ -769,7 +769,7 @@ export default function ShadowingMode({
             Chưa có từ vựng để luyện nói
           </h2>
           <p className="resume-desc" style={{ color: 'var(--text-secondary)' }}>
-            Hãy chọn một học phần có từ vựng hoặc quay lại thẻ ghi nhớ.
+            Hãy chọn một bộ từ có từ vựng hoặc quay lại thẻ ghi nhớ.
           </p>
           {showDeckSelector && (
             <div style={{ maxWidth: 420, margin: '16px auto', textAlign: 'left' }}>

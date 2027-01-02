@@ -64,7 +64,7 @@ test('TermsList hiển thị Stage + ngày ôn tiếp theo cho từng thẻ', ()
 test('LearnMode hiện cờ 1/2 khi thẻ đang học lại theo Two-Flag', () => {
   const src = readSrc('src/components/LearnMode.jsx');
   assert.match(src, /isRelearnHalfway/, 'LearnMode phải tính trạng thái học lại 1/2 từ masteryFlags + forgottenIds');
-  assert.match(src, /Đã thuộc 1\/2/, 'Phải hiện nhãn Đã thuộc 1/2 trên thẻ đang học lại');
+  assert.match(src, /Đúng 1\/2 lần/, 'Phải hiện nhãn Đúng 1/2 lần trên thẻ đang học lại');
   assert.match(src, /relearn-flag-badge/, 'Nhãn cờ dùng class riêng');
 });
 

@@ -143,7 +143,7 @@ export function useBackgroundImportQueue({
           const newCards = mapQuizletTermsToCards(importedTerms, `c-${Date.now()}`, parseCardTerm);
 
           const newSetId = 'set-' + Date.now();
-          const finalTitle = activeImportJob.customTitle || result.title || 'Học phần Quizlet mới';
+          const finalTitle = activeImportJob.customTitle || result.title || 'Bộ từ Quizlet mới';
           const singleQid = result.quizlet_id || extractQuizletId(activeImportJob.url);
           const newSet = {
             id: newSetId,
@@ -165,11 +165,11 @@ export function useBackgroundImportQueue({
 
           // Trigger Web Notification if allowed (dùng tag để tránh dồn ứ thông báo)
           sendQuizletNotification('🎉 Nhập Quizlet hoàn tất!', {
-            body: `Học phần "${finalTitle}" (${newCards.length} từ) đã sẵn sàng để học.`,
+            body: `Bộ từ "${finalTitle}" (${newCards.length} từ) đã sẵn sàng để học.`,
             tag: 'quizfast-single-import',
           });
 
-          // Tránh popup greeting chào hỏi đập vào mặt ngay sau khi vừa nạp học phần
+          // Tránh popup greeting chào hỏi đập vào mặt ngay sau khi vừa nạp bộ từ
           try {
             sessionStorage.setItem(greetingDismissedKey(currentUserRef.current?.id), 'true');
           } catch {}
@@ -363,7 +363,7 @@ export function useBackgroundImportQueue({
 
           if (!isRunAlive()) break;
 
-          const finalTitle = item.title || scrapedTitle || `Học phần ${i + 1}`;
+          const finalTitle = item.title || scrapedTitle || `Bộ từ ${i + 1}`;
           const newSetId = `set-${Date.now()}-${i}`;
           const newSet = {
             id: newSetId,

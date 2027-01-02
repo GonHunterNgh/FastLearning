@@ -11,7 +11,7 @@
       --border: #e3e6ef;
       --text: #1c2333;
       --muted: #4b556e;
-      --subtle: #7a8199;
+      --subtle: #5b6474;
       --brand: #e63329;
       --brand-hover: #cf281f;
       --blue: #4255ff;
@@ -150,13 +150,66 @@
       h1 { font-size: 22px; }
       .dl { width: 100%; justify-content: center; }
     }
+    .ext-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px 12px;
+      padding: 14px 20px;
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+    }
+    .ext-topbar-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 800;
+      font-size: 16px;
+      color: var(--text);
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    .ext-topbar-links {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px 12px;
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+    .ext-topbar-links a { color: var(--muted); text-decoration: none; white-space: nowrap; }
+    .ext-topbar-links a:hover { color: var(--brand); }
+    .ext-topbar-links .ext-home-cta {
+      padding: 6px 12px;
+      border-radius: 8px;
+      background: var(--brand);
+      color: #fff;
+    }
+    .ext-topbar-links .ext-home-cta:hover { background: var(--brand-hover); color: #fff; }
+    @media (max-width: 600px) {
+      .ext-topbar { padding: 10px 14px; gap: 8px; }
+      .ext-topbar-links { font-size: 12.5px; gap: 8px 10px; }
+      .ext-topbar-links .ext-home-cta { padding: 5px 10px; }
+    }
   </style>
 </head>
 <body>
+  <header class="ext-topbar">
+    <a class="ext-topbar-brand" href="/">
+      <img src="/favicon.svg" width="22" height="22" alt="QuizFast" />
+      <span>QuizFast</span>
+    </a>
+    <nav class="ext-topbar-links" aria-label="Điều hướng">
+      <a href="/">← Về trang chủ</a>
+      <a href="/home?tab=dictionary">Từ điển</a>
+      <a class="ext-home-cta" href="/home">Mở ứng dụng →</a>
+    </nav>
+  </header>
   <div class="wrap">
     <div class="pill">⚡ Mới ở v1.8.0: Giao diện đồng bộ QuizFast Light/Dark, chọn nơi lưu theo Thư mục → Bộ từ &amp; nút loa SVG</div>
     <h1 style="margin-top:10px">🧩 Tiện ích QuizFast — Tra từ &amp; Nhập Quizlet 1 chạm</h1>
-    <p>Bôi đen từ tiếng Anh ở <b>bất kỳ trang web nào</b> → bấm <b>Ctrl</b> (Windows) hoặc <b>Cmd</b> (Mac) để tra phiên âm, nghĩa Việt và lưu thẳng vào QuizFast. Đồng thời <b>nhập học phần Quizlet trực tiếp</b> nhanh gọn mà không cần copy thủ công.</p>
+    <p>Bôi đen từ tiếng Anh ở <b>bất kỳ trang web nào</b> → bấm <b>Ctrl</b> (Windows) hoặc <b>Cmd</b> (Mac) để tra phiên âm, nghĩa Việt và lưu thẳng vào QuizFast. Đồng thời <b>nhập bộ từ Quizlet trực tiếp</b> nhanh gọn mà không cần sao chép thủ công.</p>
 
     <div class="hero-actions">
       <a class="dl" href="/extension/quizfast-extension.zip?v=1.8.0" download>⬇ Tải extension (.zip) — v1.8.0</a>

@@ -129,7 +129,7 @@
 
       --text-main: #1a2a3a;
       --text-body: #3d4a5c;
-      --text-muted: #5b6474;
+      --text-muted: #475569;
 
       --shadow-sm: 0 2px 8px rgba(26, 42, 58, 0.04);
       --shadow-card: 0 12px 32px -4px rgba(26, 42, 58, 0.08), 0 4px 12px rgba(26, 42, 58, 0.03);
@@ -693,8 +693,9 @@
       font-size: 11px;
     }
     .stage-flip-hint {
-      color: #94a3b8;
+      color: #475569;
       font-weight: 600;
+      white-space: nowrap;
     }
 
     /* Back Face specifics */
@@ -1651,11 +1652,41 @@
     }
     .container, .public-header { position: relative; z-index: 1; }
     #spaceCat {
-      position: fixed; z-index: 500; cursor: pointer; user-select: none;
-      left: 0; top: 0;
-      transition: transform 3.2s cubic-bezier(.45,.05,.35,1);
+      position: fixed; z-index: 500; user-select: none;
+      left: auto; top: auto; right: 20px; bottom: 20px;
+      transition: transform 0.25s ease, opacity 0.2s ease;
       animation: cat-bob 2.4s ease-in-out infinite;
     }
+    #spaceCat.is-hidden { display: none !important; }
+    .popcat-trigger {
+      background: none;
+      border: none;
+      padding: 0;
+      margin: 0;
+      cursor: pointer;
+      display: block;
+    }
+    .popcat-close-btn {
+      position: absolute;
+      top: -10px;
+      left: -10px;
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      border: 1px solid rgba(15, 23, 42, 0.16);
+      background: rgba(255, 255, 255, 0.96);
+      color: #334155;
+      font-size: 13px;
+      font-weight: 800;
+      line-height: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.18);
+      z-index: 2;
+    }
+    .popcat-close-btn:hover { background: #f1f5f9; color: #0f172a; }
     @keyframes cat-bob {
       0%, 100% { margin-top: 0; }
       50% { margin-top: -12px; }
@@ -1714,9 +1745,12 @@
 </head>
 <body>
   <div class="space-grid" aria-hidden="true"></div>
-  <div id="spaceCat" title="Bấm Popcat meme xả stress!" role="button" tabindex="0">
+  <div id="spaceCat" class="popcat-dock">
     <div class="popcat-wrap">
-      <img id="popcatImg" src="/assets/popcat/popcat_closed.webp" alt="Popcat meme" width="70" height="82" style="display: block; pointer-events: none; filter: drop-shadow(0 8px 16px rgba(0,0,0,0.22)); transition: transform 0.08s ease;" onerror="this.onerror=null; this.src='/assets/popcat/popcat_closed.png';" />
+      <button type="button" id="popcatCloseBtn" class="popcat-close-btn" aria-label="Ẩn Popcat" title="Ẩn Popcat">✕</button>
+      <button type="button" id="popcatTrigger" class="popcat-trigger" title="Bấm Popcat meme xả stress!" aria-label="Bấm Popcat meme xả stress!">
+        <img id="popcatImg" src="/assets/popcat/popcat_closed.webp" alt="Popcat meme" width="70" height="82" style="display: block; pointer-events: none; filter: drop-shadow(0 8px 16px rgba(0,0,0,0.22)); transition: transform 0.08s ease;" onerror="this.onerror=null; this.src='/assets/popcat/popcat_closed.png';" />
+      </button>
       <span id="popcatCounter" class="popcat-counter">POP! 🐱</span>
     </div>
   </div>
@@ -1730,7 +1764,8 @@
       <ul class="nav-menu">
         <li><a href="#features">Phương pháp</a></li>
         <li><a href="#compare">So sánh</a></li>
-        <li><a href="#decks">4 Chế độ học</a></li>
+        <li><a href="#decks">5 Chế độ học</a></li>
+        <li><a href="/home?tab=dictionary">Từ điển</a></li>
       </ul>
 
       <div class="header-actions">
@@ -1749,7 +1784,8 @@
       <ul style="list-style: none; padding: 0; margin: 0 0 16px; display: flex; flex-direction: column; gap: 12px; font-size: 15px; font-weight: 600;">
         <li><a href="#features" onclick="toggleMobileNav()" style="color: var(--text-main); text-decoration: none;">Phương pháp</a></li>
         <li><a href="#compare" onclick="toggleMobileNav()" style="color: var(--text-main); text-decoration: none;">So sánh</a></li>
-        <li><a href="#decks" onclick="toggleMobileNav()" style="color: var(--text-main); text-decoration: none;">4 Chế độ học</a></li>
+        <li><a href="#decks" onclick="toggleMobileNav()" style="color: var(--text-main); text-decoration: none;">5 Chế độ học</a></li>
+        <li><a href="/home?tab=dictionary" onclick="toggleMobileNav()" style="color: var(--text-main); text-decoration: none;">Từ điển</a></li>
       </ul>
       <div style="display: flex;">
         <button class="btn-hero-primary" style="width: 100%; padding: 10px 16px; font-size: 14px; font-weight: 700; justify-content: center; border-radius: 999px;" onclick="toggleMobileNav(); openRegister();">
@@ -2222,8 +2258,10 @@
             <ul style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13px;">
               <li><a href="#features" style="color: var(--text-muted); text-decoration: none;">Phương pháp học</a></li>
               <li><a href="#compare" style="color: var(--text-muted); text-decoration: none;">So sánh tính năng</a></li>
-              <li><a href="#decks" style="color: var(--text-muted); text-decoration: none;">4 Chế độ học tập</a></li>
+              <li><a href="#decks" style="color: var(--text-muted); text-decoration: none;">5 Chế độ học tập</a></li>
+              <li><a href="/home?tab=dictionary" style="color: var(--text-muted); text-decoration: none;">Từ điển Anh–Việt</a></li>
               <li><a href="/extension/" style="color: var(--text-muted); text-decoration: none;">Tiện ích trình duyệt</a></li>
+              <li><a href="/home?tab=feedback" style="color: var(--text-muted); text-decoration: none;">Lỗi &amp; Góp ý</a></li>
             </ul>
           </div>
           <div>
@@ -2238,7 +2276,7 @@
       </div>
 
       <div style="border-top: 1px solid var(--border-subtle); padding-top: 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--text-muted);">
-        <div>© 2026 QuizFast. Dự án học tập phi thương mại.</div>
+        <div>© 2027 QuizFast. Dự án học tập phi thương mại.</div>
         <div style="display: flex; gap: 16px;">
           <span>Tuân thủ Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15</span>
         </div>
@@ -3250,49 +3288,31 @@
       els.forEach(function (el) { io.observe(el); });
     })();
 
-    // Popcat Meme bay ngẫu nhiên + POP! âm thanh + pháo sao
+    // Popcat Meme cố định góc dưới phải (không đè chữ/nút) + nút ẩn + POP! âm thanh
     (function () {
       var cat = document.getElementById('spaceCat');
       if (!cat) return;
+      try {
+        if (localStorage.getItem('quizfast_hide_popcat') === '1') {
+          cat.classList.add('is-hidden');
+          return;
+        }
+      } catch (_) {}
+      var closeBtn = document.getElementById('popcatCloseBtn');
+      if (closeBtn) {
+        closeBtn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          cat.classList.add('is-hidden');
+          try { localStorage.setItem('quizfast_hide_popcat', '1'); } catch (_) {}
+        });
+      }
+      var triggerBtn = document.getElementById('popcatTrigger') || cat;
       var popImg = document.getElementById('popcatImg');
       var counterEl = document.getElementById('popcatCounter');
       var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       var popCount = 0;
       var counterTimer = null;
       var closeTimer = null;
-
-      function hop() {
-        if (reduce) {
-          cat.style.transform = 'translate(84vw, 82vh)';
-          return;
-        }
-        var mobile = window.innerWidth <= 768;
-        var frame = document.querySelector('.stage-window-frame');
-        var catW = cat.offsetWidth || 70;
-        var catH = cat.offsetHeight || 82;
-        for (var tries = 0; tries < 10; tries++) {
-          var x = 4 + Math.random() * 88;
-          var y = mobile ? (76 + Math.random() * 14) : (8 + Math.random() * 78);
-          var px = x / 100 * window.innerWidth;
-          var py = y / 100 * window.innerHeight;
-          var blocked = false;
-          if (frame) {
-            var fr = frame.getBoundingClientRect();
-            if (fr.bottom > 0 && fr.top < window.innerHeight &&
-                px < fr.right && px + catW > fr.left && py < fr.bottom && py + catH > fr.top) {
-              blocked = true;
-            }
-          }
-          if (!blocked) {
-            var r = Math.round(Math.random() * 30 - 15);
-            cat.style.transform = 'translate(' + x + 'vw,' + y + 'vh) rotate(' + r + 'deg)';
-            return;
-          }
-        }
-        // Sau 10 lan van trung vung cam thi giu nguyen vi tri hien tai
-      }
-      hop();
-      setInterval(hop, 4800);
 
       function playPopSound() {
         try {
@@ -3385,26 +3405,9 @@
         }
       }
 
-      function curPos() {
-        var m = /translate\(([-\d.]+)vw,([-\d.]+)vh\)/.exec(cat.style.transform || '');
-        return m ? { x: +m[1], y: +m[2] } : { x: 46, y: 40 };
-      }
-
-      function farSpot(cur) {
-        var x = 46, y = 40;
-        for (var i = 0; i < 10; i++) {
-          x = Math.random() < 0.5 ? 3 + Math.random() * 25 : 72 + Math.random() * 24;
-          y = 8 + Math.random() * 70;
-          var dx = x - cur.x, dy = y - cur.y;
-          if (dx * dx + dy * dy > 625) break;
-        }
-        return { x: x, y: y };
-      }
-
       var transTimer1 = null;
-      var transTimer2 = null;
 
-      function pop(e) {
+      function pop() {
         popCount++;
         playPopSound();
 
@@ -3437,25 +3440,17 @@
           }
         }, 180);
 
-        var to = farSpot(curPos());
-        var rot = Math.round(Math.random() * 20 - 10);
-        clearTimeout(transTimer1);
-        clearTimeout(transTimer2);
-        cat.style.transitionDuration = '0.45s';
-        cat.style.transform = 'translate(' + to.x + 'vw,' + to.y + 'vh) rotate(' + rot + 'deg) scale(1.15)';
-        transTimer1 = setTimeout(function () {
-          cat.style.transform = 'translate(' + to.x + 'vw,' + to.y + 'vh) rotate(' + rot + 'deg) scale(1)';
-          transTimer2 = setTimeout(function () { cat.style.transitionDuration = ''; }, 450);
-        }, 400);
+        if (!reduce) {
+          var rot = Math.round(Math.random() * 16 - 8);
+          clearTimeout(transTimer1);
+          cat.style.transform = 'scale(1.16) rotate(' + rot + 'deg)';
+          transTimer1 = setTimeout(function () {
+            cat.style.transform = '';
+          }, 220);
+        }
       }
 
-      cat.addEventListener('click', pop);
-      cat.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          pop(e);
-        }
-      });
+      triggerBtn.addEventListener('click', pop);
     })();
 
     function toggleMobileNav() {

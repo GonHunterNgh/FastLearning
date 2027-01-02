@@ -953,9 +953,12 @@
 }
 
 .catalog-continue-card .catalog-card-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  padding: 0;
+  white-space: normal;
 }
 
 .catalog-continue-foot {
@@ -1099,7 +1102,7 @@
 
 .catalog-card-actions {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: center;
   gap: 8px;
   margin-top: auto;
@@ -1109,6 +1112,8 @@
 .catalog-card-actions .btn {
   min-width: 0;
   width: 100%;
+  padding-inline: 8px;
+  font-size: 12.5px;
   justify-content: center;
 }
 

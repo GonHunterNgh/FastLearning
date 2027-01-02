@@ -96,8 +96,6 @@ export default function WorkspaceSidebar({
       >
         {/* Primary Navigation — 4 core workspace features */}
         <nav className="quizlet-sidebar-group quizlet-sidebar-nav" aria-label="Điều hướng không gian học tập">
-          <div className="quizlet-sidebar-heading">KHÁM PHÁ &amp; HỌC TẬP</div>
-
           <button
             type="button"
             data-tour="nav-catalog"
@@ -106,7 +104,7 @@ export default function WorkspaceSidebar({
             onClick={() => onSwitchTab?.('catalog')}
           >
             <BookOpen size={17} strokeWidth={1.85} aria-hidden="true" />
-            <span className="quizlet-sidebar-folder-name">Kho từ vựng có sẵn</span>
+            <span className="quizlet-sidebar-folder-name">Kho từ vựng</span>
             {catalogCount > 0 && (
               <span className="quizlet-sidebar-folder-count">{catalogCount}</span>
             )}
@@ -115,9 +113,10 @@ export default function WorkspaceSidebar({
           <button
             type="button"
             data-tour="nav-my-sets"
-            className={`quizlet-sidebar-item quizlet-sidebar-nav-item ${isMySetsView ? 'active' : ''}`}
-            aria-current={isMySetsView ? 'page' : undefined}
-            onClick={() => onSwitchTab?.('my_sets')}
+            className={`quizlet-sidebar-item quizlet-sidebar-nav-item ${isMySetsView && !activeFolderId ? 'active' : ''}`}
+            aria-current={isMySetsView && !activeFolderId ? 'page' : undefined}
+            onClick={handleSelectAllSets}
+            title="Xem tất cả bộ từ của tôi"
           >
             <Layers size={17} strokeWidth={1.85} aria-hidden="true" />
             <span className="quizlet-sidebar-folder-name">Bộ từ của tôi</span>
@@ -154,15 +153,16 @@ export default function WorkspaceSidebar({
             {/* User Folders Section */}
             <div className="quizlet-sidebar-group">
               <div className="quizlet-sidebar-heading lib-sidebar-heading-row">
-                <span>THƯ MỤC CỦA BẠN</span>
+                <span>Thư mục</span>
                 <button
                   type="button"
                   className="btn btn-ghost btn-xs lib-sidebar-add-btn"
                   onClick={() => setIsCreating((v) => !v)}
                   title="Tạo thư mục mới"
                   aria-label="Tạo thư mục mới"
+                  style={{ minWidth: 36, minHeight: 36 }}
                 >
-                  <Plus size={14} />
+                  <Plus size={15} />
                 </button>
               </div>
 
@@ -192,22 +192,9 @@ export default function WorkspaceSidebar({
                 </form>
               )}
 
-              <div className={`quizlet-sidebar-item-row ${isMySetsView && !activeFolderId ? 'folder-active' : ''}`}>
-                <button
-                  type="button"
-                  className={`quizlet-sidebar-item ${isMySetsView && !activeFolderId ? 'folder-active' : ''}`}
-                  onClick={handleSelectAllSets}
-                  title="Xem tất cả học phần của bạn"
-                >
-                  <Layers size={16} strokeWidth={1.85} aria-hidden="true" />
-                  <span className="quizlet-sidebar-folder-name">Tất cả học phần</span>
-                  <span className="quizlet-sidebar-folder-count">{sets.length}</span>
-                </button>
-              </div>
-
               {folders.length === 0 && (
                 <div className="lib-sidebar-empty-hint">
-                  Bạn chưa có thư mục nào. Hãy tạo thư mục đầu tiên để sắp xếp học phần!
+                  Bạn chưa có thư mục nào. Bấm dấu + ở trên để tạo thư mục sắp xếp bộ từ.
                 </div>
               )}
 
@@ -280,14 +267,6 @@ export default function WorkspaceSidebar({
                 );
               })}
 
-              <button
-                type="button"
-                className="quizlet-sidebar-item quizlet-sidebar-new-folder"
-                onClick={() => setIsCreating((v) => !v)}
-              >
-                <Plus size={16} strokeWidth={1.85} aria-hidden="true" />
-                <span>Thư mục mới</span>
-              </button>
             </div>
           </>
         )}

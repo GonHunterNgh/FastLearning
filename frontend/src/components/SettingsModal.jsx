@@ -45,6 +45,8 @@ export default function SettingsModal({
   onRestoreBackup,
   onRestoreSets,
   onSaveSettings,
+  onOpenHelp,
+  onOpenOnboardingGuide,
   currentUser: propUser,
 }) {
   const currentUser = propUser || (() => {
@@ -244,7 +246,7 @@ export default function SettingsModal({
   const handleSlotTimeChange = (index, val) => {
     if (!val) return;
     if (SYSTEM_FIXED_REMINDER_TIMES.includes(val)) {
-      setPushMsg(`⚠️ Khung giờ ${val} là giờ cố định của hệ thống. Vui lòng chọn giờ khác.`);
+      setPushMsg(`⚠️ Khung giờ ${val} đã được đặt sẵn. Vui lòng chọn giờ khác.`);
       return;
     }
     const currentList = latestReminderTimesRef.current || reminderTimes;
@@ -377,11 +379,11 @@ export default function SettingsModal({
       if (typeof audioEngine.clearCaches === 'function') {
         audioEngine.clearCaches();
       }
-      setCacheClearMsg('✅ Đã xoá sạch bộ nhớ đệm thành công.');
-      toast('Đã xoá bộ nhớ đệm thành công', { type: 'success' });
+      setCacheClearMsg('✅ Đã xoá âm thanh đã lưu.');
+      toast('Đã xoá âm thanh đã lưu', { type: 'success' });
       await refreshStats();
     } catch (err) {
-      setCacheClearMsg('❌ Lỗi khi xoá bộ nhớ đệm: ' + (err.message || String(err)));
+      setCacheClearMsg('❌ Không thể xoá âm thanh đã lưu. Vui lòng thử lại.');
     } finally {
       setIsClearingCache(false);
     }
@@ -490,7 +492,7 @@ export default function SettingsModal({
 
   const handleExportAnki = () => {
     if (!selectedExportSet) {
-      toast('Chưa chọn học phần để xuất!', { type: 'error' });
+      toast('Chưa chọn bộ từ để xuất!', { type: 'error' });
       return;
     }
     const tsv = exportToAnkiTSV(selectedExportSet);
@@ -500,7 +502,7 @@ export default function SettingsModal({
 
   const handleExportCSV = () => {
     if (!selectedExportSet) {
-      toast('Chưa chọn học phần để xuất!', { type: 'error' });
+      toast('Chưa chọn bộ từ để xuất!', { type: 'error' });
       return;
     }
     const csv = exportToCSV(selectedExportSet);
@@ -550,7 +552,7 @@ export default function SettingsModal({
         } else if (onRestoreSets) {
           onRestoreSets(backupData.sets);
         }
-        toast(`Đã khôi phục thành công ${backupData.sets.length} học phần!`, { type: 'success' });
+        toast(`Đã khôi phục thành công ${backupData.sets.length} bộ từ!`, { type: 'success' });
         handleModalClose();
       } catch (err) {
         toast('Không thể đọc file: ' + err.message, { type: 'error' });
@@ -592,15 +594,15 @@ export default function SettingsModal({
               style={{ width: '100%', minWidth: 0, minHeight: 44, boxSizing: 'border-box' }}
             />
             <p id="daily-new-limit-help" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-              Áp dụng cho toàn bộ học phần; không giới hạn từ ôn và học tự do.
+              Áp dụng cho toàn bộ bộ từ; không giới hạn từ ôn và học tự do.
             </p>
             {preferenceError && <p id="daily-new-limit-error" role="alert">{preferenceError}</p>}
           </div>
-          {/* 1. Giọng đọc */}
+          {/* Giọng đọc */}
           <div style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
               <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
-                1. Giọng đọc
+                Giọng đọc
               </h3>
             </div>
 
@@ -622,7 +624,7 @@ export default function SettingsModal({
 
             <div className="form-group" style={{ gap: 4, marginBottom: 10 }}>
               <label className="form-label" style={{ fontSize: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span>Sắc thái phát âm (Emotion)</span>
+                <span>Sắc thái phát âm</span>
                 <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 'normal' }}>
                   {STUDIO_EMOTIONS.find((e) => e.id === (settings.voiceEmotion || DEFAULT_VOICE_EMOTION))?.description}
                 </span>
@@ -653,7 +655,7 @@ export default function SettingsModal({
 
             {/* Cache stats */}
             <div style={{ marginTop: 8, padding: '8px 10px', borderRadius: 6, background: 'var(--bg-secondary)', fontSize: 11, color: 'var(--text-secondary)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span>📦 Dữ liệu đã lưu: <strong style={{ color: 'var(--text-primary)' }}>{audioStats.count} từ</strong></span>
+              <span>Âm thanh đã lưu trên máy: <strong style={{ color: 'var(--text-primary)' }}>{audioStats.count} từ</strong></span>
             </div>
 
             {/* Clear cache button */}
@@ -665,7 +667,7 @@ export default function SettingsModal({
                 onClick={handleClearCache}
                 disabled={isClearingCache}
               >
-                <span>{isClearingCache ? 'Đang xoá...' : '🗑 Xoá bộ nhớ đệm'}</span>
+                <span>{isClearingCache ? 'Đang xoá...' : 'Xoá âm thanh đã lưu'}</span>
               </button>
             </div>
 
@@ -711,7 +713,7 @@ export default function SettingsModal({
                     cursor: 'pointer',
                     boxShadow: '0 2px 8px rgba(66, 85, 255, 0.35)',
                   }}
-                  title="Cài đặt QuizFast lên thiết bị (PWA)"
+                  title="Cài đặt QuizFast lên thiết bị"
                 >
                   <Download size={14} />
                   <span>Cài đặt ngay</span>
@@ -720,15 +722,15 @@ export default function SettingsModal({
             </div>
           </div>
 
-          {/* 2. Mặt thẻ hiển thị */}
+          {/* Mặt thẻ & Ví dụ */}
           <div style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
             <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 8 }}>
-              2. Mặt thẻ hiển thị & Câu ví dụ
+              Mặt thẻ &amp; Câu ví dụ
             </h3>
 
             <div className="form-group" style={{ gap: 4, marginBottom: 10 }}>
               <label className="form-label" style={{ fontSize: 11 }}>
-                Mặt xuất hiện đầu tiên:
+                Mặt xuất hiện đầu tiên
               </label>
               <select
                 className="form-input"
@@ -743,7 +745,7 @@ export default function SettingsModal({
 
             <div className="form-group" style={{ gap: 4 }}>
               <label className="form-label" style={{ fontSize: 11 }}>
-                Vị trí hiển thị câu ví dụ (Example):
+                Vị trí câu ví dụ
               </label>
               <select
                 className="form-input"
@@ -751,181 +753,161 @@ export default function SettingsModal({
                 onChange={(e) => handleChange('examplePlacement', e.target.value)}
                 style={{ fontSize: 13, padding: '7px 34px 7px 10px' }}
               >
-                <option value="back_only">Chỉ hiển thị ở mặt sau (Mặc định)</option>
-                <option value="both">Hiển thị ở cả mặt trước & mặt sau</option>
+                <option value="back_only">Chỉ ở mặt sau (Mặc định)</option>
+                <option value="both">Cả mặt trước &amp; mặt sau</option>
               </select>
-              <span style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>
-                Giúp mặt trước thoáng mắt, tập trung ghi nhớ từ vựng cốt lõi trước khi lật.
-              </span>
             </div>
           </div>
 
-          {/* 3. Xuất & Sao lưu */}
+          {/* Sao lưu & Xuất dữ liệu */}
           <div style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
             <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 8 }}>
-              3. Xuất & Sao lưu
+              Sao lưu &amp; Dữ liệu
             </h3>
 
-            <div className="form-group" style={{ marginBottom: 8, gap: 4 }}>
-              <label className="form-label" style={{ fontSize: 11 }}>
-                Bộ từ:
+            <div style={{ display: 'flex', gap: 8, marginBottom: 6 }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ flex: 1, fontSize: 12, padding: '7px 10px' }}
+                onClick={handleExportFullJSON}
+              >
+                <span>Sao lưu dữ liệu</span>
+              </button>
+
+              <label
+                className="btn btn-secondary"
+                style={{ flex: 1, cursor: 'pointer', textAlign: 'center', fontSize: 12, padding: '7px 10px' }}
+              >
+                <span>Khôi phục từ tệp</span>
+                <input
+                  type="file"
+                  accept=".json"
+                  style={{ display: 'none' }}
+                  onChange={handleImportJson}
+                />
               </label>
-              <select
-                className="form-input"
-                value={exportTargetSetId}
-                onChange={(e) => setExportTargetSetId(e.target.value)}
-                style={{ fontSize: 12, padding: '6px 32px 6px 8px' }}
-              >
-                {sets.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.title} ({s.cards?.length || 0} thẻ)
-                  </option>
-                ))}
-              </select>
             </div>
+            <p style={{ fontSize: 11, color: 'var(--text-secondary)', margin: '0 0 10px' }}>
+              Tải tệp JSON để dự phòng. Khôi phục từ tệp sẽ ghi đè danh sách bộ từ hiện tại.
+            </p>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '7px 10px' }}
-                onClick={handleExportAnki}
-                title="Xuất file Anki (.txt)"
-              >
-                <span style={{ fontWeight: 600, fontSize: 12 }}>Xuất Anki</span>
-              </button>
+            <details style={{ borderTop: '1px solid var(--border-color)', paddingTop: 8 }}>
+              <summary style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', cursor: 'pointer', userSelect: 'none' }}>
+                Xuất sang Anki / Excel (CSV)
+              </summary>
+              <div style={{ marginTop: 10 }}>
+                <div className="form-group" style={{ marginBottom: 8, gap: 4 }}>
+                  <label className="form-label" style={{ fontSize: 11 }}>
+                    Bộ từ
+                  </label>
+                  <select
+                    className="form-input"
+                    value={exportTargetSetId}
+                    onChange={(e) => setExportTargetSetId(e.target.value)}
+                    style={{ fontSize: 12, padding: '6px 32px 6px 8px' }}
+                  >
+                    {sets.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.title} ({s.cards?.length || 0} thẻ)
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-              <button
-                type="button"
-                className="btn btn-secondary"
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '7px 10px' }}
-                onClick={handleExportCSV}
-                title="Xuất file CSV (.csv)"
-              >
-                <span style={{ fontWeight: 600, fontSize: 12 }}>Xuất Excel (CSV)</span>
-              </button>
-            </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 10 }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '7px 10px' }}
+                    onClick={handleExportAnki}
+                    title="Xuất file Anki (.txt)"
+                  >
+                    <span style={{ fontWeight: 600, fontSize: 12 }}>Xuất Anki</span>
+                  </button>
 
-            {/* Xuất thư mục (CSV) */}
-            <div className="form-group" style={{ marginBottom: 8, borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 10 }}>
-              <label className="form-label" style={{ fontSize: 12 }}>Chọn thư mục để xuất</label>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <select
-                  className="form-input"
-                  value={exportTargetFolderId || folders[0]?.id || ''}
-                  onChange={(e) => setExportTargetFolderId(e.target.value)}
-                  style={{ fontSize: 12, padding: '6px 32px 6px 8px', flex: '1 1 180px' }}
-                  disabled={folders.length === 0}
-                >
-                  {folders.length === 0 ? (
-                    <option value="">(Chưa có thư mục nào)</option>
-                  ) : (
-                    folders.map((f) => {
-                      const count = (f.setIds || []).filter((id) => sets.some((s) => s.id === id)).length;
-                      return (
-                        <option key={f.id} value={f.id}>
-                          📁 {f.name} ({count} học phần)
-                        </option>
-                      );
-                    })
-                  )}
-                </select>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '7px 12px', whiteSpace: 'nowrap', flex: '0 0 auto' }}
-                  onClick={handleExportFolderCSV}
-                  disabled={folders.length === 0}
-                  title="Xuất toàn bộ học phần trong thư mục ra 1 file CSV"
-                >
-                  <span style={{ fontWeight: 600, fontSize: 12 }}>Xuất thư mục (CSV)</span>
-                </button>
-              </div>
-            </div>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '7px 10px' }}
+                    onClick={handleExportCSV}
+                    title="Xuất file CSV (.csv)"
+                  >
+                    <span style={{ fontWeight: 600, fontSize: 12 }}>Xuất Excel (CSV)</span>
+                  </button>
+                </div>
 
-            <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 8 }}>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  style={{ flex: 1, fontSize: 12, padding: '7px 10px' }}
-                  onClick={handleExportFullJSON}
-                >
-                  <span>Sao lưu (JSON)</span>
-                </button>
-
-                <label
-                  className="btn btn-secondary"
-                  style={{ flex: 1, cursor: 'pointer', textAlign: 'center', fontSize: 12, padding: '7px 10px' }}
-                >
-                  <span>Khôi phục (JSON)</span>
-                  <input
-                    type="file"
-                    accept=".json"
-                    style={{ display: 'none' }}
-                    onChange={handleImportJson}
-                  />
-                </label>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label" style={{ fontSize: 11 }}>Xuất cả thư mục</label>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <select
+                      className="form-input"
+                      value={exportTargetFolderId || folders[0]?.id || ''}
+                      onChange={(e) => setExportTargetFolderId(e.target.value)}
+                      style={{ fontSize: 12, padding: '6px 32px 6px 8px', flex: '1 1 180px' }}
+                      disabled={folders.length === 0}
+                    >
+                      {folders.length === 0 ? (
+                        <option value="">(Chưa có thư mục nào)</option>
+                      ) : (
+                        folders.map((f) => {
+                          const count = (f.setIds || []).filter((id) => sets.some((s) => s.id === id)).length;
+                          return (
+                            <option key={f.id} value={f.id}>
+                              {f.name} ({count} bộ từ)
+                            </option>
+                          );
+                        })
+                      )}
+                    </select>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '7px 12px', whiteSpace: 'nowrap', flex: '0 0 auto' }}
+                      onClick={handleExportFolderCSV}
+                      disabled={folders.length === 0}
+                      title="Xuất toàn bộ bộ từ trong thư mục ra 1 file CSV"
+                    >
+                      <span style={{ fontWeight: 600, fontSize: 12 }}>Xuất thư mục (CSV)</span>
+                    </button>
+                  </div>
+                </div>
               </div>
-            </div>
-
-            </div>
-
-          {/* 4. Cẩm nang phím tắt */}
-          <div style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', marginTop: 10 }}>
-            <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span>⌨</span> 4. Cẩm nang phím tắt
-            </h3>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '8px 16px', fontSize: 12 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', borderBottom: '1px solid var(--border-color)' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Lật thẻ</span>
-                <span><kbd className="kbd" style={{ padding: '2px 6px', fontSize: 11, background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 4 }}>Space</kbd></span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', borderBottom: '1px solid var(--border-color)' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Chưa thuộc</span>
-                <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
-                  <kbd className="kbd" style={{ padding: '2px 6px', fontSize: 11, background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 4 }}>1</kbd>
-                  <span style={{ fontSize: 10, color: 'var(--text-secondary)' }}>hoặc</span>
-                  <kbd className="kbd" style={{ padding: '2px 6px', fontSize: 11, background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 4 }}>←</kbd>
-                </span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', borderBottom: '1px solid var(--border-color)' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Thuộc</span>
-                <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
-                  <kbd className="kbd" style={{ padding: '2px 6px', fontSize: 11, background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 4 }}>2</kbd>
-                  <span style={{ fontSize: 10, color: 'var(--text-secondary)' }}>hoặc</span>
-                  <kbd className="kbd" style={{ padding: '2px 6px', fontSize: 11, background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 4 }}>→</kbd>
-                </span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', borderBottom: '1px solid var(--border-color)' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Hoàn tác</span>
-                <span><kbd className="kbd" style={{ padding: '2px 6px', fontSize: 11, background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 4 }}>Ctrl+Z</kbd></span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', borderBottom: '1px solid var(--border-color)' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Nghe phát âm từ</span>
-                <span><kbd className="kbd" style={{ padding: '2px 6px', fontSize: 11, background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 4 }}>S</kbd></span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', borderBottom: '1px solid var(--border-color)' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Nghe câu ví dụ</span>
-                <span><kbd className="kbd" style={{ padding: '2px 6px', fontSize: 11, background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 4 }}>E</kbd></span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', borderBottom: '1px solid var(--border-color)' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Đánh dấu sao</span>
-                <span><kbd className="kbd" style={{ padding: '2px 6px', fontSize: 11, background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 4 }}>X</kbd></span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', borderBottom: '1px solid var(--border-color)' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Toàn màn hình</span>
-                <span><kbd className="kbd" style={{ padding: '2px 6px', fontSize: 11, background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 4 }}>F</kbd></span>
-              </div>
-            </div>
+            </details>
           </div>
 
-          {/* 5. Nhắc học mỗi ngày */}
+          {/* Liên kết nhanh: Phím tắt & Đổi mục tiêu (đóng Settings trước khi mở, tránh chồng modal) */}
+          {(typeof onOpenHelp === 'function' || typeof onOpenOnboardingGuide === 'function') && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              {typeof onOpenHelp === 'function' && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ flex: '1 1 160px', fontSize: 12.5, padding: '8px 12px' }}
+                  onClick={onOpenHelp}
+                >
+                  Xem phím tắt &amp; Hướng dẫn
+                </button>
+              )}
+              {typeof onOpenOnboardingGuide === 'function' && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ flex: '1 1 160px', fontSize: 12.5, padding: '8px 12px' }}
+                  onClick={() => onOpenOnboardingGuide('goal')}
+                >
+                  Đổi mục tiêu học
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Nhắc học mỗi ngày */}
           <div className="push-mobile-only" style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', marginTop: 10 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
               <div>
                 <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>
-                  🔔 5. Nhắc học mỗi ngày
+                  Nhắc học mỗi ngày
                 </div>
                 <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>
                   Tới giờ học, app tự nhắc trên điện thoại.
@@ -1065,12 +1047,12 @@ export default function SettingsModal({
             )}
           </div>
 
-          {/* 6. Tài khoản & Dữ liệu cá nhân (Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP) */}
+          {/* Tài khoản & Dữ liệu cá nhân (Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP) */}
           {currentUser && (
             <div style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', marginTop: 10 }}>
               <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
                 <UserCheck size={16} color="var(--accent-blue)" />
-                <span>6. Tài khoản &amp; Dữ liệu cá nhân</span>
+                <span>Tài khoản &amp; Pháp lý</span>
               </div>
               
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 10px', background: 'var(--bg-secondary)', borderRadius: 'var(--radius-sm)', marginBottom: 10 }}>
@@ -1091,7 +1073,7 @@ export default function SettingsModal({
                     {currentUser.full_name || currentUser.username}
                   </div>
                   <div style={{ fontSize: 11, color: 'var(--text-secondary)', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
-                    {currentUser.email || `@${currentUser.username}`} • Quyền: {currentUser.role === 'admin' ? 'Quản trị viên' : 'Học viên'}
+                    {currentUser.email || `@${currentUser.username}`}{currentUser.role === 'admin' ? ' · Quản trị viên' : ''}
                   </div>
                 </div>
               </div>

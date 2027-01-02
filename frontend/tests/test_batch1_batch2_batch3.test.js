@@ -98,7 +98,7 @@ test('Batch 3 (L1): Popcat sound must play meow audio instead of pop.mp3', () =>
 test('Batch 3 (L2): Landing page must include standard footer and valid section links', () => {
   const html = fs.readFileSync(path.join(PUB_DIR, 'landing-quizfast-public.html'), 'utf-8');
   assert.ok(html.includes('class="public-footer"'), 'Landing page must render public-footer');
-  assert.ok(html.includes('4 Chế độ học'), 'Landing nav must use valid 4 Chế độ học link');
+  assert.ok(html.includes('5 Chế độ học'), 'Landing nav must use valid 5 Chế độ học link');
 });
 
 test('Batch 3 (E4): Landing page must provide mobile hamburger navigation', () => {

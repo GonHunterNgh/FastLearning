@@ -1147,7 +1147,7 @@ export default function AdminModal({
                         </span>
                       </div>
                       <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                        {u.sets_count} học phần đã lưu
+                        {u.sets_count} bộ từ đã lưu
                       </span>
                     </div>
 

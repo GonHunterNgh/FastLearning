@@ -100,10 +100,13 @@ def test_push_subscribe_requires_auth():
 
 def test_display_name_strips_html_tags():
     assert _sanitize_display_name("<img src=x onerror=alert(1)>Alice<b>!</b>") == "Alice!"
+    assert _sanitize_display_name("<<b>Alice</b>") == "Alice"
+    assert _sanitize_display_name("<<>>") == ""
 
 
-def test_extension_import_populates_quizlet_cache():
-    _uid, token = _create_approved_user("sec_ext_cache_user")
+def test_extension_import_populates_quizlet_cache_without_overwriting_existing():
+    _uid_a, token_a = _create_approved_user("sec_ext_cache_user")
+    _uid_b, token_b = _create_approved_user("sec_ext_cache_user_b")
     qid = "987654321"
     db = SessionLocal()
     try:
@@ -114,7 +117,7 @@ def test_extension_import_populates_quizlet_cache():
 
     res = client.post(
         "/api/extension/import-set",
-        headers={"Authorization": f"Bearer {token}"},
+        headers={"Authorization": f"Bearer {token_a}"},
         json={
             "title": "Cached From Extension",
             "source_url": f"https://quizlet.com/{qid}/cached-from-extension-flash-cards/",
@@ -122,10 +125,66 @@ def test_extension_import_populates_quizlet_cache():
         },
     )
     assert res.status_code == 200
+
+    # User B must NOT be able to poison/overwrite an existing QuizletCache entry
+    res_b = client.post(
+        "/api/extension/import-set",
+        headers={"Authorization": f"Bearer {token_b}"},
+        json={
+            "title": "Poisoned Title",
+            "source_url": f"https://quizlet.com/{qid}/cached-from-extension-flash-cards/",
+            "cards": [
+                {"term": "spam1", "definition": "ads1"},
+                {"term": "spam2", "definition": "ads2"},
+            ],
+        },
+    )
+    assert res_b.status_code == 200
     db = SessionLocal()
     try:
+        import json as _json
         cached = db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).first()
         assert cached is not None
         assert cached.title == "Cached From Extension"
+        terms = _json.loads(cached.terms)
+        assert len(terms) == 1
+        assert terms[0]["term"] == "apple"
+        assert terms[0]["definition"] == "quả táo"
     finally:
         db.close()
+
+
+def test_extension_import_logs_warning_when_cache_write_fails(caplog):
+    import logging
+    from unittest.mock import patch
+
+    _uid, token = _create_approved_user("sec_ext_cache_err")
+    with (
+        caplog.at_level(logging.WARNING, logger="routes.extension_routes"),
+        patch("services.quizlet_scraper.save_cached_quizlet_set", side_effect=RuntimeError("db down")),
+    ):
+        res = client.post(
+            "/api/extension/import-set",
+            headers={"Authorization": f"Bearer {token}"},
+            json={
+                "title": "Still Succeeds",
+                "source_url": "https://quizlet.com/555666777/test-flash-cards/",
+                "cards": [{"term": "pear", "definition": "quả lê"}],
+            },
+        )
+    assert res.status_code == 200
+    assert any("Failed to populate QuizletCache" in rec.message for rec in caplog.records)
+
+
+def test_import_enqueue_rejects_bypass_cache():
+    _uid, token = _create_approved_user("sec_bypass_cache_user")
+    res = client.post(
+        "/api/import-quizlet/enqueue",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "url": "https://quizlet.com/987654321/cached-from-extension-flash-cards/",
+            "bypass_cache": True,
+        },
+    )
+    assert res.status_code == 400
+    assert "Extension" in res.json().get("detail", "")

@@ -48,11 +48,11 @@ export default function DeleteFolderModal({
         </div>
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
-            Chọn các học phần muốn chuyển sang thư mục khác. Những học phần không chọn sẽ ở lại (không thuộc thư mục nào) trừ khi bạn xóa hết.
+            Chọn các bộ từ muốn chuyển sang thư mục khác. Những bộ từ không chọn sẽ ở lại (không thuộc thư mục nào) trừ khi bạn xóa hết.
           </p>
 
           {setsInFolder.length === 0 ? (
-            <div style={{ color: 'var(--text-secondary)', fontSize: 13 }}>Thư mục này không có học phần nào.</div>
+            <div style={{ color: 'var(--text-secondary)', fontSize: 13 }}>Thư mục này không có bộ từ nào.</div>
           ) : (
             <>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

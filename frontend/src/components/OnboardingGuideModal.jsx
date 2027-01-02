@@ -30,97 +30,101 @@ const TOUR_STEPS = [
     id: 'nav-catalog',
     target: 'nav-catalog',
     icon: BookOpen,
-    badge: 'Bước 1 / 7 · Khám phá',
-    title: 'Kho từ vựng có sẵn & Lộ trình đề xuất',
-    mobileHint: 'Nằm trong thanh điều hướng (hoặc nút ☰ góc trên trái trên điện thoại)',
+    badge: 'Bước 1 / 6 · Khám phá',
+    title: 'Kho từ vựng & Lộ trình đề xuất',
+    mobileHint: 'Chọn tab "Kho từ" ở thanh dưới cùng',
     description:
-      'Tại đây có sẵn 6 kho từ chuẩn hóa (1000 & 3000 từ thiết yếu, TOEIC 50 bài, TOEIC Core TSL, IELTS Học thuật NAWL và 24 chủ đề IELTS). Ngay đầu trang sẽ hiển thị lộ trình và bộ từ đề xuất đúng theo mục tiêu bạn vừa chọn.',
+      'Gồm 6 kho từ chuẩn hóa (1000 & 3000 từ thiết yếu, TOEIC và IELTS). Chọn bất kỳ bộ từ nào để xem trước và bắt đầu học ngay.',
     tips: [
-      'Bấm vào bất kỳ bộ từ nào để xem trước danh sách từ, nghe thử phát âm rồi bấm "Học bộ này ngay".',
-      'Tiến độ học được đồng bộ xuyên suốt các bộ từ dùng chung từ vựng.',
+      'Tiến độ học được giữ xuyên suốt các bộ từ dùng chung từ vựng.',
     ],
   },
   {
     id: 'nav-my-sets',
     target: 'nav-my-sets',
     icon: Layers,
-    badge: 'Bước 2 / 7 · Cá nhân hóa',
-    title: 'Bộ từ của tôi & Thư mục học tập',
-    mobileHint: 'Chọn tab "Bộ từ của tôi" trong thanh điều hướng',
+    badge: 'Bước 2 / 6 · Bộ từ của tôi',
+    title: 'Bộ từ của tôi & Thư mục',
+    mobileHint: 'Chọn tab "Bộ của tôi" ở thanh dưới cùng',
     description:
-      'Tất cả bộ từ bạn tự tạo, nhập từ Quizlet/Excel hoặc nhân bản từ kho đều nằm gọn ở đây. Bạn có thể chia vào từng Thư mục riêng (ví dụ: IELTS Reading, Từ vựng trên lớp) để quản lý ngăn nắp.',
+      'Tất cả bộ từ bạn tự tạo, nhập từ Quizlet/Excel hoặc lưu từ kho đều nằm gọn ở đây. Chia theo Thư mục để quản lý dễ hơn.',
     tips: [
-      'Dữ liệu bộ từ và tiến độ SRS của bạn luôn được lưu an toàn và đồng bộ theo tài khoản.',
-      'Mở lại giữa chừng sẽ học tiếp đúng thẻ đang dở, không bị mất tiến độ.',
+      'Mở lại giữa chừng sẽ học tiếp đúng thẻ đang dở.',
     ],
   },
   {
     id: 'nav-dictionary',
     target: 'nav-dictionary',
     icon: BookA,
-    badge: 'Bước 3 / 7 · Tra cứu nhanh',
-    title: 'Từ điển thông minh kèm phát âm',
-    mobileHint: 'Chọn tab "Từ điển" trong thanh điều hướng',
+    badge: 'Bước 3 / 6 · Tra cứu',
+    title: 'Từ điển kèm phát âm',
+    mobileHint: 'Chọn tab "Từ điển" ở thanh dưới cùng',
     description:
-      'Gõ bất kỳ từ tiếng Anh nào để tra nghĩa chuẩn, từ loại (POS), phiên âm IPA, câu ví dụ song ngữ và nghe phát âm bản xứ tức thì.',
+      'Gõ từ tiếng Anh để tra nghĩa, loại từ, phiên âm IPA, câu ví dụ song ngữ và nghe phát âm Anh–Mỹ / Anh–Anh.',
     tips: [
-      'Bấm "Lưu vào bộ từ" ngay trong kết quả tra cứu để đưa từ mới vào danh sách ôn tập.',
+      'Bấm "Lưu vào bộ từ" ngay trên kết quả để đưa từ vào danh sách ôn.',
     ],
   },
   {
     id: 'create-set',
     target: 'create-set',
     icon: PlusCircle,
-    badge: 'Bước 4 / 7 · Tạo & Nhập từ',
-    title: 'Tạo bộ từ mới hoặc Nhập 1 chạm',
-    mobileHint: 'Nút "+ Tạo từ vựng" ngay khung đầu trang hoặc nút "+ Tạo mới" trên thanh trên cùng',
+    badge: 'Bước 4 / 6 · Tạo & Nhập',
+    title: 'Tạo bộ từ mới hoặc Nhập từ',
+    mobileHint: 'Bấm nút "+ Tạo" trên thanh trên cùng (máy tính) hoặc thanh dưới cùng (điện thoại)',
     description:
-      'Tự gõ danh sách từ của riêng bạn (AI hỗ trợ điền phiên âm IPA, nghĩa và ví dụ tự động) hoặc nhập hàng loạt từ link Quizlet, bảng Excel / Google Sheets / ChatGPT chỉ trong vài giây.',
+      'Tự nhập danh sách từ, tạo nhanh bằng AI hoặc nhập từ link Quizlet, bảng Excel / Google Sheets chỉ trong vài giây.',
     tips: [
-      'Khi gõ thẻ cuối cùng, ô thẻ mới sẽ tự động mở thêm — không cần bấm thêm thủ công.',
+      'Gõ tới thẻ cuối cùng, ô thẻ mới sẽ tự mở thêm.',
     ],
   },
   {
     id: 'study-modes',
     target: null,
     icon: Sparkles,
-    badge: 'Bước 5 / 7 · 5 Chế độ học & SRS',
-    title: 'Học sâu với 5 chế độ & Nhắc ôn thông minh',
+    badge: 'Bước 5 / 6 · 5 Chế độ học',
+    title: '5 chế độ học & Nhắc ôn thông minh',
     description:
-      'Khi bấm vào một bộ từ, bạn có thể chuyển đổi linh hoạt giữa 5 chế độ học (Flashcard 3D, Ghép thẻ, Chính tả, Luyện thi, Luyện nói Shadowing) cùng Nghe rảnh tay và thuật toán giãn cách SRS (1 → 2 → 4 → 7 → 14 → 28 ngày):',
+      'Chuyển linh hoạt giữa Thẻ ghi nhớ, Trắc nghiệm, Ghép thẻ, Chính tả và Luyện nói. Từ đã thuộc sẽ tự giãn lịch ôn (1 → 2 → 4 → 7 → 14 → 28 ngày):',
     showModesPreview: true,
     tips: [
-      'Bấm "Chưa thuộc" không bị phạt hạ cấp — từ sẽ quay lại sau 2–10 thẻ để bạn nhớ chắc ngay trong phiên.',
-      'Phím tắt máy tính: Space (lật thẻ), 1 / ← (Chưa thuộc), 2 / → (Thuộc), A (Nghe phát âm).',
+      'Bấm "Chưa thuộc" không bị hạ cấp — từ quay lại sau 2–10 thẻ để nhớ chắc ngay trong phiên.',
+      'Phím tắt: Space (lật thẻ), 1 / ← (Chưa thuộc), 2 / → (Thuộc), S (nghe từ).',
     ],
   },
   {
-    id: 'header-settings',
-    target: 'header-settings',
+    id: 'header-account-menu',
+    target: 'header-account-menu',
     icon: Settings,
-    badge: 'Bước 6 / 7 · Tùy chỉnh',
-    title: 'Cài đặt giọng đọc, Số từ mới & Nhắc học',
-    mobileHint: 'Biểu tượng bánh răng (⚙) ở góc trên bên phải',
+    badge: 'Bước 6 / 6 · Tùy chỉnh & Trợ giúp',
+    title: 'Cài đặt, Giao diện & Trợ giúp',
+    mobileHint: 'Mở menu tài khoản (hoặc nút ⋮ / ☰ ở góc trên phải)',
     description:
-      'Đổi giữa giọng Nữ Mỹ (mặc định) và Nữ Anh, chỉnh sắc thái phát âm (Rõ âm đuôi / Tự nhiên / Hào hứng), đặt số từ mới học mỗi ngày và bật thông báo nhắc ôn bài đúng giờ.',
+      'Mở menu tài khoản (hoặc nút ⋮ trên máy tính / ☰ trên điện thoại) để đổi giọng đọc, bật chế độ Sáng/Tối, đặt số từ mới mỗi ngày, xem phím tắt hoặc đổi mục tiêu học.',
     tips: [
-      'Giọng phát âm trong web đồng bộ với giọng nghe thử ở trang giới thiệu.',
-    ],
-  },
-  {
-    id: 'header-help',
-    target: 'header-help',
-    icon: HelpCircle,
-    badge: 'Bước 7 / 7 · Luôn sẵn sàng',
-    title: 'Mở lại hướng dẫn bất cứ lúc nào',
-    mobileHint: 'Biểu tượng dấu hỏi (?) ở góc trên bên phải',
-    description:
-      'Cần xem lại phím tắt, cách tính lịch ôn SRS, hoặc muốn chạy lại hướng dẫn từng nút & đổi mục tiêu IELTS/TOEIC? Chỉ cần bấm nút (?) trên thanh công cụ.',
-    tips: [
-      'Bạn đã sẵn sàng! Bấm "Hoàn tất & Bắt đầu học" để vào ngay lộ trình dành riêng cho bạn.',
+      'Bạn đã sẵn sàng! Bấm "Hoàn tất & Bắt đầu học" để bắt đầu.',
     ],
   },
 ];
+
+export function findVisibleTourTarget(targetName) {
+  if (!targetName || typeof document === 'undefined') return null;
+  const nodes = Array.from(document.querySelectorAll(`[data-tour="${targetName}"]`));
+  for (const el of nodes) {
+    if (!el || typeof el.getBoundingClientRect !== 'function') continue;
+    if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden' || Number.parseFloat(style.opacity || '1') === 0) {
+        continue;
+      }
+    }
+    const rect = el.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      return el;
+    }
+  }
+  return null;
+}
 
 function computePopoverLayout(rect, popoverHeight = 360) {
   if (typeof window === 'undefined' || !rect) return null;
@@ -224,16 +228,12 @@ export default function OnboardingGuideModal({
       setSpotlightRect(null);
       return;
     }
-    const el = document.querySelector(`[data-tour="${currentStep.target}"]`);
+    const el = findVisibleTourTarget(currentStep.target);
     if (!el) {
       setSpotlightRect(null);
       return;
     }
     const rect = el.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) {
-      setSpotlightRect(null);
-      return;
-    }
     setSpotlightRect({
       top: Math.max(4, rect.top - 6),
       left: Math.max(4, rect.left - 6),
@@ -250,7 +250,7 @@ export default function OnboardingGuideModal({
       return undefined;
     }
     if (currentStep?.target && typeof document !== 'undefined') {
-      const el = document.querySelector(`[data-tour="${currentStep.target}"]`);
+      const el = findVisibleTourTarget(currentStep.target);
       if (el && typeof el.scrollIntoView === 'function') {
         try {
           el.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
@@ -323,7 +323,7 @@ export default function OnboardingGuideModal({
   const handleJumpPrimaryTrack = () => {
     setGoalConfirmed(true);
     const primaryTrack = previewRoadmap?.recommendedTrackIds?.[0];
-    finishAndClose({ saveGoal: true });
+    finishAndClose({ saveGoal: true, forcePersistDismiss: true });
     if (primaryTrack && typeof onSelectTrack === 'function') {
       onSelectTrack(primaryTrack);
     }
@@ -353,7 +353,7 @@ export default function OnboardingGuideModal({
             <button
               type="button"
               className="btn btn-icon btn-ghost qf-onboard-close"
-              onClick={() => finishAndClose({ saveGoal: false })}
+              onClick={() => finishAndClose({ saveGoal: false, forcePersistDismiss: true })}
               aria-label="Đóng hướng dẫn"
               title="Đóng"
             >
@@ -455,20 +455,15 @@ export default function OnboardingGuideModal({
           </div>
 
           <div className="qf-onboard-footer">
-            <label className="qf-onboard-checkbox">
-              <input
-                type="checkbox"
-                checked={dontShowAgain}
-                onChange={(e) => setDontShowAgain(e.target.checked)}
-              />
-              <span>Từ lần sau vào web không xem nữa</span>
-            </label>
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+              Có thể mở lại bất cứ lúc nào trong Cài đặt hoặc Trợ giúp.
+            </span>
 
             <div className="qf-onboard-actions">
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
-                onClick={() => finishAndClose({ saveGoal: false })}
+                onClick={() => finishAndClose({ saveGoal: false, forcePersistDismiss: true })}
               >
                 Bỏ qua
               </button>
@@ -540,7 +535,7 @@ export default function OnboardingGuideModal({
           <button
             type="button"
             className="btn btn-icon btn-ghost qf-tour-close"
-            onClick={() => finishAndClose({ saveGoal: goalConfirmed })}
+            onClick={() => finishAndClose({ saveGoal: goalConfirmed, forcePersistDismiss: true })}
             aria-label="Đóng hướng dẫn"
             title="Đóng"
           >
@@ -612,20 +607,11 @@ export default function OnboardingGuideModal({
         </div>
 
         <div className="qf-tour-footer">
-          <label className="qf-onboard-checkbox">
-            <input
-              type="checkbox"
-              checked={dontShowAgain}
-              onChange={(e) => setDontShowAgain(e.target.checked)}
-            />
-            <span>Từ lần sau không xem nữa</span>
-          </label>
-
           <div className="qf-tour-actions">
             <button
               type="button"
               className="btn btn-ghost btn-sm"
-              onClick={() => finishAndClose({ saveGoal: goalConfirmed })}
+              onClick={() => finishAndClose({ saveGoal: goalConfirmed, forcePersistDismiss: true })}
             >
               Bỏ qua
             </button>

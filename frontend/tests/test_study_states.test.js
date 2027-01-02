@@ -23,15 +23,15 @@ test('LearnMode shows skeleton card when queue is empty but set still has cards'
 test('LearnMode shows empty-set state with clear CTA when set has no cards', () => {
   assert.match(learnContent, /initializedCards\.length === 0/, 'Empty-set branch should exist');
   assert.match(learnContent, /data-testid="learn-empty-set"/, 'Empty-set state should exist');
-  assert.match(learnContent, /Học phần này chưa có thẻ nào/, 'Empty-set should have clear title');
+  assert.match(learnContent, /Bộ từ này chưa có thẻ nào/, 'Empty-set should have clear title');
   assert.match(learnContent, /Thêm từ đầu tiên/, 'Empty-set should have create-card CTA');
-  assert.match(learnContent, /import/i, 'Empty-set should mention import option');
+  assert.match(learnContent, /Quizlet/i, 'Empty-set should mention Quizlet import option');
 });
 
 test('TermsList shows friendly empty-state with clear-filter action on zero results', () => {
   // Giữ text tiếng Việt có sẵn trong file
   assert.match(termsContent, /Không tìm thấy từ vựng phù hợp/, 'Search empty-state text should exist');
-  assert.match(termsContent, /Chưa có từ nào được gắn sao trong học phần này/, 'Starred-filter text should be kept');
+  assert.match(termsContent, /Chưa có từ nào được gắn sao trong bộ từ này/, 'Starred-filter text should be kept');
   // icon + nút xoá filter
   assert.match(termsContent, /data-testid="terms-empty-search"/, 'Empty-state wrapper should exist');
   assert.match(termsContent, /Xoá bộ lọc/, 'Clear-filter button should exist');
