@@ -15,8 +15,11 @@ test('PR B Landing page: Popcat docked with dismiss button, 5 study modes, © 20
   assert.match(html, /© 2027 QuizFast/);
   assert.doesNotMatch(html, /© 2026 QuizFast/);
   assert.match(html, /id="popcatCloseBtn"/);
+  assert.match(html, /id="popcatTrigger"/);
   assert.match(html, /quizfast_hide_popcat/);
+  assert.match(html, /var reduce = window\.matchMedia/);
   assert.doesNotMatch(html, /setInterval\(hop/);
+  assert.doesNotMatch(html, /function farSpot/);
   assert.match(html, /href="\/home\?tab=dictionary"/);
   assert.match(html, /href="\/home\?tab=feedback"/);
   assert.match(html, /\.stage-flip-hint\s*\{[^}]*white-space:\s*nowrap;/);

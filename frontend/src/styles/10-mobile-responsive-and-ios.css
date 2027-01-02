@@ -417,7 +417,7 @@ textarea:focus-visible,
 /* Follow-up: nút hint + tab Flashcard nổi bật (light) */
 [data-theme="light"] .btn-spelling-hint { color: var(--amber); border-color: rgba(183,121,31,.45); background: var(--amber-soft); }
 [data-theme="light"] .btn-spelling-hint:hover:not(:disabled) { border-color: var(--amber); background: rgba(183,121,31,.18); }
-[data-theme="light"] .mode-tab-btn.has-due:not(.active) { background: transparent; border: 1px solid transparent; }
+[data-theme="light"] .mode-tab-btn.has-due:not(.active) { background: transparent; border: 1px solid var(--border-color); }
 /* Box xem đáp án (spelling wrong): bấm mới lộ */
 .spelling-reveal-box { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 12px; padding: 12px; border-radius: 12px; border: 2px dashed rgba(255,205,31,.5); background: rgba(255,205,31,.08); color: #ffcd1f; font-size: 14px; font-weight: 700; cursor: pointer; font-family: inherit; }
 .spelling-reveal-box:hover { background: rgba(255,205,31,.16); }

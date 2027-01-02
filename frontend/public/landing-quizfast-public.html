@@ -1652,30 +1652,38 @@
     }
     .container, .public-header { position: relative; z-index: 1; }
     #spaceCat {
-      position: fixed; z-index: 500; cursor: pointer; user-select: none;
+      position: fixed; z-index: 500; user-select: none;
       left: auto; top: auto; right: 20px; bottom: 20px;
       transition: transform 0.25s ease, opacity 0.2s ease;
       animation: cat-bob 2.4s ease-in-out infinite;
     }
     #spaceCat.is-hidden { display: none !important; }
+    .popcat-trigger {
+      background: none;
+      border: none;
+      padding: 0;
+      margin: 0;
+      cursor: pointer;
+      display: block;
+    }
     .popcat-close-btn {
       position: absolute;
-      top: -8px;
-      left: -8px;
-      width: 22px;
-      height: 22px;
+      top: -10px;
+      left: -10px;
+      width: 28px;
+      height: 28px;
       border-radius: 999px;
-      border: 1px solid rgba(15, 23, 42, 0.15);
-      background: rgba(255, 255, 255, 0.94);
+      border: 1px solid rgba(15, 23, 42, 0.16);
+      background: rgba(255, 255, 255, 0.96);
       color: #334155;
-      font-size: 12px;
+      font-size: 13px;
       font-weight: 800;
       line-height: 1;
       display: flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.18);
       z-index: 2;
     }
     .popcat-close-btn:hover { background: #f1f5f9; color: #0f172a; }
@@ -1737,10 +1745,12 @@
 </head>
 <body>
   <div class="space-grid" aria-hidden="true"></div>
-  <div id="spaceCat" title="Bấm Popcat meme xả stress!" role="button" tabindex="0">
+  <div id="spaceCat" class="popcat-dock">
     <div class="popcat-wrap">
       <button type="button" id="popcatCloseBtn" class="popcat-close-btn" aria-label="Ẩn Popcat" title="Ẩn Popcat">✕</button>
-      <img id="popcatImg" src="/assets/popcat/popcat_closed.webp" alt="Popcat meme" width="70" height="82" style="display: block; pointer-events: none; filter: drop-shadow(0 8px 16px rgba(0,0,0,0.22)); transition: transform 0.08s ease;" onerror="this.onerror=null; this.src='/assets/popcat/popcat_closed.png';" />
+      <button type="button" id="popcatTrigger" class="popcat-trigger" title="Bấm Popcat meme xả stress!" aria-label="Bấm Popcat meme xả stress!">
+        <img id="popcatImg" src="/assets/popcat/popcat_closed.webp" alt="Popcat meme" width="70" height="82" style="display: block; pointer-events: none; filter: drop-shadow(0 8px 16px rgba(0,0,0,0.22)); transition: transform 0.08s ease;" onerror="this.onerror=null; this.src='/assets/popcat/popcat_closed.png';" />
+      </button>
       <span id="popcatCounter" class="popcat-counter">POP! 🐱</span>
     </div>
   </div>
@@ -3296,8 +3306,10 @@
           try { localStorage.setItem('quizfast_hide_popcat', '1'); } catch (_) {}
         });
       }
+      var triggerBtn = document.getElementById('popcatTrigger') || cat;
       var popImg = document.getElementById('popcatImg');
       var counterEl = document.getElementById('popcatCounter');
+      var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       var popCount = 0;
       var counterTimer = null;
       var closeTimer = null;
@@ -3393,26 +3405,9 @@
         }
       }
 
-      function curPos() {
-        var m = /translate\(([-\d.]+)vw,([-\d.]+)vh\)/.exec(cat.style.transform || '');
-        return m ? { x: +m[1], y: +m[2] } : { x: 46, y: 40 };
-      }
-
-      function farSpot(cur) {
-        var x = 46, y = 40;
-        for (var i = 0; i < 10; i++) {
-          x = Math.random() < 0.5 ? 3 + Math.random() * 25 : 72 + Math.random() * 24;
-          y = 8 + Math.random() * 70;
-          var dx = x - cur.x, dy = y - cur.y;
-          if (dx * dx + dy * dy > 625) break;
-        }
-        return { x: x, y: y };
-      }
-
       var transTimer1 = null;
-      var transTimer2 = null;
 
-      function pop(e) {
+      function pop() {
         popCount++;
         playPopSound();
 
@@ -3445,25 +3440,17 @@
           }
         }, 180);
 
-        var to = farSpot(curPos());
-        var rot = Math.round(Math.random() * 20 - 10);
-        clearTimeout(transTimer1);
-        clearTimeout(transTimer2);
-        cat.style.transitionDuration = '0.45s';
-        cat.style.transform = 'translate(' + to.x + 'vw,' + to.y + 'vh) rotate(' + rot + 'deg) scale(1.15)';
-        transTimer1 = setTimeout(function () {
-          cat.style.transform = 'translate(' + to.x + 'vw,' + to.y + 'vh) rotate(' + rot + 'deg) scale(1)';
-          transTimer2 = setTimeout(function () { cat.style.transitionDuration = ''; }, 450);
-        }, 400);
+        if (!reduce) {
+          var rot = Math.round(Math.random() * 16 - 8);
+          clearTimeout(transTimer1);
+          cat.style.transform = 'scale(1.16) rotate(' + rot + 'deg)';
+          transTimer1 = setTimeout(function () {
+            cat.style.transform = '';
+          }, 220);
+        }
       }
 
-      cat.addEventListener('click', pop);
-      cat.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          pop(e);
-        }
-      });
+      triggerBtn.addEventListener('click', pop);
     })();
 
     function toggleMobileNav() {
