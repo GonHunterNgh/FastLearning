@@ -401,6 +401,24 @@ def _lookup_wordbank_sync(
     }
 
 
+def _is_meaningful_fallback_entry(norm: str, entry: dict[str, Any]) -> bool:
+    """Reject echo-only fallback results (e.g. gibberish 'xyzabc123' -> 'xyzabc123')
+    so non-existent terms cleanly return found=False instead of fake dictionary cards.
+    """
+    word_clean = re.sub(r"[^a-z0-9]+", "", (entry.get("word") or "").lower())
+    norm_clean = re.sub(r"[^a-z0-9]+", "", (norm or "").lower())
+    meaning_en = (entry.get("meaning_en") or "").strip()
+    meaning_vi = (entry.get("meaning_vi") or "").strip()
+    vi_clean = re.sub(r"[^a-z0-9\u00c0-\u024f\u1e00-\u1eff]+", "", meaning_vi.lower())
+
+    if not meaning_en and not meaning_vi:
+        return False
+    # Pure echo: no English definition and Vietnamese field merely echoes the input word
+    if not meaning_en and vi_clean in {norm_clean, word_clean}:
+        return False
+    return True
+
+
 def _build_fallback_entry(norm: str, fallback: dict[str, Any]) -> dict[str, Any]:
     fb_word = fallback.get("lemma") or fallback.get("term") or norm
     fb_pos = _norm_pos(fallback.get("posTag"))
@@ -705,7 +723,7 @@ async def dict_lookup(
             ctx_fb = None
         if isinstance(ctx_fb, dict) and ctx_fb.get("ok") is True and (ctx_fb.get("meaningVi") or ctx_fb.get("definitionEn")):
             fb_entry = _build_fallback_entry(norm, ctx_fb)
-            if fb_entry["pos"] and _norm_pos(fb_entry["pos"]) == _norm_pos(hit.get("inferred_pos")):
+            if _is_meaningful_fallback_entry(norm, fb_entry) and fb_entry["pos"] and _norm_pos(fb_entry["pos"]) == _norm_pos(hit.get("inferred_pos")):
                 res = {
                     "found": True,
                     "term": raw_term,
@@ -729,21 +747,22 @@ async def dict_lookup(
     fallback = await lookup_word_with_context(norm, context or "")
     if isinstance(fallback, dict) and fallback.get("ok") is True:
         fallback_entry = _build_fallback_entry(norm, fallback)
-        res = {
-            "found": True,
-            "term": raw_term,
-            "matched_word": fallback_entry["word"],
-            "primary_lemma_id": None,
-            "inferred_pos": fallback_entry["pos"] or None,
-            "entries": [fallback_entry],
-            "source_kind": "fallback",
-            "degraded": True,
-            "reason": "fallback_live",
-        }
-        await _attach_optional_enrichments(
-            request, db, res, norm, include_rich, include_senses, allow_senses=False
-        )
-        return res
+        if _is_meaningful_fallback_entry(norm, fallback_entry):
+            res = {
+                "found": True,
+                "term": raw_term,
+                "matched_word": fallback_entry["word"],
+                "primary_lemma_id": None,
+                "inferred_pos": fallback_entry["pos"] or None,
+                "entries": [fallback_entry],
+                "source_kind": "fallback",
+                "degraded": True,
+                "reason": "fallback_live",
+            }
+            await _attach_optional_enrichments(
+                request, db, res, norm, include_rich, include_senses, allow_senses=False
+            )
+            return res
 
     err_reason = (fallback.get("errorCode") if isinstance(fallback, dict) else None) or "not_found"
     return {

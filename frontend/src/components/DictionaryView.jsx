@@ -12,6 +12,7 @@ import {
   Check,
   X,
   AlertCircle,
+  Loader2,
 } from 'lucide-react';
 import {
   lookupDictionaryWord,
@@ -480,7 +481,11 @@ function DictionaryCard({
 
   if (loading) {
     return (
-      <div className="dict-card dict-card-loading" aria-busy="true">
+      <div className="dict-card dict-card-loading" role="status" aria-busy="true" aria-live="polite">
+        <div className="dict-loading-status" style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14, color: 'var(--text-secondary)', fontSize: 13.5, fontWeight: 600 }}>
+          <Loader2 size={16} className="spin-icon" aria-hidden="true" />
+          <span>Đang tra từ...</span>
+        </div>
         <div className="dict-skel dict-skel-title" />
         <div className="dict-skel dict-skel-line" />
         <div className="dict-skel dict-skel-line short" />
@@ -499,7 +504,15 @@ function DictionaryCard({
 
   if (!result) return null;
 
-  if (!result.found || !result.entries?.length || !primary) {
+  const isEchoOnlyFallback = Boolean(
+    primary &&
+    result.entries?.length === 1 &&
+    primary.source_kind === 'fallback' &&
+    !String(primary.meaning_en || '').trim() &&
+    String(primary.meaning_vi || '').trim().toLowerCase() === String(primary.word || result.term || '').trim().toLowerCase()
+  );
+
+  if (!result.found || !result.entries?.length || !primary || isEchoOnlyFallback) {
     return (
       <div className="dict-card dict-card-empty">
         <p>Không tìm thấy định nghĩa cho <strong>“{result.term}”</strong>.</p>

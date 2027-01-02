@@ -1127,13 +1127,35 @@ export default function SpellingMode({
 
   const hintMaskText = hintLevel > 0 ? getHintMask(targetWord, hintLevel) : '';
 
+  const liveDeckTotal = Math.max(1, effectiveCards.length || queue.length);
+  const baseTotal = Math.min(Math.max(1, initialTotal || liveDeckTotal), liveDeckTotal);
+  const retryCount = Math.max(0, queue.length - baseTotal);
+  const isRetryTail = currentIndex >= baseTotal && retryCount > 0;
+  const progressPct = isRetryTail
+    ? Math.min(100, Math.round(((currentIndex - baseTotal + 1) / retryCount) * 100))
+    : Math.min(100, Math.round((Math.min(currentIndex + 1, baseTotal) / baseTotal) * 100));
+
   return (
     <div className="study-mode-container">
       {modeTabs}
       {/* Top Header Bar */}
       <div className="spelling-header-bar">
-        <div className="srs-card-counter" style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
-          Từ <strong>{currentIndex + 1}</strong> / {queue.length}
+        <div className="srs-card-counter" style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          {isRetryTail ? (
+            <>
+              <span>Ôn lại từ sai</span>
+              <strong>{currentIndex - baseTotal + 1}</strong> / {retryCount}
+            </>
+          ) : (
+            <>
+              <span>Từ <strong>{Math.min(currentIndex + 1, baseTotal)}</strong> / {baseTotal}</span>
+              {retryCount > 0 && (
+                <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                  (+{retryCount} ôn lại)
+                </span>
+              )}
+            </>
+          )}
         </div>
       </div>
 
@@ -1142,7 +1164,7 @@ export default function SpellingMode({
         <div
           className="test-progress-fill"
           style={{
-            width: `${Math.min(100, Math.round(((currentIndex + 1) / queue.length) * 100))}%`,
+            width: `${progressPct}%`,
             background: 'var(--accent-blue)',
           }}
         />

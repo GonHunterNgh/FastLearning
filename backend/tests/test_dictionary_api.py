@@ -1137,3 +1137,33 @@ def test_rich_cache_db_failure_degrades_gracefully_and_drops_unknown_word_family
         assert dict_db.query(DictRichCache).filter(DictRichCache.word_norm == "purgeword").first() is None
     finally:
         app.dependency_overrides.pop(get_admin_user, None)
+
+
+def test_lookup_rejects_echo_only_gibberish_fallback_and_suitcase_seed_is_vali(client):
+    echo_fallback = {
+        "ok": True,
+        "term": "xyzabc123",
+        "lemma": "xyzabc123",
+        "meaningVi": "xyzabc123",
+        "definitionEn": "",
+        "ipa": "",
+    }
+    with patch("routes.dictionary_routes.lookup_word_with_context", new=AsyncMock(return_value=echo_fallback)):
+        res = client.get("/api/dict/lookup", params={"term": "xyzabc123"})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["found"] is False
+    assert body["entries"] == []
+    assert body["reason"] == "not_found"
+
+    # Verify suitcase__n seed entry does not contain mistranslated "hồ sơ kiện tụng"
+    wb_path = BACKEND_DIR / "data" / "library_seed" / "word_bank.jsonl"
+    suitcase_row = None
+    for line in wb_path.read_text(encoding="utf-8").splitlines():
+        if '"suitcase__n"' in line:
+            suitcase_row = json.loads(line)
+            break
+    assert suitcase_row is not None
+    assert suitcase_row["short_meaning_vi"] == "vali"
+    assert "kiện tụng" not in suitcase_row["short_meaning_vi"]
+

@@ -350,8 +350,12 @@ export default function App() {
   const [onboardingCheckedOwner, setOnboardingCheckedOwner] = useState(null);
 
   const handleDismissOnboardingGuide = useCallback(() => {
+    startupGreetingEvaluatedRef.current = true;
     dismissOnboardingForSession(learningOwner);
     closeModal(MODAL_IDS.ONBOARDING_GUIDE);
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function' && window.scrollY > 120) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
   }, [learningOwner, closeModal]);
 
   const handleJumpRecommendedTrack = useCallback((trackId) => {
@@ -1173,7 +1177,7 @@ export default function App() {
       new URLSearchParams(window.location.search).get('tab') === 'feedback';
     setShowLibrary(true);
     setFeedbackJumpSeq((seq) => seq + 1);
-    historyAdapter.navigateToLibrary(alreadyOnFeedback, 'feedback', { tab: 'feedback' });
+    historyAdapter.navigateToLibrary(alreadyOnFeedback, 'feedback', { tab: 'feedback', q: null });
   }, [adminViewMode, showLibrary]);
 
   const {
@@ -2230,13 +2234,7 @@ export default function App() {
     } catch {}
     setIsDailyGreetingOpen(false);
     closeModal(MODAL_IDS.DAILY_DUE_GREETING);
-
-    try {
-      if (!localStorage.getItem('quizfast_user_voice_selected')) {
-        openModal(MODAL_IDS.VOICE_ONBOARDING);
-      }
-    } catch {}
-  }, [closeModal, openModal, currentUser?.id]);
+  }, [closeModal, currentUser?.id]);
 
   const modalProps = useMemo(() => ({
     [MODAL_IDS.CREATE_SET]: {

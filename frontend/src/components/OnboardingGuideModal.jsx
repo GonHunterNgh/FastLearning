@@ -323,7 +323,7 @@ export default function OnboardingGuideModal({
   const handleJumpPrimaryTrack = () => {
     setGoalConfirmed(true);
     const primaryTrack = previewRoadmap?.recommendedTrackIds?.[0];
-    finishAndClose({ saveGoal: true });
+    finishAndClose({ saveGoal: true, forcePersistDismiss: true });
     if (primaryTrack && typeof onSelectTrack === 'function') {
       onSelectTrack(primaryTrack);
     }
@@ -353,7 +353,7 @@ export default function OnboardingGuideModal({
             <button
               type="button"
               className="btn btn-icon btn-ghost qf-onboard-close"
-              onClick={() => finishAndClose({ saveGoal: false })}
+              onClick={() => finishAndClose({ saveGoal: false, forcePersistDismiss: true })}
               aria-label="Đóng hướng dẫn"
               title="Đóng"
             >
@@ -455,20 +455,15 @@ export default function OnboardingGuideModal({
           </div>
 
           <div className="qf-onboard-footer">
-            <label className="qf-onboard-checkbox">
-              <input
-                type="checkbox"
-                checked={dontShowAgain}
-                onChange={(e) => setDontShowAgain(e.target.checked)}
-              />
-              <span>Từ lần sau vào web không xem nữa</span>
-            </label>
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+              Có thể mở lại bất cứ lúc nào trong Cài đặt hoặc Trợ giúp.
+            </span>
 
             <div className="qf-onboard-actions">
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
-                onClick={() => finishAndClose({ saveGoal: false })}
+                onClick={() => finishAndClose({ saveGoal: false, forcePersistDismiss: true })}
               >
                 Bỏ qua
               </button>
@@ -540,7 +535,7 @@ export default function OnboardingGuideModal({
           <button
             type="button"
             className="btn btn-icon btn-ghost qf-tour-close"
-            onClick={() => finishAndClose({ saveGoal: goalConfirmed })}
+            onClick={() => finishAndClose({ saveGoal: goalConfirmed, forcePersistDismiss: true })}
             aria-label="Đóng hướng dẫn"
             title="Đóng"
           >
@@ -612,20 +607,11 @@ export default function OnboardingGuideModal({
         </div>
 
         <div className="qf-tour-footer">
-          <label className="qf-onboard-checkbox">
-            <input
-              type="checkbox"
-              checked={dontShowAgain}
-              onChange={(e) => setDontShowAgain(e.target.checked)}
-            />
-            <span>Từ lần sau không xem nữa</span>
-          </label>
-
           <div className="qf-tour-actions">
             <button
               type="button"
               className="btn btn-ghost btn-sm"
-              onClick={() => finishAndClose({ saveGoal: goalConfirmed })}
+              onClick={() => finishAndClose({ saveGoal: goalConfirmed, forcePersistDismiss: true })}
             >
               Bỏ qua
             </button>
