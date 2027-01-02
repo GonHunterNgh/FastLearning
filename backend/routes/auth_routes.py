@@ -62,10 +62,7 @@ class GoogleAuthRequest(BaseModel):
 RESERVED_USERNAMES = {"admin", "administrator", "root"}
 
 def _sanitize_display_name(raw: str | None) -> str:
-    return re.sub(r"<[^>]*>", "", (raw or "")).strip()[:100]
-
-def _sanitize_display_name(raw: str | None) -> str:
-    return re.sub(r"<[^>]*>", "", (raw or "")).strip()[:100]
+    return re.sub(r"<[^>]*>", "", (raw or "")).replace("<", "").replace(">", "").strip()[:100]
 
 def _sync_upsert_google_user(
     google_sub: str,

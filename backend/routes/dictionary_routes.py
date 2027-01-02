@@ -19,6 +19,7 @@ import time
 import unicodedata
 from typing import Any, Literal
 
+from auth import get_admin_user
 from database import get_db
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
@@ -27,7 +28,7 @@ from middleware.rate_limiter import (
     limiter,
     resolve_client_ip,
 )
-from models import DictMiss, WordBankLemma, utcnow
+from models import DictMiss, DictRichCache, User, WordBankLemma, utcnow
 from services.cambridge_phonetics import (
     count_syllables_from_ipa,
     normalize_to_cambridge_ipa,
@@ -626,12 +627,16 @@ async def _attach_rich_entry(request: Request, db: Session, hit: dict[str, Any],
     target_word = (hit.get("matched_word") or norm or "").strip()
     if not target_word:
         return
-    rich = await get_or_generate_rich_entry(
-        db,
-        target_word,
-        seed_entries=hit.get("entries"),
-        allow_generate_fn=lambda: _allow_rich_llm_generation(request),
-    )
+    try:
+        rich = await get_or_generate_rich_entry(
+            db,
+            target_word,
+            seed_entries=hit.get("entries"),
+            allow_generate_fn=lambda: _allow_rich_llm_generation(request),
+        )
+    except Exception:
+        logger.warning("rich entry attach failed for %r", target_word, exc_info=True)
+        rich = None
     if rich is not None:
         hit["rich_entry"] = rich
     else:
@@ -945,3 +950,17 @@ async def dict_human_audio(
             "X-Audio-Cached": "true" if cache_hit else "false",
         },
     )
+
+
+@router.delete("/admin/rich-cache/{word}")
+def purge_dict_rich_cache_entry(
+    word: str,
+    _admin: User = Depends(get_admin_user),
+    db: Session = Depends(get_db),
+):
+    word_norm = " ".join(word.strip().lower().split())
+    if not word_norm or len(word_norm) > 120:
+        raise HTTPException(status_code=400, detail="Từ cần xóa cache không hợp lệ.")
+    deleted = db.query(DictRichCache).filter(DictRichCache.word_norm == word_norm).delete()
+    db.commit()
+    return {"ok": True, "word": word_norm, "deleted": deleted}

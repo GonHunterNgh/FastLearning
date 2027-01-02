@@ -4,8 +4,7 @@ on:
   push:
     branches:
       - develop
-      - 'feat/**'
-      - 'fix/**'
+      - main
 
 permissions:
   contents: read

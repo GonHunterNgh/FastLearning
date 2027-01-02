@@ -9,6 +9,7 @@ không bao giờ nhận từ client. Thẻ ghi đúng format createEmptyCard c�
 import asyncio
 import hashlib
 import json
+import logging
 import secrets
 import threading
 import time
@@ -50,6 +51,7 @@ from services.quizlet_scraper import create_parsed_term
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/api/extension", tags=["Extension"])
+logger = logging.getLogger(__name__)
 
 DEFAULT_SET_TITLE = "Từ vựng từ web"
 MAX_CARDS_PER_SET = 5000
@@ -485,9 +487,14 @@ def import_extension_set(
                 save_cached_quizlet_set(
                     qid,
                     QuizletScrapeResult(title=base_title, terms=parsed_cards),
+                    only_if_missing=True,
                 )
         except Exception:
-            pass
+            logger.warning(
+                "Failed to populate QuizletCache from extension import for source_url=%r",
+                payload.source_url,
+                exc_info=True,
+            )
     return {
         "ok": True,
         "set": {

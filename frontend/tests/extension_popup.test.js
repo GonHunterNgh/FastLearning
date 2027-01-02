@@ -322,7 +322,19 @@ test('Review fix: stale target in loadSets persists SET_TARGET reset to default'
   await openMainView(h);
   const resetMsg = h.sent.find((m) => m.type === 'SET_TARGET' && m.setId === '');
   assert.ok(resetMsg, 'popup phải persist SET_TARGET về mặc định khi phát hiện bộ đã bị xoá');
-  assert.match(h.el('set-msg').textContent, /không còn tồn tại/i);
+  assert.match(h.el('set-msg').textContent, /Đã chuyển về bộ mặc định/i);
+});
+
+test('Review fix: stale target does not claim reset success when SET_TARGET fails', async () => {
+  const h = loadPopup({
+    router: baseRouter({
+      TARGET_GET: () => ({ ok: true, setId: 'deleted-set-id', setTitle: 'Deleted', recentIds: [] }),
+      SET_TARGET: () => ({ ok: false }),
+    }),
+  });
+  await openMainView(h);
+  assert.doesNotMatch(h.el('set-msg').textContent, /Đã chuyển về bộ mặc định/i);
+  assert.match(h.el('set-msg').textContent, /chưa chuyển được/i);
 });
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
