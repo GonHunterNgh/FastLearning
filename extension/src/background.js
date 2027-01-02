@@ -1518,9 +1518,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           qfTargetSetTitle: setTitle,
           qfTargets: { ...(st.qfTargets || {}), [identity]: { setId, setTitle, folderName } },
         });
-        const nextRecent = setId
-          ? (await enqueueRecentTargetUpdate(identity, setId))
-          : normalizeRecentIds(st.qfRecentTargets?.[identity]);
+        let nextRecent = normalizeRecentIds(st.qfRecentTargets?.[identity]);
+        if (setId) {
+          try {
+            nextRecent = await enqueueRecentTargetUpdate(identity, setId);
+          } catch (err) {
+            console.warn('[QuizFast] recent target update skipped:', err);
+          }
+        }
         sendResponse({ ok: true, recentIds: nextRecent });
         return;
       }

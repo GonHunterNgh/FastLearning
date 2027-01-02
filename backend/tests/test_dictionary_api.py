@@ -1074,3 +1074,66 @@ def test_generate_rich_entry_records_llm_router_model_name():
         normalized, model_used = asyncio.run(generate_rich_entry_from_llm("record"))
     assert normalized is not None
     assert model_used == "llm_router"
+
+
+def test_rich_cache_db_failure_degrades_gracefully_and_drops_unknown_word_family_pos(client, dict_db):
+    from unittest.mock import MagicMock
+
+    from models import DictRichCache
+    from services.dict_rich_service import (
+        get_cached_rich_entry_sync,
+        validate_and_normalize_rich_entry,
+    )
+
+    # 1. DB error in get_cached_rich_entry_sync rolls back and returns None instead of crashing
+    broken_db = MagicMock()
+    broken_db.query.side_effect = RuntimeError("table dict_rich_cache missing")
+    assert get_cached_rich_entry_sync(broken_db, "record") is None
+    broken_db.rollback.assert_called_once()
+
+    # 2. Unexpected error inside get_or_generate_rich_entry degrades to rich_degraded=True (HTTP 200, not 500)
+    with patch("routes.dictionary_routes.get_or_generate_rich_entry", new=AsyncMock(side_effect=RuntimeError("boom"))):
+        res = client.get("/api/dict/lookup?term=record&include_rich=1")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["found"] is True
+    assert body["entries"]
+    assert body.get("rich_degraded") is True
+    assert "rich_entry" not in body
+
+    # 3. Word family item with unknown POS must be dropped instead of defaulting to "n"
+    validated = validate_and_normalize_rich_entry(
+        {
+            "primary_meaning_vi": "nhanh",
+            "overview_vi": "Nhanh.",
+            "parts_of_speech": [{"pos": "adj", "senses": [{"meaning_vi": "nhanh", "gloss_en": "fast"}]}],
+            "word_family": [
+                {"word": "quickly", "pos": "???", "gloss_vi": "nhanh chóng"},
+                {"word": "quickness", "pos": "n", "gloss_vi": "sự nhanh nhẹn"},
+            ],
+        },
+        word="quick",
+    )
+    assert validated is not None
+    assert [wf["word"] for wf in validated["word_family"]] == ["quickness"]
+
+    # 4. Admin purge endpoint removes cached rich entry
+    dict_db.add(
+        DictRichCache(
+            word_norm="purgeword",
+            schema_version=1,
+            payload_json=json.dumps({"word": "purgeword"}),
+            model_used="llm_router",
+        )
+    )
+    dict_db.commit()
+    from auth import get_admin_user
+    from main import app
+    app.dependency_overrides[get_admin_user] = lambda: MagicMock(id=1, role="admin")
+    try:
+        purge_res = client.delete("/api/dict/admin/rich-cache/PurgeWord")
+        assert purge_res.status_code == 200
+        assert purge_res.json()["deleted"] == 1
+        assert dict_db.query(DictRichCache).filter(DictRichCache.word_norm == "purgeword").first() is None
+    finally:
+        app.dependency_overrides.pop(get_admin_user, None)

@@ -34,11 +34,16 @@ async function refreshHosts() {
 }
 
 function renderThemeButtons(pref) {
-  document.querySelectorAll('[data-theme-pref]').forEach((btn) => {
+  const btns = [...document.querySelectorAll('[data-theme-pref]')];
+  let matched = false;
+  btns.forEach((btn) => {
     const active = btn.getAttribute('data-theme-pref') === pref;
+    if (active) matched = true;
     btn.classList.toggle('is-active', active);
     btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    btn.setAttribute('tabindex', active ? '0' : '-1');
   });
+  if (!matched && btns[0]) btns[0].setAttribute('tabindex', '0');
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -55,12 +60,22 @@ document.addEventListener('DOMContentLoaded', async () => {
   UI.applyTheme(document.documentElement, themePref);
   renderThemeButtons(themePref);
 
-  document.querySelectorAll('[data-theme-pref]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const next = btn.getAttribute('data-theme-pref') || 'light';
-      UI.applyTheme(document.documentElement, next);
-      renderThemeButtons(next);
-      try { await chrome.storage.local.set({ qfTheme: next }); } catch (_) {}
+  const themeBtns = [...document.querySelectorAll('[data-theme-pref]')];
+  const selectTheme = async (next) => {
+    UI.applyTheme(document.documentElement, next);
+    renderThemeButtons(next);
+    try { await chrome.storage.local.set({ qfTheme: next }); } catch (_) {}
+  };
+  themeBtns.forEach((btn, idx) => {
+    btn.addEventListener('click', () => selectTheme(btn.getAttribute('data-theme-pref') || 'light'));
+    btn.addEventListener('keydown', (e) => {
+      if (!['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown'].includes(e.key)) return;
+      e.preventDefault();
+      const delta = (e.key === 'ArrowLeft' || e.key === 'ArrowUp') ? -1 : 1;
+      const nextBtn = themeBtns[(idx + delta + themeBtns.length) % themeBtns.length];
+      if (!nextBtn) return;
+      nextBtn.focus();
+      selectTheme(nextBtn.getAttribute('data-theme-pref') || 'light');
     });
   });
 

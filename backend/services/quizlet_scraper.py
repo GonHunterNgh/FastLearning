@@ -703,8 +703,14 @@ def _update_cached_row_if_allowed(cached, title: str, terms: list[dict[str, Any]
     return True
 
 
-def save_cached_quizlet_set(quizlet_id: str, result: QuizletScrapeResult, *, allow_replace: bool = False) -> bool:
-    """Persist a verified server-side scrape into global QuizletCache."""
+def save_cached_quizlet_set(
+    quizlet_id: str,
+    result: QuizletScrapeResult,
+    *,
+    allow_replace: bool = False,
+    only_if_missing: bool = False,
+) -> bool:
+    """Persist a Quizlet set into global QuizletCache."""
     qid = quizlet_id.strip() if isinstance(quizlet_id, str) else ""
     if not re.fullmatch(r"\d{1,50}", qid):
         logger.warning("Refusing QuizletCache write for invalid quizlet_id=%r", quizlet_id)
@@ -723,6 +729,8 @@ def save_cached_quizlet_set(quizlet_id: str, result: QuizletScrapeResult, *, all
         try:
             cached = db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).first()
             if cached:
+                if only_if_missing:
+                    return False
                 if not _update_cached_row_if_allowed(cached, result.title, result.terms, allow_replace):
                     return False
             else:
@@ -736,6 +744,8 @@ def save_cached_quizlet_set(quizlet_id: str, result: QuizletScrapeResult, *, all
             return True
         except IntegrityError:
             db.rollback()
+            if only_if_missing:
+                return False
             cached = db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).first()
             if not cached or not _update_cached_row_if_allowed(cached, result.title, result.terms, allow_replace):
                 return False

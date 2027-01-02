@@ -297,9 +297,9 @@ def validate_and_normalize_rich_entry(
             if not isinstance(item, dict):
                 continue
             wf_word = _clean_str(item.get("word"), 60)
-            wf_pos = normalize_rich_pos(item.get("pos") or item.get("partOfSpeech")) or "n"
+            wf_pos = normalize_rich_pos(item.get("pos") or item.get("partOfSpeech"))
             wf_gloss = _clean_str(item.get("gloss_vi") or item.get("gloss"), 140)
-            if not wf_word or wf_word.lower() in seen_wf:
+            if not wf_word or not wf_pos or wf_word.lower() in seen_wf:
                 continue
             if _contains_cjk(wf_word) or _contains_cjk(wf_gloss):
                 continue
@@ -400,14 +400,22 @@ def build_rich_dictionary_messages(
 def get_cached_rich_entry_sync(db: Session, word_norm: str) -> dict[str, Any] | None:
     if not word_norm:
         return None
-    row = (
-        db.query(DictRichCache)
-        .filter(
-            DictRichCache.word_norm == word_norm,
-            DictRichCache.schema_version == RICH_SCHEMA_VERSION,
+    try:
+        row = (
+            db.query(DictRichCache)
+            .filter(
+                DictRichCache.word_norm == word_norm,
+                DictRichCache.schema_version == RICH_SCHEMA_VERSION,
+            )
+            .first()
         )
-        .first()
-    )
+    except Exception:
+        try:
+            db.rollback()
+        except Exception:
+            logger.warning("dict_rich_cache rollback failed for %r", word_norm, exc_info=True)
+        logger.warning("dict_rich_cache read failed for %r", word_norm, exc_info=True)
+        return None
     if not row or not row.payload_json:
         return None
     try:

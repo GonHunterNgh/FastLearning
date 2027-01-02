@@ -78,6 +78,10 @@ class ImportQueueManager:
     async def enqueue(self, url: str, folder_id: str | None = None, auto_ipa: bool = True, bypass_cache: bool = False, user_id: str | None = None) -> dict[str, Any]:
         # Validate URL immediately before queueing
         safe_url = validate_quizlet_url(url)
+        if bypass_cache:
+            raise ValueError(
+                "Không hỗ trợ tải lại trực tiếp từ máy chủ. Vui lòng dùng QuizFast Chrome Extension để nhập bản mới nhất từ Quizlet."
+            )
         job_id = f"job-{uuid.uuid4().hex[:12]}"
         job = ImportJob(job_id=job_id, url=safe_url, folder_id=folder_id, auto_ipa=auto_ipa, bypass_cache=bypass_cache, user_id=user_id)
 
