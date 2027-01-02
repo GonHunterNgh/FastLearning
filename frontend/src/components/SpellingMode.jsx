@@ -1127,9 +1127,13 @@ export default function SpellingMode({
 
   const hintMaskText = hintLevel > 0 ? getHintMask(targetWord, hintLevel) : '';
 
-  const baseTotal = Math.max(1, initialTotal || effectiveCards.length || queue.length);
+  const liveDeckTotal = Math.max(1, effectiveCards.length || queue.length);
+  const baseTotal = Math.min(Math.max(1, initialTotal || liveDeckTotal), liveDeckTotal);
   const retryCount = Math.max(0, queue.length - baseTotal);
   const isRetryTail = currentIndex >= baseTotal && retryCount > 0;
+  const progressPct = isRetryTail
+    ? Math.min(100, Math.round(((currentIndex - baseTotal + 1) / retryCount) * 100))
+    : Math.min(100, Math.round((Math.min(currentIndex + 1, baseTotal) / baseTotal) * 100));
 
   return (
     <div className="study-mode-container">
@@ -1160,7 +1164,7 @@ export default function SpellingMode({
         <div
           className="test-progress-fill"
           style={{
-            width: `${Math.min(100, Math.round(((currentIndex + 1) / queue.length) * 100))}%`,
+            width: `${progressPct}%`,
             background: 'var(--accent-blue)',
           }}
         />

@@ -416,9 +416,6 @@ def _is_meaningful_fallback_entry(norm: str, entry: dict[str, Any]) -> bool:
     # Pure echo: no English definition and Vietnamese field merely echoes the input word
     if not meaning_en and vi_clean in {norm_clean, word_clean}:
         return False
-    # Non-word alphanumeric gibberish with digits (e.g. xyzabc123) and no English definition/IPA
-    if not meaning_en and not entry.get("ipa") and re.search(r"[a-z]", norm_clean) and re.search(r"\d", norm_clean):
-        return False
     return True
 
 

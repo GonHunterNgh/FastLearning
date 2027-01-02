@@ -1177,7 +1177,7 @@ export default function App() {
       new URLSearchParams(window.location.search).get('tab') === 'feedback';
     setShowLibrary(true);
     setFeedbackJumpSeq((seq) => seq + 1);
-    historyAdapter.navigateToLibrary(alreadyOnFeedback, 'feedback', { tab: 'feedback' });
+    historyAdapter.navigateToLibrary(alreadyOnFeedback, 'feedback', { tab: 'feedback', q: null });
   }, [adminViewMode, showLibrary]);
 
   const {

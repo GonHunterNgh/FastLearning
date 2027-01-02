@@ -29,13 +29,15 @@ test('PR A: Sidebar mySetsCount matches personal sets.length and tab switch clea
 
 test('PR A: SpellingMode shows base deck count separately from retry queue tail', () => {
   const spelling = read('src/components/SpellingMode.jsx');
-  assert.match(spelling, /const baseTotal = Math\.max\(1, initialTotal \|\| effectiveCards\.length \|\| queue\.length\)/);
+  assert.match(spelling, /const baseTotal = Math\.min\(Math\.max\(1, initialTotal \|\| liveDeckTotal\), liveDeckTotal\)/);
   assert.match(spelling, /const retryCount = Math\.max\(0, queue\.length - baseTotal\)/);
   assert.match(spelling, /Ôn lại từ sai/);
+  assert.match(spelling, /width:\s*`\$\{progressPct\}%`/);
 });
 
-test('PR A: DictionaryView shows explicit loading spinner and guards against echo-only fallback entries', () => {
+test('PR A: DictionaryView imports Loader2, shows explicit loading spinner and guards against echo-only fallback entries', () => {
   const dict = read('src/components/DictionaryView.jsx');
+  assert.match(dict, /import\s*\{[\s\S]*?Loader2[\s\S]*?\}\s*from\s*'lucide-react'/);
   assert.match(dict, /Đang tra từ\.\.\./);
   assert.match(dict, /isEchoOnlyFallback/);
 });

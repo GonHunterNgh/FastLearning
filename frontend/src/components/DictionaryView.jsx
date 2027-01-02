@@ -12,6 +12,7 @@ import {
   Check,
   X,
   AlertCircle,
+  Loader2,
 } from 'lucide-react';
 import {
   lookupDictionaryWord,
