@@ -40,11 +40,18 @@ function ModeNavigation({
             className={`mode-tab-btn ${!isGameActive ? 'active' : ''} ${dueCount > 0 ? 'has-due' : ''}`}
             onClick={() => onSelectMode('due')}
             title="Học thẻ ghi nhớ & Ôn các từ cần nhớ hôm nay"
+            aria-label={dueCount > 0 ? `Thẻ ghi nhớ (${dueCount} từ cần ôn hôm nay)` : undefined}
             aria-current={!isGameActive ? 'page' : undefined}
           >
             <span className="mode-label">Thẻ ghi nhớ</span>
             {dueCount > 0 && (
-              <span className="mode-badge">{dueCount > 99 ? '99+' : dueCount}</span>
+              <span
+                className="mode-badge"
+                title={`${dueCount} từ cần ôn hôm nay`}
+                aria-hidden="true"
+              >
+                {dueCount > 99 ? '99+' : dueCount}
+              </span>
             )}
           </button>
 

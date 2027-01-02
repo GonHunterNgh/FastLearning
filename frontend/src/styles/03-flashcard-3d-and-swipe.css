@@ -768,7 +768,7 @@ select:focus {
 }
 
 .mode-tab-btn.has-due:not(.active) {
-  color: #f59e0b;
+  color: var(--text-secondary);
 }
 
 .card-header-bar {
