@@ -142,9 +142,14 @@ def test_extension_import_populates_quizlet_cache_without_overwriting_existing()
     assert res_b.status_code == 200
     db = SessionLocal()
     try:
+        import json as _json
         cached = db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).first()
         assert cached is not None
         assert cached.title == "Cached From Extension"
+        terms = _json.loads(cached.terms)
+        assert len(terms) == 1
+        assert terms[0]["term"] == "apple"
+        assert terms[0]["definition"] == "quả táo"
     finally:
         db.close()
 

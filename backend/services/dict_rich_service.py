@@ -413,7 +413,7 @@ def get_cached_rich_entry_sync(db: Session, word_norm: str) -> dict[str, Any] | 
         try:
             db.rollback()
         except Exception:
-            pass
+            logger.warning("dict_rich_cache rollback failed for %r", word_norm, exc_info=True)
         logger.warning("dict_rich_cache read failed for %r", word_norm, exc_info=True)
         return None
     if not row or not row.payload_json:
