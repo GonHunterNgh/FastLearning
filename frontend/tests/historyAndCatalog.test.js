@@ -107,9 +107,10 @@ test('Catalog UI components and AdminVocabReviewTab are reachable in main/admin 
   assert.ok(adminGraph.orderedPaths.some((p) => p.endsWith('/AdminVocabReviewTab.jsx')), 'AdminVocabReviewTab must be reachable from AdminWorkspace.jsx');
 
   const catalogSrc = fs.readFileSync(path.join(frontendRoot, 'src/components/catalog/CatalogWorkspace.jsx'), 'utf8');
-  assert.ok(catalogSrc.includes('Kho từ vựng có sẵn'), 'Must expose Built-In Catalog tab');
+  const headerSrc = fs.readFileSync(path.join(frontendRoot, 'src/components/Header.jsx'), 'utf8');
+  assert.ok(catalogSrc.includes('Kho từ vựng'), 'Must expose Built-In Catalog tab');
   assert.ok(catalogSrc.includes('Bộ từ của tôi'), 'Must preserve My Sets tab');
-  assert.ok(catalogSrc.includes('Nhập Quizlet / Sheet'), 'Must keep normal import workflow accessible');
+  assert.ok(headerSrc.includes('Nhập từ Quizlet / Sheet'), 'Must keep normal import workflow accessible from Header Create menu');
   assert.ok(catalogSrc.includes('Xem thử 5 thẻ'), 'Must display 5-card guest preview CTA');
   assert.ok(catalogSrc.includes('catalog-lemma-set-tag'), 'Lemma search hits must render clickable set preview links');
 });

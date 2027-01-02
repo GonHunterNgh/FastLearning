@@ -126,6 +126,7 @@ export default function WarmPaperCatalogOverview({
   allCatalogSets = [],
   essentialTopics = [],
   learningProfile = null,
+  hasEnrolledSets = false,
   onOpenOnboardingGuide,
   onPreviewSet,
   onCreateSet,
@@ -184,42 +185,31 @@ export default function WarmPaperCatalogOverview({
   }, [essentialTopics]);
 
   const totalCollections = 2 + featuredTopics.length + 1;
+  const isReturningLearner = Boolean(roadmap && (hasEnrolledSets || personalStats.learnedWords > 0));
 
   return (
     <section className="qf-catalog-shell" aria-label="Bộ từ vựng đề xuất">
-      {/* Personalized Study Roadmap & Recommended Decks */}
-      {roadmap ? (
+      {/* Personalized Study Roadmap: shown for new learners or when goal not yet set; hidden once actively studying */}
+      {!isReturningLearner && (roadmap ? (
         <div className="qf-roadmap-banner" aria-label="Lộ trình học đề xuất theo mục tiêu">
           <div className="qf-roadmap-banner-top">
             <div>
               <div className="qf-roadmap-banner-kicker">
-                {roadmap.goal.icon} Lộ trình {roadmap.goal.label} của bạn
+                {roadmap.goal.icon} Lộ trình {roadmap.goal.label}
               </div>
               <h2 className="qf-roadmap-banner-title">
                 {roadmap.currentLabel} → {roadmap.targetLabel}
               </h2>
-              <p className="qf-roadmap-banner-sub">
-                Các bộ từ được sắp xếp đúng theo trình độ hiện tại và mục tiêu bạn đã chọn.
-              </p>
             </div>
             <div className="qf-roadmap-banner-actions">
               {typeof onOpenOnboardingGuide === 'function' && (
-                <>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => onOpenOnboardingGuide('tour')}
-                  >
-                    Hướng dẫn
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => onOpenOnboardingGuide('goal')}
-                  >
-                    Đổi mục tiêu
-                  </button>
-                </>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => onOpenOnboardingGuide('goal')}
+                >
+                  Đổi mục tiêu
+                </button>
               )}
             </div>
           </div>
@@ -243,7 +233,7 @@ export default function WarmPaperCatalogOverview({
                       <h3 className="qf-roadmap-rec-title" style={{ marginTop: 6 }}>{item.title}</h3>
                       <p className="qf-roadmap-rec-reason">{item.recommendReason}</p>
                     </div>
-                    <span className="qf-roadmap-rec-cta">Mở bộ từ đề xuất →</span>
+                    <span className="qf-roadmap-rec-cta">Mở bộ từ →</span>
                   </button>
                 );
               }
@@ -272,9 +262,8 @@ export default function WarmPaperCatalogOverview({
         typeof onOpenOnboardingGuide === 'function' && (
           <div className="qf-roadmap-banner" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
             <div>
-              <div className="qf-roadmap-banner-kicker">🎯 Cá nhân hóa lộ trình học</div>
-              <h2 className="qf-roadmap-banner-title" style={{ fontSize: 15.5 }}>
-                Chọn mục tiêu IELTS, TOEIC hoặc Giao tiếp để nhận bộ từ đề xuất
+              <h2 className="qf-roadmap-banner-title" style={{ fontSize: 15, margin: 0 }}>
+                Chọn mục tiêu học để gợi ý bộ từ phù hợp
               </h2>
             </div>
             <div className="qf-roadmap-banner-actions">
@@ -284,7 +273,7 @@ export default function WarmPaperCatalogOverview({
             </div>
           </div>
         )
-      )}
+      ))}
 
       <div className="qf-catalog-header">
         <h2 className="qf-catalog-title">Bộ từ vựng đề xuất</h2>
@@ -295,8 +284,7 @@ export default function WarmPaperCatalogOverview({
       <div className="qf-hero-deck">
         <div className="qf-hero-deck-top">
           <div>
-            <h3 className="qf-hero-deck-title">Bộ từ vựng của bạn</h3>
-            <p className="qf-hero-deck-sub">Từ bạn lưu khi học và từ bạn tự tạo.</p>
+            <h3 className="qf-hero-deck-title">Bộ từ của bạn</h3>
             <div className="qf-hero-stat-row">
               <span className="qf-hero-stat-num">{personalStats.totalWords.toLocaleString('vi-VN')}</span>
               <span className="qf-hero-stat-label">
@@ -314,9 +302,6 @@ export default function WarmPaperCatalogOverview({
         </div>
 
         <div className="qf-hero-deck-foot">
-          <button type="button" data-tour="create-set" className="qf-hero-create-btn" onClick={onCreateSet}>
-            + Tạo từ vựng
-          </button>
           <button type="button" className="qf-hero-open-link" onClick={onOpenMySets}>
             Mở bộ từ →
           </button>

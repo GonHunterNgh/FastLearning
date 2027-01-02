@@ -421,7 +421,7 @@ export default function CatalogWorkspace({
               className={`catalog-tab-btn ${subView === 'catalog' ? 'active' : ''}`}
               onClick={() => switchTab('catalog')}
             >
-              <span className="catalog-tab-label-full">Kho từ vựng có sẵn</span>
+              <span className="catalog-tab-label-full">Kho từ vựng</span>
               <span className="catalog-tab-label-short" aria-hidden="true">Kho từ</span>
               {manifest?.totalPublishedSets > 0 && (
                 <span className="catalog-tab-count">{manifest.totalPublishedSets}</span>
@@ -461,40 +461,7 @@ export default function CatalogWorkspace({
               <span>Lỗi &amp; Góp ý</span>
             </button>
           </div>
-
-          {subView !== 'dictionary' && subView !== 'feedback' && (
-            <div className="catalog-top-actions">
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => {
-                if (isGuest) {
-                  if (onOpenAuth) onOpenAuth('/home?tab=my-sets');
-                  return;
-                }
-                if (libraryHomeProps.onOpenImport) libraryHomeProps.onOpenImport();
-              }}
-            >
-              Nhập Quizlet / Sheet
-            </button>
-            {subView !== 'my_sets' && (
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => {
-                  if (isGuest) {
-                    if (onOpenAuth) onOpenAuth('/home?tab=my-sets');
-                    return;
-                  }
-                  if (libraryHomeProps.onCreateSet) libraryHomeProps.onCreateSet();
-                }}
-              >
-                Tạo bộ từ mới
-              </button>
-            )}
-          </div>
-        )}
-      </nav>
+        </nav>
 
       {subView === 'attribution' ? (
         <Suspense fallback={<WorkspaceFallback label="Đang tải thông tin nguồn..." />}>
@@ -537,10 +504,7 @@ export default function CatalogWorkspace({
           {/* Primary Hero & Unified Search */}
           <div className="catalog-hero-bar">
             <div className="catalog-hero-copy">
-              <h1 className="catalog-hero-title">Kho từ vựng có sẵn</h1>
-              <p className="catalog-hero-sub">
-                TOEIC, IELTS và từ thiết yếu · CEFR A1-C1
-              </p>
+              <h1 className="catalog-hero-title">Kho từ vựng</h1>
             </div>
             <div className="catalog-search-box">
               <Search size={16} className="catalog-search-icon" />
@@ -604,6 +568,7 @@ export default function CatalogWorkspace({
               allCatalogSets={allCatalogSets}
               essentialTopics={essentialTopics}
               learningProfile={learningProfile}
+              hasEnrolledSets={enrolledSets.length > 0}
               onOpenOnboardingGuide={onOpenOnboardingGuide}
               onPreviewSet={handleOpenPreview}
               onCreateSet={() => {
@@ -866,6 +831,7 @@ export default function CatalogWorkspace({
       <nav className="mobile-bottom-tab-bar" aria-label="Điều hướng nhanh di động">
         <button
           type="button"
+          data-tour="nav-catalog"
           className={`mobile-bottom-tab-item ${subView === 'catalog' ? 'active' : ''}`}
           aria-current={subView === 'catalog' ? 'page' : undefined}
           onClick={() => switchTab('catalog')}
@@ -875,6 +841,7 @@ export default function CatalogWorkspace({
         </button>
         <button
           type="button"
+          data-tour="nav-my-sets"
           className={`mobile-bottom-tab-item ${subView === 'my_sets' ? 'active' : ''}`}
           aria-current={subView === 'my_sets' ? 'page' : undefined}
           onClick={() => switchTab('my_sets')}
@@ -884,6 +851,7 @@ export default function CatalogWorkspace({
         </button>
         <button
           type="button"
+          data-tour="nav-dictionary"
           className={`mobile-bottom-tab-item ${subView === 'dictionary' ? 'active' : ''}`}
           aria-current={subView === 'dictionary' ? 'page' : undefined}
           onClick={() => switchTab('dictionary')}
@@ -893,6 +861,7 @@ export default function CatalogWorkspace({
         </button>
         <button
           type="button"
+          data-tour="create-set"
           className="mobile-bottom-tab-item is-create"
           onClick={() => {
             if (isGuest) {
