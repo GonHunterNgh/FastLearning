@@ -183,7 +183,11 @@ export default function CatalogWorkspace({
       saveHomeTab(userId, nextTab);
     }
     const tabParam = nextTab === 'my_sets' ? 'my-sets' : nextTab;
-    historyAdapter.navigateToLibrary(false, nextTab, { tab: tabParam });
+    historyAdapter.navigateToLibrary(
+      false,
+      nextTab,
+      nextTab === 'dictionary' ? { tab: tabParam } : { tab: tabParam, q: null }
+    );
   }, [isGuest, onOpenAuth, userId, subView]);
 
   // Debounced server search for lemma hits
@@ -395,7 +399,7 @@ export default function CatalogWorkspace({
         subView={subView}
         onSwitchTab={switchTab}
         catalogCount={Number(manifest?.totalPublishedSets || 0)}
-        mySetsCount={sets.length + enrolledSets.length}
+        mySetsCount={sets.length}
         sets={sets}
         folders={folders}
         activeFolderId={activeFolderId}
@@ -437,7 +441,7 @@ export default function CatalogWorkspace({
             >
               <span className="catalog-tab-label-full">Bộ từ của tôi</span>
               <span className="catalog-tab-label-short" aria-hidden="true">Bộ của tôi</span>
-              <span className="catalog-tab-count">{sets.length + enrolledSets.length}</span>
+              <span className="catalog-tab-count">{sets.length}</span>
             </button>
 
             <button

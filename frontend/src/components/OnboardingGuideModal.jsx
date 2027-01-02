@@ -323,7 +323,7 @@ export default function OnboardingGuideModal({
   const handleJumpPrimaryTrack = () => {
     setGoalConfirmed(true);
     const primaryTrack = previewRoadmap?.recommendedTrackIds?.[0];
-    finishAndClose({ saveGoal: true });
+    finishAndClose({ saveGoal: true, forcePersistDismiss: true });
     if (primaryTrack && typeof onSelectTrack === 'function') {
       onSelectTrack(primaryTrack);
     }
@@ -353,7 +353,7 @@ export default function OnboardingGuideModal({
             <button
               type="button"
               className="btn btn-icon btn-ghost qf-onboard-close"
-              onClick={() => finishAndClose({ saveGoal: false })}
+              onClick={() => finishAndClose({ saveGoal: false, forcePersistDismiss: true })}
               aria-label="Đóng hướng dẫn"
               title="Đóng"
             >
@@ -468,7 +468,7 @@ export default function OnboardingGuideModal({
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
-                onClick={() => finishAndClose({ saveGoal: false })}
+                onClick={() => finishAndClose({ saveGoal: false, forcePersistDismiss: true })}
               >
                 Bỏ qua
               </button>

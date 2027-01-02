@@ -43,6 +43,7 @@
   gap: 12px;
   padding: 20px 22px 14px;
   border-bottom: 1px solid var(--border-color, #e2e8f0);
+  flex-shrink: 0;
 }
 
 .qf-onboard-pill {
@@ -78,8 +79,11 @@
 }
 
 .qf-onboard-body {
-  padding: 16px 22px;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 16px 22px 24px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 16px;

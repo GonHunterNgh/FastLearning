@@ -1127,13 +1127,31 @@ export default function SpellingMode({
 
   const hintMaskText = hintLevel > 0 ? getHintMask(targetWord, hintLevel) : '';
 
+  const baseTotal = Math.max(1, initialTotal || effectiveCards.length || queue.length);
+  const retryCount = Math.max(0, queue.length - baseTotal);
+  const isRetryTail = currentIndex >= baseTotal && retryCount > 0;
+
   return (
     <div className="study-mode-container">
       {modeTabs}
       {/* Top Header Bar */}
       <div className="spelling-header-bar">
-        <div className="srs-card-counter" style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
-          Từ <strong>{currentIndex + 1}</strong> / {queue.length}
+        <div className="srs-card-counter" style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          {isRetryTail ? (
+            <>
+              <span>Ôn lại từ sai</span>
+              <strong>{currentIndex - baseTotal + 1}</strong> / {retryCount}
+            </>
+          ) : (
+            <>
+              <span>Từ <strong>{Math.min(currentIndex + 1, baseTotal)}</strong> / {baseTotal}</span>
+              {retryCount > 0 && (
+                <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                  (+{retryCount} ôn lại)
+                </span>
+              )}
+            </>
+          )}
         </div>
       </div>
 
