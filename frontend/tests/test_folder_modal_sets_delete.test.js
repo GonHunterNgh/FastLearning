@@ -34,7 +34,7 @@ test('LibraryHome: renders folders without All Sets tile, supports search, renam
   );
 
   // Must have search bar filtering through sets
-  assert.ok(librarySource.includes('placeholder="Tìm kiếm học phần..."'), 'Must have search bar');
+  assert.ok(librarySource.includes('placeholder="Tìm kiếm bộ từ..."'), 'Must have search bar');
 
   // Must have permanent delete button with Trash2 icon
   assert.ok(librarySource.includes('Trash2'), 'Must have Trash2 icon for deletion');
@@ -96,7 +96,7 @@ test('LibraryHome: provides rename button (Pencil) and inline form for study set
   assert.ok(librarySource.includes('onRenameSet'), 'LibraryHome must accept onRenameSet prop');
 
   // Must have Pencil icon button for renaming set
-  assert.ok(librarySource.includes('title="Đổi tên học phần"'), 'Must have rename button for set');
+  assert.ok(librarySource.includes('title="Đổi tên bộ từ"'), 'Must have rename button for set');
   assert.ok(librarySource.includes('submitRenameSet'), 'Must have submitRenameSet handler');
   assert.ok(librarySource.includes('editingSetId'), 'Must maintain editingSetId state');
 });

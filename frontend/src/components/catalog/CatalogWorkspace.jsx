@@ -748,11 +748,11 @@ export default function CatalogWorkspace({
           )}
 
           <div className="catalog-strip-head">
-            <h2 className="catalog-section-title">Danh sách học phần</h2>
+            <h2 className="catalog-section-title">Danh sách bộ từ</h2>
             <span className="catalog-count-meta">
               {selectedTrack === 'essential_1000' && essentialMode === 'topics'
                 ? `${essentialTopics.length} chủ đề`
-                : `${filteredSets.length} học phần`}
+                : `${filteredSets.length} bộ từ`}
             </span>
           </div>
 
@@ -841,7 +841,7 @@ export default function CatalogWorkspace({
                     className="btn btn-secondary catalog-load-more-btn"
                     onClick={() => setVisibleCount((c) => c + CATALOG_PAGE_SIZE)}
                   >
-                    Xem thêm học phần ({remainingSets} bộ còn lại)
+                    Xem thêm bộ từ ({remainingSets} bộ còn lại)
                   </button>
                 </div>
               )}

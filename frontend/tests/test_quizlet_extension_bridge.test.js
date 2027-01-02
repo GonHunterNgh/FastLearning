@@ -429,7 +429,7 @@ test('ImportModal.jsx: wires extensionBridge (Extension-only, no VPS fallback), 
   assert.match(src, /href="\/extension\/quizfast-extension\.zip\?v=1\.7\.3"/);
   assert.match(src, /Copy chrome:\/\/extensions/);
   assert.match(src, /recheckExtension/);
-  assert.match(src, /🔄 Kiểm tra lại/);
+  assert.match(src, /Kiểm tra lại/);
   assert.match(src, /📋 Dùng cách Dán text \(cho điện thoại\)/);
 });
 

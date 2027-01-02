@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Volume2, Star, Trash2, Plus, Search, Sparkles, Check, Image as ImageIcon, Loader2, Edit2, Languages } from 'lucide-react';
 import { playAudio, fetchBatchPhonetics, suggestWord, translateExample, generateSenseExamples } from '../services/api';
+import { formatUserFacingError } from '../services/userError';
 import { parseCardTerm, parseDefinitionContent, resolvePos, sanitizeDisplayIpa } from '../services/termParser';
 import { buildEditedCardPatch, resolveCardMeanings } from '../services/cardMeaningResolver';
 import { getCardSrsSummary } from '../services/srsEngine';
@@ -191,7 +192,7 @@ function TermsList({
         setSuggestion(res);
       }
     } catch (err) {
-      toast('Không lấy được gợi ý AI. Kiểm tra kết nối mạng hoặc mã API trong Cài đặt.', { type: 'error', key: 'ai-suggest' });
+      toast('Chưa lấy được gợi ý lúc này. Kiểm tra kết nối mạng rồi thử lại.', { type: 'error', key: 'ai-suggest' });
     } finally {
       setLoadingSuggestion(false);
     }
@@ -218,7 +219,7 @@ function TermsList({
     try {
       await playAudio(text);
     } catch (e) {
-      toast('Không phát được âm thanh. Kiểm tra SPEECH_KEY hoặc kết nối mạng.', { type: 'error', key: 'tts' });
+      toast(formatUserFacingError(e, 'Không phát được âm thanh. Kiểm tra mạng rồi thử lại.'), { type: 'error', key: 'tts' });
     } finally {
       setPlayingId(null);
     }
@@ -255,7 +256,7 @@ function TermsList({
       if (ipa && onUpdateCardIpa) {
         onUpdateCardIpa(card.id, ipa, card.originSetId || card.setId || null);
       } else if (!ipa) {
-        toast('Không tìm thấy phiên âm offline cho từ này. Hãy thêm mã kết nối AI trong Cài đặt để AI tự động tạo phiên âm.', { type: 'error', key: 'ipa' });
+        toast('Chưa tìm thấy phiên âm cho từ này. Bạn có thể tự nhập hoặc thử lại sau.', { type: 'info', key: 'ipa' });
       }
     } catch (err) {
       toast('Không tạo được phiên âm cho từ này. Kiểm tra kết nối mạng.', { type: 'error', key: 'ipa' });
@@ -274,7 +275,7 @@ function TermsList({
     }
     const ok = await confirmDialog({
       title: 'Xóa từ',
-      message: `Xóa từ "${card.term}" khỏi học phần? Hành động này không thể hoàn tác.`,
+      message: `Xóa từ "${card.term}" khỏi bộ từ? Hành động này không thể hoàn tác.`,
       confirmLabel: 'Xóa',
     });
     if (ok) {
@@ -528,7 +529,7 @@ function TermsList({
             className="btn btn-secondary terms-btn-add"
             style={{ height: 38 }}
             onClick={() => setIsAddingNew(!isAddingNew)}
-            title="Thêm từ mới vào học phần (Phím Alt+A hoặc Alt+N)"
+            title="Thêm từ mới vào bộ từ (Phím Alt+A hoặc Alt+N)"
           >
             <Plus size={16} />
             <span>Thêm từ</span>
@@ -779,9 +780,8 @@ function TermsList({
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 4 }}>
                 <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent-green)', display: 'flex', alignItems: 'center', gap: 5 }}>
-                  Ví dụ có sẵn trong thư viện (kèm phát âm chuẩn 0ms):
+                  Ví dụ có sẵn trong thư viện:
                 </span>
-                <span style={{ fontSize: 10, color: 'var(--text-secondary)' }}>Nghe tức thì</span>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {existingExamples.map((exObj, exIdx) => {
@@ -930,7 +930,7 @@ function TermsList({
             <>
               <Search size={36} style={{ color: 'var(--text-secondary)', opacity: 0.6 }} />
               <p style={{ margin: 0, fontSize: 14 }}>
-                Chưa có từ nào được gắn sao trong học phần này.
+                Chưa có từ nào được gắn sao trong bộ từ này.
               </p>
               <button
                 type="button"
@@ -946,7 +946,7 @@ function TermsList({
             <>
               <Search size={36} style={{ color: 'var(--text-secondary)', opacity: 0.6 }} />
               <p style={{ margin: 0, fontSize: 14 }}>
-                Học phần này chưa có từ nào. Nhấn “Thêm từ” để tạo thẻ đầu tiên.
+                Bộ từ này chưa có từ nào. Nhấn “Thêm từ” để tạo thẻ đầu tiên.
               </p>
             </>
           )}
@@ -1362,7 +1362,7 @@ function TermsList({
       {isBatchModalOpen && (
         <BatchFillModal
           isOpen={isBatchModalOpen}
-          set={set || { id: 'current', title: 'Học phần hiện tại', cards }}
+          set={set || { id: 'current', title: 'Bộ từ hiện tại', cards }}
           onClose={() => setIsBatchModalOpen(false)}
           onSaveSet={(updatedSet) => {
             if (onSaveSet) {

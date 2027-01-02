@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { parseCardTerm, parseDefinitionContent, resolvePos, sanitizeDisplayIpa } from '../services/termParser';
 import { playAudio, fetchBatchPhonetics, translateExample, prewarmAudio } from '../services/api';
+import { formatUserFacingError } from '../services/userError';
 import { audioEngine } from '../services/audioEngine';
 import {
   getDailyStudyPlan,
@@ -301,7 +302,7 @@ function LearnMode({
     toast('Đã xáo trộn thứ tự thẻ', { type: 'info', key: 'shuffle_toast' });
   }, [sessionShuffle]);
 
-  // Prefetch: nạp danh sách thẻ vào engine khi mở học phần, đổi scope, hoặc hydrate muộn
+  // Prefetch: nạp danh sách thẻ vào engine khi mở bộ từ, đổi scope, hoặc hydrate muộn
   const lastSyncedPrefetchSigRef = useRef('');
   useEffect(() => {
     const canScopeBeEmpty = studyScope === 'due' || studyScope === 'starred';
@@ -318,7 +319,7 @@ function LearnMode({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [set?.id, studyScope, reviewQueue?.length, initializedCards?.length]);
 
-  // Đảm bảo khi mở học phần hoặc đổi bộ từ trên điện thoại, trang luôn cuộn lên đầu (focus vào thẻ từ vựng)
+  // Đảm bảo khi mở bộ từ hoặc đổi bộ từ trên điện thoại, trang luôn cuộn lên đầu (focus vào thẻ từ vựng)
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
@@ -1157,7 +1158,7 @@ function LearnMode({
             textAlign: 'center',
           }}
         >
-          {audioError} (Kiểm tra lại SPEECH_KEY hoặc kết nối mạng)
+          {formatUserFacingError(audioError, 'Không phát được âm thanh. Kiểm tra mạng rồi thử lại.')}
         </div>
       )}
 
@@ -1169,10 +1170,9 @@ function LearnMode({
             <div className="resume-icon-badge" style={{ background: 'var(--bg-secondary)', color: 'var(--text-secondary)' }}>
               <Layers size={44} />
             </div>
-            <h2 className="resume-title">Học phần này chưa có thẻ nào</h2>
+            <h2 className="resume-title">Bộ từ này chưa có thẻ nào</h2>
             <p className="resume-desc">
-              Hãy thêm từ vựng đầu tiên để bắt đầu học. Bạn cũng có thể import hàng loạt
-              từ Quizlet ở màn hình thư viện học phần.
+              Hãy thêm từ vựng đầu tiên để bắt đầu học, hoặc nhập nhiều từ từ Quizlet ở màn hình Bộ từ của tôi.
             </p>
             <div className="resume-actions" style={{ marginTop: 20, display: 'flex', gap: 12, justifyContent: 'center' }}>
               <button
@@ -1214,14 +1214,14 @@ function LearnMode({
             </div>
             <h2 className="resume-title">🎉 Bạn đã hoàn thành tất cả các từ đến hạn ôn tập hôm nay!</h2>
             <p className="resume-desc">
-              Không còn thẻ trong kế hoạch hôm nay của học phần <strong>{set?.title}</strong>. Bạn có thể học tự do toàn bộ bộ thẻ hoặc quay lại vào ngày mai.
+              Không còn thẻ trong kế hoạch hôm nay của bộ từ <strong>{set?.title}</strong>. Bạn có thể học tự do toàn bộ bộ thẻ hoặc quay lại vào ngày mai.
             </p>
             <div className="resume-actions" style={{ marginTop: 20, display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
               <button
                 type="button"
                 className="btn btn-primary full-restart-btn"
                 onClick={handleStudyAllCards}
-                title="Chuyển sang ôn tập toàn bộ thẻ trong học phần này"
+                title="Chuyển sang ôn tập toàn bộ thẻ trong bộ từ này"
               >
                 Ôn tập toàn bộ thẻ ({initializedCards.length} từ)
               </button>
@@ -1249,7 +1249,7 @@ function LearnMode({
               🎉 Xuất sắc! Bạn đã học xong lượt này!
             </h2>
             <p className="resume-desc">
-              Bạn đã hoàn thành phiên học cho học phần <strong>{set?.title}</strong>.{' '}
+              Bạn đã hoàn thành phiên học cho bộ từ <strong>{set?.title}</strong>.{' '}
               Ứng dụng sẽ tự động nhắc bạn khi đến ngày cần ôn tập tiếp theo!
             </p>
 
@@ -1282,7 +1282,7 @@ function LearnMode({
                   title="Hoàn tác thẻ vừa chấm cuối cùng (Ctrl+Z)"
                 >
                   <RotateCcw size={16} />
-                  <span>↩ Hoàn tác thẻ vừa chấm</span>
+                  <span>Hoàn tác thẻ vừa chấm</span>
                 </button>
               )}
               {forgottenIds.size > 0 && (
@@ -1420,13 +1420,21 @@ function LearnMode({
       ) : currentCard && currentCard.id ? (
         <>
           {isRelearnHalfway && (
-            <div className="relearn-flag-badge" role="status">
-              <span>Đã thuộc 1/2 — thuộc thêm 1 lần nữa để hoàn thành từ này</span>
+            <div
+              className="relearn-flag-badge"
+              role="status"
+              title="Chọn Thuộc thêm 1 lần nữa để hoàn thành thẻ này"
+            >
+              <span>Đúng 1/2 lần — thêm 1 lần nữa để hoàn thành</span>
             </div>
           )}
           {isRelearnStageZero && (
-            <div className="relearn-flag-badge relearn-flag-badge-zero" role="status">
-              <span>🔄 Cần ôn lại (0/2) — cần thuộc 2 lần liên tiếp để hoàn thành</span>
+            <div
+              className="relearn-flag-badge relearn-flag-badge-zero"
+              role="status"
+              title="Chọn Thuộc 2 lần liên tiếp để qua thẻ này"
+            >
+              <span>Ôn lại · đúng 0/2</span>
             </div>
           )}
           <Card3DContainer

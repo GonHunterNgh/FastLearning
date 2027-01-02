@@ -37,15 +37,15 @@ export default function AppStatusBanners({
         <div className="pending-approval-banner">
           <div className="pending-banner-inner">
             <div className="pending-banner-icon-box">
-              <Sparkles size={22} className="pending-sparkle-icon" />
+              <Sparkles size={20} className="pending-sparkle-icon" />
             </div>
             <div className="pending-banner-text-box">
               <div className="pending-banner-title">
-                <span>🎉 Chào mừng <strong>{pendingUser.full_name || pendingUser.username}</strong>! Tài khoản đang chờ Quản trị viên kích hoạt</span>
+                <span>Tài khoản <strong>{pendingUser.full_name || pendingUser.username}</strong> đang chờ duyệt</span>
                 <span className="pending-status-pill">Chờ duyệt</span>
               </div>
               <p className="pending-banner-desc">
-                Để bảo vệ chất lượng dữ liệu, quyền tạo bộ từ &amp; AI sẽ tự động mở khóa sau khi Admin duyệt. Trong lúc chờ, bạn có thể <strong>học và luyện tập tự do toàn bộ các bộ từ mẫu bên dưới</strong> với âm thanh chuẩn native!
+                Bạn vẫn có thể học thử các bộ từ có sẵn trong lúc chờ mở khóa tạo bộ từ.
               </p>
             </div>
             <div className="pending-banner-actions" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -54,27 +54,18 @@ export default function AppStatusBanners({
                 className="btn btn-sm btn-secondary"
                 onClick={() => onCheckPendingApproval(false)}
                 disabled={isCheckingApproval}
-                title="Kiểm tra xem giáo viên đã duyệt tài khoản của bạn chưa"
+                title="Kiểm tra xem tài khoản đã được duyệt chưa"
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
               >
                 <RefreshCw size={14} className={isCheckingApproval ? 'spin-icon' : ''} />
-                <span>{isCheckingApproval ? 'Đang kiểm tra...' : '🔄 Kiểm tra trạng thái duyệt'}</span>
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm btn-primary pending-action-explore-btn"
-                onClick={() => {
-                  const el = document.querySelector('.flashcard-section') || document.querySelector('.mode-navigation');
-                  if (el) el.scrollIntoView({ behavior: 'smooth' });
-                }}
-              >
-                Học thử ngay →
+                <span>{isCheckingApproval ? 'Đang kiểm tra...' : 'Kiểm tra lại'}</span>
               </button>
               <button
                 type="button"
                 className="btn btn-icon btn-ghost pending-dismiss-btn"
                 onClick={onDismissPendingBanner}
                 title="Đóng thông báo"
+                aria-label="Đóng thông báo"
               >
                 <X size={18} />
               </button>
@@ -87,23 +78,27 @@ export default function AppStatusBanners({
         <div className="guest-welcome-banner">
           <div className="guest-banner-inner">
             <div className="guest-banner-icon-box">
-              <Rocket size={20} className="guest-rocket-icon" />
+              <Rocket size={18} className="guest-rocket-icon" />
             </div>
             <div className="guest-banner-text-box">
-              <div className="guest-banner-title">
-                <span>Chế độ Trải nghiệm Khách</span>
-                <span className="guest-free-pill">Miễn phí 100%</span>
-              </div>
-              <p className="guest-banner-desc">
-                Bạn đang trải nghiệm các bộ từ vựng mẫu với âm thanh chuẩn native và mini-game.
+              <p className="guest-banner-desc" style={{ margin: 0 }}>
+                Đang học thử — tiến độ chỉ lưu trên trình duyệt này.
               </p>
             </div>
-            <div className="guest-banner-actions">
+            <div className="guest-banner-actions" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={() => { window.location.href = '/?auth=login'; }}
+              >
+                Đăng nhập
+              </button>
               <button
                 type="button"
                 className="btn btn-icon btn-ghost guest-dismiss-btn"
                 onClick={onDismissGuestBanner}
                 title="Đóng thông báo"
+                aria-label="Đóng thông báo"
               >
                 <X size={16} />
               </button>

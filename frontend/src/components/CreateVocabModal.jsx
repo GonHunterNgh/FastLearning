@@ -143,19 +143,19 @@ export default function CreateVocabModal({
         const text = await navigator.clipboard.readText();
         if (text && text.trim()) {
           setPastedText(text);
-          toast('Đã dán dữ liệu từ bộ nhớ tạm thành công!', { type: 'success' });
+          toast('Đã dán dữ liệu vừa sao chép!', { type: 'success' });
           return;
         }
       }
-      toast('Bộ nhớ tạm đang trống hoặc chưa cấp quyền. Vui lòng bấm giữ hoặc Ctrl+V để dán.', { type: 'info' });
+      toast('Chưa có nội dung sao chép hoặc chưa cấp quyền. Hãy bấm giữ hoặc nhấn Ctrl+V để dán.', { type: 'info' });
     } catch (err) {
-      toast('Trình duyệt chưa cho phép truy cập clipboard tự động. Vui lòng ấn giữ vào ô text để dán.', { type: 'info' });
+      toast('Trình duyệt chưa cho phép dán tự động. Hãy bấm giữ vào ô nhập để dán.', { type: 'info' });
     }
   };
 
   const handleSaveSet = async () => {
     if (!selectedFolderId) {
-      setErrorMsg('Vui lòng chọn hoặc tạo một thư mục lưu trữ cho học phần.');
+      setErrorMsg('Vui lòng chọn hoặc tạo một thư mục lưu trữ cho bộ từ.');
       return;
     }
 
@@ -196,7 +196,7 @@ export default function CreateVocabModal({
       onClose();
     } catch (err) {
       console.error('Error saving set:', err);
-      setErrorMsg('Có lỗi xảy ra khi lưu học phần. Vui lòng thử lại.');
+      setErrorMsg('Có lỗi xảy ra khi lưu bộ từ. Vui lòng thử lại.');
     } finally {
       setIsLoading(false);
     }
@@ -418,7 +418,7 @@ export default function CreateVocabModal({
                 <ExternalLink size={15} style={{ opacity: 0.8 }} />
               </button>
               <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', textAlign: 'center', marginTop: 6 }}>
-                Hỗ trợ mở thẳng App ChatGPT trên điện thoại hoặc trình duyệt web. Prompt được copy sẵn vào bộ nhớ tạm.
+                Mở được trên ứng dụng ChatGPT hoặc trình duyệt. Nội dung yêu cầu đã được sao chép sẵn.
               </div>
             </div>
           </div>
@@ -479,10 +479,10 @@ export default function CreateVocabModal({
                   className="btn btn-secondary btn-sm"
                   onClick={handlePasteFromClipboard}
                   style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, padding: '4px 10px' }}
-                  title="Dán nội dung bảng từ bộ nhớ tạm điện thoại / máy tính"
+                  title="Dán nội dung bảng đã sao chép"
                 >
                   <Clipboard size={14} />
-                  <span>Dán từ bộ nhớ tạm</span>
+                  <span>Dán nội dung đã sao chép</span>
                 </button>
 
                 {pastedText && (
@@ -573,7 +573,7 @@ export default function CreateVocabModal({
             {/* Title */}
             <div className="form-group" style={{ margin: 0 }}>
               <label className="form-label" style={{ fontSize: 12, fontWeight: 600 }}>
-                Tên học phần (*)
+                Tên bộ từ (*)
               </label>
               <input
                 type="text"
@@ -678,7 +678,7 @@ export default function CreateVocabModal({
             ) : (
               <>
                 <CheckCircle2 size={16} />
-                <span>Hoàn tất & Lưu học phần {previewCards.length > 0 ? `(${previewCards.length} từ)` : ''}</span>
+                <span>Hoàn tất & Lưu bộ từ {previewCards.length > 0 ? `(${previewCards.length} từ)` : ''}</span>
               </>
             )}
           </button>

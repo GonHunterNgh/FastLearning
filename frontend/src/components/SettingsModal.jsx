@@ -244,7 +244,7 @@ export default function SettingsModal({
   const handleSlotTimeChange = (index, val) => {
     if (!val) return;
     if (SYSTEM_FIXED_REMINDER_TIMES.includes(val)) {
-      setPushMsg(`⚠️ Khung giờ ${val} là giờ cố định của hệ thống. Vui lòng chọn giờ khác.`);
+      setPushMsg(`⚠️ Khung giờ ${val} đã được đặt sẵn. Vui lòng chọn giờ khác.`);
       return;
     }
     const currentList = latestReminderTimesRef.current || reminderTimes;
@@ -377,11 +377,11 @@ export default function SettingsModal({
       if (typeof audioEngine.clearCaches === 'function') {
         audioEngine.clearCaches();
       }
-      setCacheClearMsg('✅ Đã xoá sạch bộ nhớ đệm thành công.');
-      toast('Đã xoá bộ nhớ đệm thành công', { type: 'success' });
+      setCacheClearMsg('✅ Đã xoá âm thanh đã lưu.');
+      toast('Đã xoá âm thanh đã lưu', { type: 'success' });
       await refreshStats();
     } catch (err) {
-      setCacheClearMsg('❌ Lỗi khi xoá bộ nhớ đệm: ' + (err.message || String(err)));
+      setCacheClearMsg('❌ Không thể xoá âm thanh đã lưu. Vui lòng thử lại.');
     } finally {
       setIsClearingCache(false);
     }
@@ -490,7 +490,7 @@ export default function SettingsModal({
 
   const handleExportAnki = () => {
     if (!selectedExportSet) {
-      toast('Chưa chọn học phần để xuất!', { type: 'error' });
+      toast('Chưa chọn bộ từ để xuất!', { type: 'error' });
       return;
     }
     const tsv = exportToAnkiTSV(selectedExportSet);
@@ -500,7 +500,7 @@ export default function SettingsModal({
 
   const handleExportCSV = () => {
     if (!selectedExportSet) {
-      toast('Chưa chọn học phần để xuất!', { type: 'error' });
+      toast('Chưa chọn bộ từ để xuất!', { type: 'error' });
       return;
     }
     const csv = exportToCSV(selectedExportSet);
@@ -550,7 +550,7 @@ export default function SettingsModal({
         } else if (onRestoreSets) {
           onRestoreSets(backupData.sets);
         }
-        toast(`Đã khôi phục thành công ${backupData.sets.length} học phần!`, { type: 'success' });
+        toast(`Đã khôi phục thành công ${backupData.sets.length} bộ từ!`, { type: 'success' });
         handleModalClose();
       } catch (err) {
         toast('Không thể đọc file: ' + err.message, { type: 'error' });
@@ -592,7 +592,7 @@ export default function SettingsModal({
               style={{ width: '100%', minWidth: 0, minHeight: 44, boxSizing: 'border-box' }}
             />
             <p id="daily-new-limit-help" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-              Áp dụng cho toàn bộ học phần; không giới hạn từ ôn và học tự do.
+              Áp dụng cho toàn bộ bộ từ; không giới hạn từ ôn và học tự do.
             </p>
             {preferenceError && <p id="daily-new-limit-error" role="alert">{preferenceError}</p>}
           </div>
@@ -622,7 +622,7 @@ export default function SettingsModal({
 
             <div className="form-group" style={{ gap: 4, marginBottom: 10 }}>
               <label className="form-label" style={{ fontSize: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span>Sắc thái phát âm (Emotion)</span>
+                <span>Sắc thái phát âm</span>
                 <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 'normal' }}>
                   {STUDIO_EMOTIONS.find((e) => e.id === (settings.voiceEmotion || DEFAULT_VOICE_EMOTION))?.description}
                 </span>
@@ -653,7 +653,7 @@ export default function SettingsModal({
 
             {/* Cache stats */}
             <div style={{ marginTop: 8, padding: '8px 10px', borderRadius: 6, background: 'var(--bg-secondary)', fontSize: 11, color: 'var(--text-secondary)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span>📦 Dữ liệu đã lưu: <strong style={{ color: 'var(--text-primary)' }}>{audioStats.count} từ</strong></span>
+              <span>Âm thanh đã lưu trên máy: <strong style={{ color: 'var(--text-primary)' }}>{audioStats.count} từ</strong></span>
             </div>
 
             {/* Clear cache button */}
@@ -665,7 +665,7 @@ export default function SettingsModal({
                 onClick={handleClearCache}
                 disabled={isClearingCache}
               >
-                <span>{isClearingCache ? 'Đang xoá...' : '🗑 Xoá bộ nhớ đệm'}</span>
+                <span>{isClearingCache ? 'Đang xoá...' : 'Xoá âm thanh đã lưu'}</span>
               </button>
             </div>
 
@@ -711,7 +711,7 @@ export default function SettingsModal({
                     cursor: 'pointer',
                     boxShadow: '0 2px 8px rgba(66, 85, 255, 0.35)',
                   }}
-                  title="Cài đặt QuizFast lên thiết bị (PWA)"
+                  title="Cài đặt QuizFast lên thiết bị"
                 >
                   <Download size={14} />
                   <span>Cài đặt ngay</span>
@@ -824,7 +824,7 @@ export default function SettingsModal({
                       const count = (f.setIds || []).filter((id) => sets.some((s) => s.id === id)).length;
                       return (
                         <option key={f.id} value={f.id}>
-                          📁 {f.name} ({count} học phần)
+                          📁 {f.name} ({count} bộ từ)
                         </option>
                       );
                     })
@@ -836,7 +836,7 @@ export default function SettingsModal({
                   style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '7px 12px', whiteSpace: 'nowrap', flex: '0 0 auto' }}
                   onClick={handleExportFolderCSV}
                   disabled={folders.length === 0}
-                  title="Xuất toàn bộ học phần trong thư mục ra 1 file CSV"
+                  title="Xuất toàn bộ bộ từ trong thư mục ra 1 file CSV"
                 >
                   <span style={{ fontWeight: 600, fontSize: 12 }}>Xuất thư mục (CSV)</span>
                 </button>

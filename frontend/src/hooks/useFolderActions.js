@@ -91,7 +91,7 @@ export function useFolderActions({
     const trimmed = newTitle.trim();
     const updated = setsRef.current.map((s) => (s.id === setId ? { ...s, title: trimmed } : s));
     updateSets(updated);
-    toast(`Đã đổi tên học phần thành "${trimmed}"`, { type: 'success' });
+    toast(`Đã đổi tên bộ từ thành "${trimmed}"`, { type: 'success' });
   }, [updateSets, setsRef]);
 
   const handleDeleteFolder = useCallback((folderId) => {
@@ -106,7 +106,7 @@ export function useFolderActions({
     }
     const newActive = activeFolderId === folderId ? (newFolders[0]?.id || null) : activeFolderId;
     setActiveFolderId(newActive);
-    toast('Đã xóa thư mục. Các học phần bên trong vẫn được giữ nguyên.', {
+    toast('Đã xóa thư mục. Các bộ từ bên trong vẫn được giữ nguyên.', {
       type: 'info',
       duration: 10000,
       action: {

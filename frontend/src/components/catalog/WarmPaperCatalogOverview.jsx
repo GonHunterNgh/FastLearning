@@ -210,7 +210,7 @@ export default function WarmPaperCatalogOverview({
                     className="btn btn-ghost btn-sm"
                     onClick={() => onOpenOnboardingGuide('tour')}
                   >
-                    Xem HDSD
+                    Hướng dẫn
                   </button>
                   <button
                     type="button"
@@ -279,7 +279,7 @@ export default function WarmPaperCatalogOverview({
             </div>
             <div className="qf-roadmap-banner-actions">
               <button type="button" className="btn btn-primary btn-sm" onClick={() => onOpenOnboardingGuide('goal')}>
-                Thiết lập mục tiêu &amp; Xem HDSD
+                Thiết lập mục tiêu
               </button>
             </div>
           </div>

@@ -4,7 +4,7 @@ const GAME_TABS = [
   { mode: 'quiz', label: 'Trắc nghiệm', title: 'Luyện thi trắc nghiệm (Chọn 1 trong 4 đáp án, Đúng/Sai, Cụm từ & Họ từ)' },
   { mode: 'match', label: 'Ghép thẻ', title: 'Ghép từ nhanh' },
   { mode: 'spelling', label: 'Chính tả', title: 'Luyện nghe & viết từ' },
-  { mode: 'shadowing', label: 'Luyện nói', title: 'Luyện phát âm & nhại giọng (Shadowing 0đ)' },
+  { mode: 'shadowing', label: 'Luyện nói', title: 'Luyện phát âm & nhại giọng' },
 ];
 
 function ModeNavigation({
