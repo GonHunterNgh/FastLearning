@@ -208,6 +208,48 @@
   }
 }
 
+.header-goal-pill:focus-visible,
+.header-account-trigger:focus-visible,
+.header-guest-menu-btn:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
+
+/* Header Account & Overflow Menu (PR 2) */
+.header-account-wrapper { position: relative; display: inline-flex; align-items: center; margin-left: 2px; }
+.header-account-trigger {
+  display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 10px;
+  border-radius: 999px; border: 1px solid var(--border-color); background: var(--bg-secondary);
+  color: var(--text-primary); font: 600 13px/1 inherit; cursor: pointer; white-space: nowrap;
+  max-width: 180px; transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.header-account-trigger.is-admin { border-color: var(--accent-blue-light); background: var(--accent-blue-light); }
+@media (hover: hover) and (pointer: fine) {
+  .header-account-trigger:hover { border-color: var(--accent-blue); background: var(--bg-card-hover); }
+}
+.header-account-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.header-account-chevron { color: var(--text-secondary); flex-shrink: 0; transition: transform 0.15s ease; }
+.header-account-trigger.is-open .header-account-chevron { transform: rotate(180deg); }
+.header-account-pending-badge {
+  background: #eab308; color: #111827; font-size: 10px; font-weight: 800;
+  padding: 1px 6px; border-radius: 999px; line-height: 1.3; flex-shrink: 0;
+}
+.header-account-dropdown {
+  position: absolute; top: calc(100% + 8px); right: 0; min-width: 220px; padding: 6px;
+  border-radius: 12px; background: var(--bg-card); border: 1px solid var(--border-color);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18); z-index: 1100; display: flex; flex-direction: column; gap: 2px;
+}
+.header-account-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 38px; padding: 8px 10px;
+  border: none; border-radius: 8px; background: transparent; color: var(--text-primary);
+  font: 500 13px/1.3 inherit; text-align: left; text-decoration: none; cursor: pointer;
+}
+.header-account-item:hover,
+.header-account-item:focus-visible { background: var(--bg-card-hover); outline: none; }
+.header-account-item.is-danger { color: var(--accent-red); }
+.header-account-divider { height: 1px; background: var(--border-color); margin: 4px 6px; }
+.mobile-drawer-section-label {
+  font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--text-secondary); padding: 12px 12px 4px; margin-top: 4px; border-top: 1px solid var(--border-color);
+}
+
 .header-goal-ring {
   display: block;
   flex-shrink: 0;

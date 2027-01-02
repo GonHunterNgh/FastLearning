@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Plus, PlusCircle, Sparkles, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, GraduationCap, User, Menu, X, Flame, Bell, Rocket, ArrowRight, MessageSquare, Calendar, Clock, ChevronDown, BarChart3, HelpCircle, Check, CheckCheck, Search, BookOpen, PanelLeftClose, PanelLeft, Puzzle } from 'lucide-react';
+import { Plus, PlusCircle, Sparkles, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, GraduationCap, User, Menu, X, Flame, Bell, Rocket, ArrowRight, MessageSquare, Calendar, Clock, ChevronDown, BarChart3, HelpCircle, Check, CheckCheck, Search, BookOpen, PanelLeftClose, PanelLeft, Puzzle, MoreVertical } from 'lucide-react';
 
 export default function Header({
   sets = [],
@@ -46,6 +46,7 @@ export default function Header({
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [isCreateMenuOpen, setIsCreateMenuOpen] = useState(false);
+  const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
   const [isDesktopDevice, setIsDesktopDevice] = useState(() => {
     try {
       return window.matchMedia('(min-width: 1024px) and (pointer: fine)').matches;
@@ -81,6 +82,7 @@ export default function Header({
   const [setSearchQuery, setSetSearchQuery] = useState('');
   const notifRef = useRef(null);
   const createMenuRef = useRef(null);
+  const accountMenuRef = useRef(null);
   const setSelectorRef = useRef(null);
 
   // Quản lý trạng thái đã đọc/bỏ qua thông báo trong ngày (chống dồn ứ thông báo dày đặc)
@@ -165,11 +167,14 @@ export default function Header({
       if (createMenuRef.current && !createMenuRef.current.contains(e.target)) {
         setIsCreateMenuOpen(false);
       }
+      if (accountMenuRef.current && !accountMenuRef.current.contains(e.target)) {
+        setIsAccountMenuOpen(false);
+      }
       if (setSelectorRef.current && !setSelectorRef.current.contains(e.target)) {
         setIsSetSelectorOpen(false);
       }
     }
-    if (isNotifOpen || isCreateMenuOpen || isSetSelectorOpen) {
+    if (isNotifOpen || isCreateMenuOpen || isAccountMenuOpen || isSetSelectorOpen) {
       document.addEventListener('mousedown', handleClickOutside);
       document.addEventListener('touchstart', handleClickOutside);
     }
@@ -177,7 +182,7 @@ export default function Header({
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('touchstart', handleClickOutside);
     };
-  }, [isNotifOpen, isCreateMenuOpen, isSetSelectorOpen]);
+  }, [isNotifOpen, isCreateMenuOpen, isAccountMenuOpen, isSetSelectorOpen]);
 
   // Escape key closes open dropdowns & mobile drawer
   useEffect(() => {
@@ -186,6 +191,7 @@ export default function Header({
         setIsSetSelectorOpen(false);
         setIsNotifOpen(false);
         setIsCreateMenuOpen(false);
+        setIsAccountMenuOpen(false);
         setIsDrawerOpen(false);
       }
     }
@@ -431,41 +437,27 @@ export default function Header({
             <div className="header-create-wrapper" ref={createMenuRef} style={{ position: 'relative' }}>
               <button
                 type="button"
+                data-tour="create-set"
                 className="btn btn-primary header-create-btn"
-                onClick={() => setIsCreateMenuOpen((prev) => !prev)}
+                onClick={() => {
+                  setIsCreateMenuOpen((prev) => !prev);
+                  setIsAccountMenuOpen(false);
+                  setIsNotifOpen(false);
+                }}
                 title="Tạo hoặc nhập bộ từ mới"
                 aria-label="Tạo hoặc nhập bộ từ mới"
                 aria-expanded={isCreateMenuOpen}
                 style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 36, padding: '0 14px', width: 'auto', minWidth: 'unset' }}
               >
                 <Plus size={18} className="header-create-icon" aria-hidden="true" />
-                <span className="header-create-label" style={{ fontSize: 13, fontWeight: 600 }}>Tạo mới</span>
+                <span className="header-create-label" style={{ fontSize: 13, fontWeight: 600 }}>Tạo</span>
               </button>
 
               {isCreateMenuOpen && (
-                <div className="header-create-dropdown">
+                <div className="header-create-dropdown" role="menu">
                   <button
                     type="button"
-                    className="create-dropdown-item"
-                    onClick={() => {
-                      setIsCreateMenuOpen(false);
-                      if (onOpenCreateVocab) onOpenCreateVocab();
-                    }}
-                  >
-                    <div className="create-dropdown-icon" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#10b981' }}>
-                      <Sparkles size={18} />
-                    </div>
-                    <div className="create-dropdown-text">
-                      <div className="create-dropdown-title">
-                        <span>Tạo bộ từ vựng</span>
-                        <span className="kbd">AI</span>
-                      </div>
-                      <div className="create-dropdown-desc">Tự động tạo theo chủ đề & trình độ</div>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
+                    role="menuitem"
                     className="create-dropdown-item"
                     onClick={() => {
                       setIsCreateMenuOpen(false);
@@ -480,12 +472,33 @@ export default function Header({
                         <span>Tạo bộ từ</span>
                         <span className="kbd">Alt+N</span>
                       </div>
-                      <div className="create-dropdown-desc">Tự nhập từ và nghĩa thủ công</div>
+                      <div className="create-dropdown-desc">Tự nhập từ và nghĩa</div>
                     </div>
                   </button>
 
                   <button
                     type="button"
+                    role="menuitem"
+                    className="create-dropdown-item"
+                    onClick={() => {
+                      setIsCreateMenuOpen(false);
+                      if (onOpenCreateVocab) onOpenCreateVocab();
+                    }}
+                  >
+                    <div className="create-dropdown-icon" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#10b981' }}>
+                      <Sparkles size={18} />
+                    </div>
+                    <div className="create-dropdown-text">
+                      <div className="create-dropdown-title">
+                        <span>Tạo bộ từ bằng AI</span>
+                      </div>
+                      <div className="create-dropdown-desc">Gợi ý từ theo chủ đề &amp; trình độ</div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
                     className="create-dropdown-item"
                     onClick={() => {
                       setIsCreateMenuOpen(false);
@@ -500,7 +513,7 @@ export default function Header({
                         <span>Nhập từ Quizlet / Sheet</span>
                         <span className="kbd">Alt+I</span>
                       </div>
-                      <div className="create-dropdown-desc">Lấy từ link Quizlet, Google Sheets hoặc văn bản</div>
+                      <div className="create-dropdown-desc">Link Quizlet, Google Sheets hoặc văn bản</div>
                     </div>
                   </button>
                 </div>
@@ -766,11 +779,8 @@ export default function Header({
                   if (onOpenAnalytics) onOpenAnalytics();
                   else if (onOpenDailyDueModal) onOpenDailyDueModal();
                 }}
-                title={
-                  `Chuỗi học tập: ${effectiveStreakCount} ngày • Mục tiêu hôm nay: ${dailyGoalCount}/${dailyGoalTarget} thẻ (${goalProgressPct}%)` +
-                  (freezesAvailable > 0 ? ` • ${freezesAvailable} Khiên bảo vệ chuỗi` : '')
-                }
-                aria-label={`Chuỗi ${effectiveStreakCount} ngày, mục tiêu hôm nay ${dailyGoalCount}/${dailyGoalTarget} thẻ`}
+                title={`Mở thống kê học tập • Streak ${effectiveStreakCount} ngày • Hôm nay ${dailyGoalCount}/${dailyGoalTarget} thẻ (${goalProgressPct}%)`}
+                aria-label={`Mở thống kê học tập: Streak ${effectiveStreakCount} ngày, mục tiêu hôm nay ${dailyGoalCount}/${dailyGoalTarget} thẻ`}
               >
                 <svg
                   className="header-goal-ring"
@@ -805,171 +815,235 @@ export default function Header({
                   {streakInfo && typeof streakInfo.currentStreak === 'number' ? `${streakInfo.currentStreak} ngày` : `${streakCount || 0} ngày`}
                 </span>
                 <span className="header-goal-fraction">{dailyGoalCount}/{dailyGoalTarget}</span>
-                {freezesAvailable > 0 && (
-                  <span className="header-freeze-chip" title={`${freezesAvailable} Khiên bảo vệ chuỗi`}>
-                    <Shield size={11} aria-hidden="true" />
-                    <span>{freezesAvailable}</span>
-                  </span>
-                )}
               </button>
             )}
 
-
-            {/* Utility Quick Actions Group */}
-            <div className="header-utility-group">
-              {/* Theme Toggle Button */}
-              <button
-                type="button"
-                className="btn btn-icon btn-theme-toggle"
-                onClick={onToggleTheme}
-                title={theme === 'dark' ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
-                aria-label="Chuyển đổi giao diện Sáng / Tối"
-              >
-                {theme === 'dark' ? <Sun size={18} color="#ffcd1f" /> : <Moon size={18} color="var(--accent-blue)" />}
-              </button>
-
-              {/* Feedback / Bug Report Button (Logged-in users only) */}
-              {user && (
-                <button
-                  type="button"
-                  className="btn btn-icon btn-ghost header-feedback-btn"
-                  onClick={onOpenFeedback}
-                  title="Báo lỗi hoặc đóng góp ý kiến"
-                  aria-label="Báo lỗi & Góp ý"
-                >
-                  <MessageSquare size={18} />
-                </button>
-              )}
-
-              {/* Analytics Progress Button */}
-              {onOpenAnalytics && (
-                <button
-                  type="button"
-                  className="btn btn-icon btn-ghost header-analytics-btn"
-                  onClick={onOpenAnalytics}
-                  title="Xem Bảng phân tích tiến độ &amp; chu kỳ ghi nhớ"
-                  aria-label="Phân tích tiến độ"
-                >
-                  <BarChart3 size={18} color="var(--accent-blue)" />
-                </button>
-              )}
-
-              {/* Settings Button */}
-              <button
-                data-tour="header-settings"
-                className="btn btn-icon mobile-visible-action"
-                onClick={onOpenSettings}
-                title="Cài đặt tùy chọn"
-                aria-label="Cài đặt"
-              >
-                <Settings size={18} />
-              </button>
-
-              {/* Tải extension: chỉ hiện khi ĐÃ ĐĂNG NHẬP + thiết bị desktop (chốt 11/11/2026) */}
-              {user && isDesktopDevice && (
-                <a
-                  href="/extension/"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn btn-icon btn-ghost"
-                  title="Tải extension QuizFast: bôi đen từ trên web, bấm Ctrl để tra & lưu"
-                  aria-label="Tải extension QuizFast"
-                  style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none' }}
-                >
-                  <Puzzle size={18} />
-                </a>
-              )}
-
-              {/* Help / Onboarding Button */}
-              <button
-                type="button"
-                data-tour="header-help"
-                className="btn btn-icon btn-ghost header-help-btn"
-                onClick={onOpenHelp}
-                title="Trợ giúp & Hướng dẫn"
-                aria-label="Trợ giúp & Hướng dẫn"
-              >
-                <HelpCircle size={18} />
-              </button>
-            </div>
-
-            {/* User Profile or Login Button (Far Right of Navbar) */}
+            {/* Account Menu (Logged-in) OR Guest Actions + Overflow Menu (Far Right) */}
             {user ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 4 }}>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    padding: '5px 10px',
-                    background: user.role === 'admin' ? 'var(--accent-blue-light)' : 'var(--bg-card-hover)',
-                    borderRadius: 8,
-                    fontSize: 13,
-                    fontWeight: 600,
-                    color: user.role === 'admin' ? 'var(--accent-blue, #a5afff)' : 'var(--text-primary)',
-                    cursor: user.role === 'admin' ? 'pointer' : 'default',
-                    border: user.role === 'admin' ? '1px solid var(--accent-blue-light)' : 'none',
-                  }}
+              <div className="header-account-wrapper" ref={accountMenuRef}>
+                <button
+                  type="button"
+                  data-tour="header-account-menu"
+                  className={`header-account-trigger ${user.role === 'admin' ? 'is-admin' : ''} ${isAccountMenuOpen ? 'is-open' : ''}`}
                   onClick={() => {
-                    if (user.role === 'admin' && onToggleAdminViewMode) {
-                      onToggleAdminViewMode(adminViewMode === 'dashboard' ? 'student' : 'dashboard');
-                    }
+                    setIsAccountMenuOpen((prev) => !prev);
+                    setIsCreateMenuOpen(false);
+                    setIsNotifOpen(false);
                   }}
-                  title={user.role === 'admin' ? (adminViewMode === 'dashboard' ? 'Bấm để xem giao diện Học viên' : 'Bấm để quay lại Quản trị') : `Đang đăng nhập: ${user.full_name || user.username}`}
+                  aria-haspopup="menu"
+                  aria-expanded={isAccountMenuOpen}
+                  aria-label="Menu tài khoản, cài đặt và trợ giúp"
+                  title="Tài khoản, cài đặt & trợ giúp"
                 >
                   {user.role === 'admin' && adminViewMode === 'dashboard' ? (
-                    <Shield size={15} color="#10b981" />
+                    <Shield size={15} color="#10b981" aria-hidden="true" />
                   ) : (
-                    <User size={15} color="var(--accent-blue)" />
+                    <User size={15} color="var(--accent-blue)" aria-hidden="true" />
                   )}
-                  <span>{user.full_name || user.username}</span>
+                  <span className="header-account-name">{user.full_name || user.username}</span>
                   {pendingUsersCount > 0 && user.role === 'admin' && (
-                    <span
-                      style={{
-                        background: '#eab308',
-                        color: '#000000',
-                        fontSize: 10,
-                        fontWeight: 800,
-                        padding: '1px 5px',
-                        borderRadius: 8,
-                        lineHeight: 1.2,
-                        marginLeft: 4,
+                    <span className="header-account-pending-badge">{pendingUsersCount}</span>
+                  )}
+                  <ChevronDown size={13} aria-hidden="true" className="header-account-chevron" />
+                </button>
+
+                {isAccountMenuOpen && (
+                  <div className="header-account-dropdown" role="menu">
+                    {user.role === 'admin' && onToggleAdminViewMode && (
+                      <>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="header-account-item"
+                          onClick={() => {
+                            setIsAccountMenuOpen(false);
+                            onToggleAdminViewMode(adminViewMode === 'dashboard' ? 'student' : 'dashboard');
+                          }}
+                        >
+                          {adminViewMode === 'dashboard' ? <GraduationCap size={15} /> : <Shield size={15} color="#10b981" />}
+                          <span>{adminViewMode === 'dashboard' ? 'Xem giao diện học viên' : 'Quản trị'}</span>
+                          {pendingUsersCount > 0 && adminViewMode !== 'dashboard' && (
+                            <span className="header-account-pending-badge">{pendingUsersCount}</span>
+                          )}
+                        </button>
+                        <div className="header-account-divider" role="separator" />
+                      </>
+                    )}
+
+                    {onOpenAnalytics && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="header-account-item"
+                        onClick={() => {
+                          setIsAccountMenuOpen(false);
+                          onOpenAnalytics();
+                        }}
+                      >
+                        <BarChart3 size={15} />
+                        <span>Thống kê học tập</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="header-account-item"
+                      onClick={() => {
+                        onToggleTheme();
                       }}
                     >
-                      {pendingUsersCount}
-                    </span>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-icon btn-ghost"
-                  onClick={onLogout}
-                  title="Đăng xuất"
-                  style={{ padding: 6 }}
-                >
-                  <LogOut size={17} />
-                </button>
+                      {theme === 'dark' ? <Sun size={15} color="#ffcd1f" /> : <Moon size={15} />}
+                      <span>Giao diện: {theme === 'dark' ? 'Tối' : 'Sáng'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="header-account-item"
+                      onClick={() => {
+                        setIsAccountMenuOpen(false);
+                        onOpenSettings();
+                      }}
+                    >
+                      <Settings size={15} />
+                      <span>Cài đặt</span>
+                    </button>
+
+                    {isDesktopDevice && (
+                      <a
+                        href="/extension/"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        role="menuitem"
+                        className="header-account-item"
+                        onClick={() => setIsAccountMenuOpen(false)}
+                      >
+                        <Puzzle size={15} />
+                        <span>Tiện ích trình duyệt</span>
+                      </a>
+                    )}
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="header-account-item"
+                      onClick={() => {
+                        setIsAccountMenuOpen(false);
+                        onOpenHelp();
+                      }}
+                    >
+                      <HelpCircle size={15} />
+                      <span>Trợ giúp &amp; Phím tắt</span>
+                    </button>
+
+                    {typeof onOpenFeedback === 'function' && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="header-account-item"
+                        onClick={() => {
+                          setIsAccountMenuOpen(false);
+                          onOpenFeedback();
+                        }}
+                      >
+                        <MessageSquare size={15} />
+                        <span>Lỗi &amp; Góp ý</span>
+                      </button>
+                    )}
+
+                    <div className="header-account-divider" role="separator" />
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="header-account-item is-danger"
+                      onClick={() => {
+                        setIsAccountMenuOpen(false);
+                        onLogout();
+                      }}
+                    >
+                      <LogOut size={15} />
+                      <span>Đăng xuất</span>
+                    </button>
+                  </div>
+                )}
               </div>
             ) : (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 4 }}>
                 <a
                   href="/"
                   className="btn btn-ghost btn-sm"
-                  title="Xem trang giới thiệu tính năng & phương pháp học QuizFast"
+                  title="Giới thiệu QuizFast"
                   style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, textDecoration: 'none', color: 'var(--text-secondary)' }}
                 >
-                  <Rocket size={15} color="var(--accent-blue)" />
                   <span>Giới thiệu</span>
                 </a>
                 <button
                   type="button"
-                  className="btn btn-secondary btn-sm"
+                  className="btn btn-primary btn-sm"
                   onClick={() => { window.location.href = '/?auth=login'; }}
                   style={{ display: 'flex', alignItems: 'center', gap: 6 }}
                 >
                   <LogIn size={15} />
                   <span>Đăng nhập</span>
                 </button>
+                <div className="header-account-wrapper" ref={accountMenuRef}>
+                  <button
+                    type="button"
+                    data-tour="header-account-menu"
+                    className={`btn btn-icon btn-ghost header-guest-menu-btn ${isAccountMenuOpen ? 'is-open' : ''}`}
+                    onClick={() => {
+                      setIsAccountMenuOpen((prev) => !prev);
+                      setIsCreateMenuOpen(false);
+                    }}
+                    aria-haspopup="menu"
+                    aria-expanded={isAccountMenuOpen}
+                    aria-label="Menu cài đặt và trợ giúp"
+                    title="Cài đặt, giao diện & trợ giúp"
+                  >
+                    <MoreVertical size={18} />
+                  </button>
+                  {isAccountMenuOpen && (
+                    <div className="header-account-dropdown" role="menu">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="header-account-item"
+                        onClick={() => {
+                          onToggleTheme();
+                        }}
+                      >
+                        {theme === 'dark' ? <Sun size={15} color="#ffcd1f" /> : <Moon size={15} />}
+                        <span>Giao diện: {theme === 'dark' ? 'Tối' : 'Sáng'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="header-account-item"
+                        onClick={() => {
+                          setIsAccountMenuOpen(false);
+                          onOpenSettings();
+                        }}
+                      >
+                        <Settings size={15} />
+                        <span>Cài đặt</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="header-account-item"
+                        onClick={() => {
+                          setIsAccountMenuOpen(false);
+                          onOpenHelp();
+                        }}
+                      >
+                        <HelpCircle size={15} />
+                        <span>Trợ giúp &amp; Phím tắt</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -1009,6 +1083,7 @@ export default function Header({
           {/* Mobile Menu Toggle Button (Visible only on screens <= 768px via CSS) */}
           <button
             type="button"
+            data-tour="header-account-menu"
             className="btn btn-icon mobile-menu-toggle"
             onClick={() => setIsDrawerOpen(true)}
             aria-label="Mở menu điều hướng"
@@ -1103,7 +1178,7 @@ export default function Header({
                   }}
                 >
                   <Search size={18} color="var(--accent-blue)" />
-                  <span>Tìm nhanh &amp; Bảng lệnh</span>
+                  <span>Tìm nhanh</span>
                   <span className="drawer-badge drawer-kbd-hint touch-hide-kbd">{isMacPlatform ? '⌘K' : 'Ctrl+K'}</span>
                 </button>
               )}
@@ -1117,7 +1192,7 @@ export default function Header({
                 }}
               >
                 <Folder size={18} color="var(--accent-blue)" />
-                <span>Thư mục bộ từ</span>
+                <span>Thư mục</span>
                 {activeFolder && <span className="drawer-badge">{activeFolder.name}</span>}
               </button>
 
@@ -1147,12 +1222,11 @@ export default function Header({
                 className="mobile-drawer-nav-item"
                 onClick={() => {
                   setIsDrawerOpen(false);
-                  if (onOpenCreateVocab) onOpenCreateVocab();
+                  onOpenCreateSet();
                 }}
               >
-                <Sparkles size={18} color="#10b981" />
-                <span>Tạo bộ từ vựng (ChatGPT)</span>
-                <span className="drawer-badge" style={{ background: 'rgba(16, 185, 129, 0.2)', color: '#10b981' }}>Mới</span>
+                <PlusCircle size={18} color="#22c55e" />
+                <span>Tạo bộ từ mới</span>
               </button>
 
               <button
@@ -1160,11 +1234,11 @@ export default function Header({
                 className="mobile-drawer-nav-item"
                 onClick={() => {
                   setIsDrawerOpen(false);
-                  onOpenCreateSet();
+                  if (onOpenCreateVocab) onOpenCreateVocab();
                 }}
               >
-                <PlusCircle size={18} color="#22c55e" />
-                <span>Tạo bộ từ mới (Thủ công)</span>
+                <Sparkles size={18} color="#10b981" />
+                <span>Tạo bộ từ bằng AI</span>
               </button>
 
               <button
@@ -1178,6 +1252,8 @@ export default function Header({
                 <Plus size={18} color="#06b6d4" />
                 <span>Nhập từ Quizlet / Sheet</span>
               </button>
+
+              <div className="mobile-drawer-section-label">Thêm</div>
 
               {user && user.role === 'admin' && (
                 <button
@@ -1200,7 +1276,7 @@ export default function Header({
                   ) : (
                     <>
                       <Shield size={18} color="#10b981" />
-                      <span>Quay lại Quản trị</span>
+                      <span>Quản trị</span>
                       {pendingUsersCount > 0 && (
                         <span className="drawer-badge badge-warning">{pendingUsersCount} chờ duyệt</span>
                       )}
@@ -1209,17 +1285,17 @@ export default function Header({
                 </button>
               )}
 
-              {typeof onOpenFeedback === 'function' && (
+              {onOpenAnalytics && (
                 <button
                   type="button"
                   className="mobile-drawer-nav-item"
                   onClick={() => {
                     setIsDrawerOpen(false);
-                    onOpenFeedback();
+                    onOpenAnalytics();
                   }}
                 >
-                  <MessageSquare size={18} color="var(--accent-blue)" />
-                  <span>Báo lỗi &amp; Góp ý</span>
+                  <BarChart3 size={18} color="#a855f7" />
+                  <span>Thống kê học tập</span>
                 </button>
               )}
 
@@ -1234,19 +1310,17 @@ export default function Header({
                 <span>Giao diện: {theme === 'dark' ? 'Tối' : 'Sáng'}</span>
               </button>
 
-              {onOpenAnalytics && (
-                <button
-                  type="button"
-                  className="mobile-drawer-nav-item"
-                  onClick={() => {
-                    setIsDrawerOpen(false);
-                    onOpenAnalytics();
-                  }}
-                >
-                  <BarChart3 size={18} color="#a855f7" />
-                  <span>Tiến độ &amp; Thống kê cá nhân</span>
-                </button>
-              )}
+              <button
+                type="button"
+                className="mobile-drawer-nav-item"
+                onClick={() => {
+                  setIsDrawerOpen(false);
+                  onOpenSettings();
+                }}
+              >
+                <Settings size={18} color="#939bb4" />
+                <span>Cài đặt</span>
+              </button>
 
               <button
                 type="button"
@@ -1257,20 +1331,22 @@ export default function Header({
                 }}
               >
                 <HelpCircle size={18} color="var(--accent-blue)" />
-                <span>Trợ giúp &amp; Hướng dẫn</span>
+                <span>Trợ giúp &amp; Phím tắt</span>
               </button>
 
-              <button
-                type="button"
-                className="mobile-drawer-nav-item"
-                onClick={() => {
-                  setIsDrawerOpen(false);
-                  onOpenSettings();
-                }}
-              >
-                <Settings size={18} color="#939bb4" />
-                <span>Cài đặt tùy chọn</span>
-              </button>
+              {typeof onOpenFeedback === 'function' && (
+                <button
+                  type="button"
+                  className="mobile-drawer-nav-item"
+                  onClick={() => {
+                    setIsDrawerOpen(false);
+                    onOpenFeedback();
+                  }}
+                >
+                  <MessageSquare size={18} color="var(--accent-blue)" />
+                  <span>Lỗi &amp; Góp ý</span>
+                </button>
+              )}
 
               {!user && (
                 <a
@@ -1280,7 +1356,7 @@ export default function Header({
                   onClick={() => setIsDrawerOpen(false)}
                 >
                   <Rocket size={18} color="var(--accent-blue)" />
-                  <span>Trang giới thiệu tính năng</span>
+                  <span>Giới thiệu QuizFast</span>
                 </a>
               )}
             </div>
